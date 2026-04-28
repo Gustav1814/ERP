@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Crm\IntakeRequest;
 use App\Models\Crm\CrmIntakeQueue;
 use App\Models\Crm\Company;
-use App\Services\Crm\CrmLeadPayloadService;
 use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\HandoffTokenService;
 use Illuminate\Http\Request;
@@ -16,7 +15,6 @@ class IntakeController extends Controller
 {
     public function __construct(
         private readonly HandoffTokenService $handoffTokenService,
-        private readonly CrmLeadPayloadService $crmLeadPayloadService,
         private readonly CrmOrderIngestService $ingestService
     ) {
     }
@@ -25,23 +23,18 @@ class IntakeController extends Controller
     {
         try {
             $token = (string) $request->input('handoff', '');
-            $payload = [];
             $leadId = 0;
             $sourceOrderId = '';
             $jti = '';
+            $payload = $this->handoffTokenService->validateAndConsume($token);
+            $leadId = (int) data_get($payload, 'lead_ref.lead_id');
+            $sourceOrderId = (string) data_get($payload, 'lead_ref.order_id');
+            $jti = sprintf('token-lead-%d-order-%s', $leadId, $sourceOrderId !== '' ? $sourceOrderId : 'na');
+            $intake = (array) data_get($payload, 'payload', []);
 
-            if ($token !== '') {
-                $payload = $this->handoffTokenService->validateAndConsume($token);
-                $leadId = (int) data_get($payload, 'lead_ref.lead_id');
-                $sourceOrderId = (string) data_get($payload, 'lead_ref.order_id');
-                $jti = sprintf('token-lead-%d-order-%s', $leadId, $sourceOrderId !== '' ? $sourceOrderId : 'na');
-            } else {
-                $leadId = (int) $request->input('lead_id');
-                $sourceOrderId = (string) $request->input('order_id', '');
-                $jti = sprintf('direct-lead-%d-order-%s', $leadId, $sourceOrderId !== '' ? $sourceOrderId : 'na');
+            if ($intake === []) {
+                throw new \RuntimeException('Invalid handoff payload: missing payload object.');
             }
-
-            $intake = $this->crmLeadPayloadService->buildByLeadId($leadId);
 
             $queue = CrmIntakeQueue::query()->updateOrCreate(
                 ['handoff_jti' => $jti],

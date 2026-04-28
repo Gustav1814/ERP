@@ -21,3 +21,6 @@ yarn-error.log
 # Local Cursor workspace files
 /.cursor/
 debug-*.log
+
+# Local npm artifact at Laravel root
+/package-lock.json

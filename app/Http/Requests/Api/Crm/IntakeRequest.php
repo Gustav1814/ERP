@@ -22,9 +22,7 @@ class IntakeRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'handoff' => ['nullable', 'string'],
-            'lead_id' => ['required_without:handoff', 'integer', 'min:1'],
-            'order_id' => ['nullable', 'string'],
+            'handoff' => ['required', 'string'],
         ];
     }
 }
