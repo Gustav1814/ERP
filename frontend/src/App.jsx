@@ -41,6 +41,7 @@ import PushStatusPage from './pages/PushStatusPage';
 import FieldMappingPage from './pages/FieldMappingPage';
 import SettingsPage from './pages/SettingsPage';
 import LoginPage from './pages/LoginPage';
+import { fetchJson } from './lib/api';
 
 const AUTH_FLAG_KEY = 'erp_auth_flag';
 const AUTH_EMAIL_KEY = 'erp_auth_email';
@@ -440,25 +441,22 @@ function DashboardPage({ t, darkMode }) {
   const [pendingIntakes, setPendingIntakes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const apiBase = import.meta.env.VITE_ERP_API_BASE_URL ?? '';
-
   const loadDashboard = async () => {
     setLoading(true);
     setLoadError('');
     try {
       const [companiesRes, intakeRes] = await Promise.all([
-        fetch(`${apiBase}/api/v1/crm/companies?per_page=200`),
-        fetch(`${apiBase}/api/v1/crm/intake/pending`),
+        fetchJson('/api/v1/crm/companies?per_page=200'),
+        fetchJson('/api/v1/crm/intake/pending').catch(() => ({ data: [] })),
       ]);
-
-      if (!companiesRes.ok) {
-        throw new Error('Unable to load dashboard companies.');
-      }
-
-      const companiesJson = await companiesRes.json();
-      const intakeJson = intakeRes.ok ? await intakeRes.json() : { data: [] };
-      setCompanies(Array.isArray(companiesJson?.data) ? companiesJson.data : []);
-      setPendingIntakes(Array.isArray(intakeJson?.data) ? intakeJson.data : []);
+      setCompanies(Array.isArray(companiesRes?.data) ? companiesRes.data : []);
+      // Supports both { data: [] } and { items: [] } payload styles.
+      const pendingData = Array.isArray(intakeRes?.data)
+        ? intakeRes.data
+        : Array.isArray(intakeRes?.items)
+          ? intakeRes.items
+          : [];
+      setPendingIntakes(pendingData);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Unable to load dashboard.');
       setCompanies([]);
@@ -470,7 +468,7 @@ function DashboardPage({ t, darkMode }) {
 
   useEffect(() => {
     void loadDashboard();
-  }, [apiBase]);
+  }, []);
 
   const dashboardData = useMemo(() => {
     const orders = companies.flatMap((company) =>

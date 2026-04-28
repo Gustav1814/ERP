@@ -24,3 +24,6 @@ debug-*.log
 
 # Local npm artifact at Laravel root
 /package-lock.json
+
+# Local build archive
+build.zip

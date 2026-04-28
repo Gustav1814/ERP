@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Download, Filter, Search } from 'lucide-react';
 import { type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, Pill, TableShell, Td, Th } from '../components/ui';
+import { fetchJson, fetchWithFallback } from '../lib/api';
 
 type OrderRow = ErpOrder & { company_name: string; project_manager?: string };
 type OrderRowWithPayload = OrderRow & { crm_payload_json?: { manual?: { services?: string[]; summary?: string; notes?: string } } };
@@ -61,14 +62,10 @@ export default function OrdersPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]['key']>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
-  const apiBase = import.meta.env.VITE_ERP_API_BASE_URL ?? '';
-
   useEffect(() => {
     const run = async () => {
       try {
-        const res = await fetch(`${apiBase}/api/v1/crm/companies?per_page=100`);
-        if (!res.ok) return;
-        const json = await res.json();
+        const json = await fetchJson('/api/v1/crm/companies?per_page=100');
         const companies = Array.isArray(json?.data) ? json.data : [];
         const hydrated: OrderRow[] = companies.flatMap((company: any) =>
           (company.orders ?? []).map((order: any) => ({
@@ -99,7 +96,7 @@ export default function OrdersPage() {
       }
     };
     void run();
-  }, [apiBase]);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -299,7 +296,6 @@ export default function OrdersPage() {
 function OrderDetail({ order, onBack }: { order: OrderRow; onBack: () => void }) {
   const orderWithPayload = order as OrderRowWithPayload;
   const visibleOrderId = order.source_order_id?.trim() || `ERP-${order.id}`;
-  const apiBase = import.meta.env.VITE_ERP_API_BASE_URL ?? '';
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saveOk, setSaveOk] = useState('');
@@ -339,7 +335,7 @@ function OrderDetail({ order, onBack }: { order: OrderRow; onBack: () => void })
     setSaveError('');
     setSaveOk('');
     try {
-      const res = await fetch(`${apiBase}/api/v1/crm/orders/${order.id}`, {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

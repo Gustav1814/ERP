@@ -12,6 +12,7 @@ import {
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { fetchJson, fetchWithFallback } from '@/src/lib/api';
 import { type Company, type CompanyAddress, type ErpOrder, type CompanyUser } from '@/src/data/companies';
 import { Pill } from '@/src/components/ui';
 
@@ -28,14 +29,11 @@ export default function CompaniesPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [companiesData, setCompaniesData] = useState<Company[]>([]);
-  const apiBase = import.meta.env.VITE_ERP_API_BASE_URL ?? '';
 
   useEffect(() => {
     const run = async () => {
       try {
-        const res = await fetch(`${apiBase}/api/v1/crm/companies?per_page=100`);
-        if (!res.ok) return;
-        const json = await res.json();
+        const json = await fetchJson('/api/v1/crm/companies?per_page=100');
         const rawCompanies = Array.isArray(json?.data) ? json.data : [];
         setCompaniesData(rawCompanies.map(hydrateCompany));
       } catch {
@@ -43,7 +41,7 @@ export default function CompaniesPage() {
       }
     };
     void run();
-  }, [apiBase]);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -80,7 +78,6 @@ export default function CompaniesPage() {
       <CompanyDetail
         company={selected}
         onBack={() => setSelectedId(null)}
-        apiBase={apiBase}
         onCompanyUpdated={handleCompanyUpdated}
       />
     );
@@ -171,12 +168,10 @@ export default function CompaniesPage() {
 function CompanyDetail({
   company,
   onBack,
-  apiBase,
   onCompanyUpdated,
 }: {
   company: Company;
   onBack: () => void;
-  apiBase: string;
   onCompanyUpdated: (company: Company) => void;
 }) {
   const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
@@ -254,23 +249,24 @@ function CompanyDetail({
     setIsSaving(true);
     setEditError('');
     try {
-      const res = await fetch(`${apiBase}/api/v1/crm/companies/${company.id}`, {
+      const body = JSON.stringify({
+        name: editForm.name,
+        primary_contact_name: editForm.primary_contact_name,
+        project_manager: editForm.project_manager,
+        primary_email: editForm.primary_email,
+        primary_phone: editForm.primary_phone,
+        customer_type: editForm.customer_type,
+        lead_channel: editForm.lead_channel,
+        hear_about_us: editForm.hear_about_us,
+        addresses: {
+          billing: editForm.billing,
+          pickups: editForm.pickups.filter((pickup) => pickup.line1.trim() !== ''),
+        },
+      });
+      const res = await fetchWithFallback(`/api/v1/crm/companies/${company.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: editForm.name,
-          primary_contact_name: editForm.primary_contact_name,
-          project_manager: editForm.project_manager,
-          primary_email: editForm.primary_email,
-          primary_phone: editForm.primary_phone,
-          customer_type: editForm.customer_type,
-          lead_channel: editForm.lead_channel,
-          hear_about_us: editForm.hear_about_us,
-          addresses: {
-            billing: editForm.billing,
-            pickups: editForm.pickups.filter((pickup) => pickup.line1.trim() !== ''),
-          },
-        }),
+        body,
       });
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
