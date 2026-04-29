@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PageHeader, Card, Pill, Empty } from '../components/ui';
 import { fetchJson, fetchWithFallback } from '../lib/api';
 
+const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
+
 type ServiceItem = {
   id: number;
   name: string;
@@ -56,6 +58,7 @@ export default function SettingsPage() {
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [crmUnavailable, setCrmUnavailable] = useState(false);
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
   const [serviceEditing, setServiceEditing] = useState<ServiceItem | null>(null);
   const [serviceName, setServiceName] = useState('');
@@ -72,6 +75,7 @@ export default function SettingsPage() {
   const loadSettings = async () => {
     setLoading(true);
     setError('');
+    setCrmUnavailable(false);
     try {
       const [servicesJson, inventoryJson] = await Promise.all([
         fetchJson('/api/v1/crm/settings/services'),
@@ -80,7 +84,14 @@ export default function SettingsPage() {
       setServices(Array.isArray(servicesJson?.data) ? servicesJson.data : []);
       setInventoryTypes(Array.isArray(inventoryJson?.data) ? inventoryJson.data : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to load settings.');
+      if (CRM_OPTIONAL_MODE) {
+        // Option B mode: keep ERP testable even when CRM APIs are not deployed yet.
+        setCrmUnavailable(true);
+        setServices([]);
+        setInventoryTypes([]);
+      } else {
+        setError(e instanceof Error ? e.message : 'Unable to load settings.');
+      }
     } finally {
       setLoading(false);
     }
@@ -266,7 +277,12 @@ export default function SettingsPage() {
             <h2 className="font-display text-xl font-semibold text-fg">Services</h2>
             <div className="flex items-center gap-3">
               <Pill tone="indigo">{services.length}</Pill>
-              <button type="button" className="btn-primary px-4 py-1.5 text-xs" onClick={openServiceCreateModal}>
+              <button
+                type="button"
+                className="btn-primary px-4 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={openServiceCreateModal}
+                disabled={crmUnavailable}
+              >
                 Add Service
               </button>
             </div>
@@ -280,13 +296,19 @@ export default function SettingsPage() {
               <div key={item.id} className="flex items-center justify-between rounded-xl border border-divider px-3 py-2">
                 <span className="text-sm text-fg">{item.name}</span>
                 <div className="flex items-center gap-3">
-                  <button type="button" className="text-xs text-accent hover:underline" onClick={() => openServiceEditModal(item)}>
+                  <button
+                    type="button"
+                    className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => openServiceEditModal(item)}
+                    disabled={crmUnavailable}
+                  >
                     Edit
                   </button>
                   <button
                     type="button"
                     className="text-xs text-rose hover:underline"
                     onClick={() => setDeleteTarget({ kind: 'service', id: item.id, name: item.name })}
+                    disabled={crmUnavailable}
                   >
                     Delete
                   </button>
@@ -304,7 +326,12 @@ export default function SettingsPage() {
             <h2 className="font-display text-xl font-semibold text-fg">Inventory Types</h2>
             <div className="flex items-center gap-3">
               <Pill tone="indigo">{inventoryTypes.length}</Pill>
-              <button type="button" className="btn-primary px-4 py-1.5 text-xs" onClick={openInventoryCreateModal}>
+              <button
+                type="button"
+                className="btn-primary px-4 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={openInventoryCreateModal}
+                disabled={crmUnavailable}
+              >
                 Add Inventory
               </button>
             </div>
@@ -326,13 +353,19 @@ export default function SettingsPage() {
                     : ''}
                 </div>
                 <div className="flex items-center gap-3">
-                  <button type="button" className="text-xs text-accent hover:underline" onClick={() => openInventoryEditModal(item)}>
+                  <button
+                    type="button"
+                    className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => openInventoryEditModal(item)}
+                    disabled={crmUnavailable}
+                  >
                     Edit
                   </button>
                   <button
                     type="button"
                     className="text-xs text-rose hover:underline"
                     onClick={() => setDeleteTarget({ kind: 'inventory', id: item.id, name: item.name })}
+                    disabled={crmUnavailable}
                   >
                     Delete
                   </button>
@@ -461,6 +494,12 @@ export default function SettingsPage() {
             </div>
           </div>
         </ModalShell>
+      ) : null}
+
+      {crmUnavailable ? (
+        <div className="rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-sm text-amber">
+          CRM APIs are not deployed in this testing environment yet. Settings CRUD is temporarily disabled.
+        </div>
       ) : null}
     </div>
   );

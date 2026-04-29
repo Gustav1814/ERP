@@ -48,6 +48,7 @@ const AUTH_EMAIL_KEY = 'erp_auth_email';
 const THEME_KEY = 'erp_theme_mode';
 const DEFAULT_NAV = 'dashboard';
 const LOGIN_ROUTE = 'login';
+const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
 
 function getHashRoute() {
   if (typeof window === 'undefined') return '';
@@ -446,8 +447,12 @@ function DashboardPage({ t, darkMode }) {
     setLoadError('');
     try {
       const [companiesRes, intakeRes] = await Promise.all([
-        fetchJson('/api/v1/crm/companies?per_page=200'),
-        fetchJson('/api/v1/crm/intake/pending').catch(() => ({ data: [] })),
+        CRM_OPTIONAL_MODE
+          ? fetchJson('/api/v1/crm/companies?per_page=200').catch(() => ({ data: [] }))
+          : fetchJson('/api/v1/crm/companies?per_page=200'),
+        CRM_OPTIONAL_MODE
+          ? fetchJson('/api/v1/crm/intake/pending').catch(() => ({ data: [] }))
+          : fetchJson('/api/v1/crm/intake/pending'),
       ]);
       setCompanies(Array.isArray(companiesRes?.data) ? companiesRes.data : []);
       // Supports both { data: [] } and { items: [] } payload styles.
