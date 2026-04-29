@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
-import { type Company, type CompanyAddress, type ErpOrder, type CompanyUser } from '@/src/data/companies';
+import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import { Pill } from '@/src/components/ui';
 
 const emptyAddress = () => ({
@@ -29,6 +29,10 @@ export default function CompaniesPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [companiesData, setCompaniesData] = useState<Company[]>([]);
+  const [addressPreview, setAddressPreview] = useState<{
+    companyName: string;
+    address: CompanyAddress | null;
+  } | null>(null);
 
   useEffect(() => {
     const run = async () => {
@@ -114,53 +118,121 @@ export default function CompaniesPage() {
       </div>
 
       <div className="glass-card overflow-hidden">
-        <div className="grid grid-cols-12 gap-4 border-b border-divider bg-subtle/60 px-6 py-3">
-          <Header className="col-span-4">Company</Header>
-          <Header className="col-span-3">Primary Contact</Header>
-          <Header className="col-span-2">Company Type</Header>
-          <Header className="col-span-1">Orders</Header>
-          <Header className="col-span-2 text-right">Created</Header>
+        <div className="overflow-x-auto">
+        <div className="grid min-w-[1500px] grid-cols-12 gap-4 border-b border-divider bg-subtle/60 px-6 py-3">
+          <Header className="col-span-3">Company</Header>
+          <Header className="col-span-2">Primary Address</Header>
+          <Header className="col-span-2">Primary Contact</Header>
+          <Header className="col-span-1">Industry Type</Header>
+          <Header className="col-span-1">Number of Pickups</Header>
+          <Header className="col-span-1">Latest Pickup</Header>
+          <Header className="col-span-1">Overall Volume (lbs)</Header>
+          <Header className="col-span-1 text-right">Created</Header>
         </div>
 
-        <div>
+        <div className="min-w-[1500px]">
           {filtered.length === 0 ? (
             <div className="p-10 text-center text-sm text-muted">No companies match the current search.</div>
           ) : (
-            filtered.map((company) => (
-              <button
-                key={company.id}
-                type="button"
-                onClick={() => setSelectedId(company.id)}
-                className="group grid w-full grid-cols-12 items-center gap-4 border-b border-divider px-6 py-4 text-left transition-colors last:border-b-0 hover:bg-subtle"
-              >
-                <div className="col-span-4 flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-subtle-strong text-muted group-hover:bg-accent/20 group-hover:text-accent">
-                    <Building2 size={16} />
+            filtered.map((company) => {
+              const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
+              const pickupCount = company.orders.length;
+              const latestPickup = getLatestPickupDate(company.orders);
+              const latestPickupOrder = getLatestOrder(company.orders);
+              const overallVolume = getOverallVolumeLbs(company.orders);
+              return (
+                <button
+                  key={company.id}
+                  type="button"
+                  onClick={() => setSelectedId(company.id)}
+                  className="group grid w-full grid-cols-12 items-center gap-4 border-b border-divider px-6 py-4 text-left transition-colors last:border-b-0 hover:bg-subtle"
+                >
+                <div className="col-span-3 flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-subtle-strong text-muted group-hover:bg-accent/20 group-hover:text-accent">
+                      <Building2 size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-fg">{company.name}</p>
+                      <p className="truncate text-xs text-muted">{company.primary_email}</p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-fg">{company.name}</p>
-                    <p className="truncate text-xs text-muted">{company.primary_email}</p>
-                  </div>
-                </div>
-                <div className="col-span-3">
-                  <p className="truncate text-sm text-fg">{company.primary_contact_name}</p>
-                  <p className="truncate text-xs text-muted">{company.primary_phone}</p>
+                <div className="col-span-2">
+                  <button
+                    type="button"
+                    className="max-w-full truncate text-left text-sm text-fg underline-offset-2 transition hover:text-accent hover:underline"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setAddressPreview({
+                        companyName: company.name,
+                        address: billingAddress,
+                      });
+                    }}
+                  >
+                    {formatAddressInline(billingAddress)}
+                  </button>
                 </div>
                 <div className="col-span-2">
-                  <Pill tone={getCompanyType(company) === 'New' ? 'amber' : 'emerald'}>
-                    {getCompanyType(company)}
-                  </Pill>
+                  <p className="truncate text-sm text-fg">{company.primary_contact_name || '—'}</p>
+                  <p className="truncate text-xs text-muted">{company.primary_email || '—'}</p>
+                  <p className="truncate text-xs text-muted">{formatPhone(company.primary_phone || '—')}</p>
+                  </div>
+                <div className="col-span-1">
+                  <IndustryTypeBadge value={company.customer_type} />
+                  </div>
+                <div className="col-span-1 text-sm font-semibold text-fg">{pickupCount}</div>
+                <div className="col-span-1">
+                  <p className="text-sm text-fg">{latestPickup}</p>
+                  <p className="text-xs text-muted">
+                    {latestPickupOrder?.source_order_id || `#${latestPickupOrder?.id ?? '—'}`}
+                  </p>
                 </div>
-                <div className="col-span-1 text-sm font-semibold text-fg">{company.orders.length}</div>
-                <div className="col-span-2 flex items-center justify-end gap-2 text-xs text-muted">
-                  {formatDate(company.created_at)}
-                  <ChevronRight size={14} className="text-muted group-hover:text-accent" />
-                </div>
-              </button>
-            ))
+                <div className="col-span-1 text-sm font-semibold text-fg">{overallVolume}</div>
+                <div className="col-span-1 flex items-center justify-end gap-2 text-xs text-muted">
+                    {formatDate(company.created_at)}
+                    <ChevronRight size={14} className="text-muted group-hover:text-accent" />
+                  </div>
+                </button>
+            );
+            })
           )}
         </div>
+        </div>
       </div>
+
+      {addressPreview ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <div className="glass-card w-full max-w-lg p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="label-mono">Primary Address</p>
+                <h3 className="mt-1 text-lg font-semibold text-fg">{addressPreview.companyName}</h3>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={() => setAddressPreview(null)}
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-divider bg-subtle p-4">
+              {addressPreview.address ? (
+                <div className="space-y-1 text-sm text-fg">
+                  <p>{addressPreview.address.line1}</p>
+                  {addressPreview.address.line2 ? <p>{addressPreview.address.line2}</p> : null}
+                  <p>
+                    {addressPreview.address.city}, {addressPreview.address.state} {addressPreview.address.zip}
+                  </p>
+                  <p>{addressPreview.address.country}</p>
+                </div>
+              ) : (
+                <p className="text-sm text-muted">No primary address recorded.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </motion.div>
   );
 }
@@ -177,19 +249,30 @@ function CompanyDetail({
   const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
   const billingAddresses = billingAddress ? [billingAddress] : [];
   const pickupAddresses = company.addresses.filter((address) => address.kind === 'pickup');
-  const companyUsers: CompanyUser[] = getCompanyUsers(company);
+  const companyUsers = getCompanyUsersForSelection(company);
+  const latestOrder = getLatestOrder(company.orders);
+  const lastPickupAddress = latestOrder
+    ? company.addresses.find((address) => address.id === latestOrder.pickup_address_id) ?? null
+    : null;
+  const lastPickupAddresses = lastPickupAddress ? [lastPickupAddress] : [];
+  const allOrderPickupAddresses = getPickupAddressesFromOrders(company);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
-  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+  const [isPickupAddressesModalOpen, setIsPickupAddressesModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [isEditingAttributes, setIsEditingAttributes] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSavingAttributes, setIsSavingAttributes] = useState(false);
   const [editError, setEditError] = useState('');
+  const [attributesEditError, setAttributesEditError] = useState('');
   const [editForm, setEditForm] = useState({
     name: company.name ?? '',
+    primary_contact_user_id: resolvePrimaryContactUserId(companyUsers, company),
     primary_contact_name: company.primary_contact_name ?? '',
     project_manager: company.project_manager ?? '',
     primary_email: company.primary_email ?? '',
     primary_phone: company.primary_phone ?? '',
-    customer_type: company.customer_type ?? '',
+    customer_type: company.customer_type ?? 'commercial',
+    is_new: getCompanyType(company) === 'New',
     lead_channel: company.lead_channel ?? '',
     hear_about_us: company.hear_about_us ?? '',
     billing: {
@@ -212,16 +295,20 @@ function CompanyDetail({
       : [emptyAddress()],
   });
   const selectedOrder = company.orders.find((order) => order.id === selectedOrderId) ?? null;
-  const selectedUser = companyUsers.find((user) => user.id === selectedUserId) ?? null;
+  const latestPickupDate = getLatestPickupDate(company.orders);
+  const overallVolumeLbs = getOverallVolumeLbs(company.orders);
+  const industryOptions = getIndustryOptions(company.customer_type);
 
   useEffect(() => {
     setEditForm({
       name: company.name ?? '',
+      primary_contact_user_id: resolvePrimaryContactUserId(companyUsers, company),
       primary_contact_name: company.primary_contact_name ?? '',
       project_manager: company.project_manager ?? '',
       primary_email: company.primary_email ?? '',
       primary_phone: company.primary_phone ?? '',
-      customer_type: company.customer_type ?? '',
+      customer_type: company.customer_type ?? 'commercial',
+      is_new: getCompanyType(company) === 'New',
       lead_channel: company.lead_channel ?? '',
       hear_about_us: company.hear_about_us ?? '',
       billing: {
@@ -243,26 +330,43 @@ function CompanyDetail({
           }))
         : [emptyAddress()],
     });
-  }, [company, billingAddress, pickupAddresses]);
+  }, [company]);
+
+  useEffect(() => {
+    setIsPickupAddressesModalOpen(false);
+  }, [company.id]);
 
   const handleEditSave = async () => {
     setIsSaving(true);
     setEditError('');
     try {
-      const body = JSON.stringify({
+      const payload = {
         name: editForm.name,
-        primary_contact_name: editForm.primary_contact_name,
+        primary_contact_user_id: editForm.primary_contact_user_id
+          ? Number(editForm.primary_contact_user_id)
+          : null,
+        primary_contact_name: toNullableString(editForm.primary_contact_name),
         project_manager: editForm.project_manager,
-        primary_email: editForm.primary_email,
-        primary_phone: editForm.primary_phone,
-        customer_type: editForm.customer_type,
-        lead_channel: editForm.lead_channel,
-        hear_about_us: editForm.hear_about_us,
+        primary_email: toNullableEmail(editForm.primary_email),
+        primary_phone: toNullableString(editForm.primary_phone),
+        customer_type: toNullableString(editForm.customer_type),
+        is_new: editForm.is_new,
+        lead_channel: toNullableString(editForm.lead_channel),
+        hear_about_us: toNullableString(editForm.hear_about_us),
         addresses: {
-          billing: editForm.billing,
-          pickups: editForm.pickups.filter((pickup) => pickup.line1.trim() !== ''),
+          billing: {
+            ...editForm.billing,
+            country: normalizeCountryCode(editForm.billing.country),
+          },
+          pickups: editForm.pickups
+            .filter((pickup) => pickup.line1.trim() !== '')
+            .map((pickup) => ({
+              ...pickup,
+              country: normalizeCountryCode(pickup.country),
+            })),
         },
-      });
+      };
+      const body = JSON.stringify(payload);
       const res = await fetchWithFallback(`/api/v1/crm/companies/${company.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -270,7 +374,7 @@ function CompanyDetail({
       });
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData?.message || 'Unable to save company changes.');
+        throw new Error(extractApiErrorMessage(errorData, 'Unable to save company changes.'));
       }
       const json = await res.json();
       const updated = hydrateCompany(json?.data ?? json);
@@ -283,21 +387,51 @@ function CompanyDetail({
     }
   };
 
+  const handleAttributesSave = async () => {
+    setIsSavingAttributes(true);
+    setAttributesEditError('');
+    try {
+      const payload = {
+        name: editForm.name,
+        primary_contact_user_id: editForm.primary_contact_user_id
+          ? Number(editForm.primary_contact_user_id)
+          : null,
+        primary_contact_name: toNullableString(editForm.primary_contact_name),
+        project_manager: toNullableString(editForm.project_manager),
+        primary_email: toNullableEmail(editForm.primary_email),
+        primary_phone: toNullableString(editForm.primary_phone),
+        customer_type: toNullableString(editForm.customer_type) ?? company.customer_type ?? 'commercial',
+        is_new: editForm.is_new,
+        lead_channel: toNullableString(editForm.lead_channel),
+        hear_about_us: toNullableString(editForm.hear_about_us),
+      };
+      const body = JSON.stringify(payload);
+      const res = await fetchWithFallback(`/api/v1/crm/companies/${company.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(extractApiErrorMessage(errorData, 'Unable to save account attributes.'));
+      }
+      const json = await res.json();
+      const updated = hydrateCompany(json?.data ?? json);
+      onCompanyUpdated(updated);
+      setIsEditingAttributes(false);
+    } catch (error) {
+      setAttributesEditError(error instanceof Error ? error.message : 'Unable to save account attributes.');
+    } finally {
+      setIsSavingAttributes(false);
+    }
+  };
+
   if (selectedOrder) {
     return (
       <CompanyOrderDetail
         company={company}
         order={selectedOrder}
         onBack={() => setSelectedOrderId(null)}
-      />
-    );
-  }
-  if (selectedUser) {
-    return (
-      <CompanyUserDetail
-        company={company}
-        user={selectedUser}
-        onBack={() => setSelectedUserId(null)}
       />
     );
   }
@@ -349,7 +483,7 @@ function CompanyDetail({
               setEditError('');
             }}
           >
-            {isEditing ? 'Close Edit' : 'Edit'}
+            {isEditing ? 'Close Company Edit' : 'Edit Company'}
           </button>
         </div>
       </div>
@@ -383,11 +517,46 @@ function CompanyDetail({
           {editError ? <p className="mt-3 text-xs text-rose">{editError}</p> : null}
           <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             <EditableField label="Company Name" value={editForm.name} onChange={(value) => setEditForm((prev) => ({ ...prev, name: value }))} />
-            <EditableField label="Primary Contact" value={editForm.primary_contact_name} onChange={(value) => setEditForm((prev) => ({ ...prev, primary_contact_name: value }))} />
-            <EditableField label="Email" value={editForm.primary_email} onChange={(value) => setEditForm((prev) => ({ ...prev, primary_email: value }))} />
-            <EditableField label="Phone" value={editForm.primary_phone} onChange={(value) => setEditForm((prev) => ({ ...prev, primary_phone: value }))} />
+            {companyUsers.length > 0 ? (
+              <EditableSelectField
+                label="Primary Contact User"
+                value={editForm.primary_contact_user_id}
+                options={companyUsers.map((user) => String(user.id))}
+                getOptionLabel={(value) => {
+                  const user = companyUsers.find((item) => String(item.id) === value);
+                  if (!user) return value;
+                  return user.name;
+                }}
+                onChange={(value) =>
+                  setEditForm((prev) => applyPrimaryContactUser(prev, companyUsers, Number(value)))
+                }
+              />
+            ) : null}
+            <EditableField
+              label="Primary Contact"
+              value={editForm.primary_contact_name}
+              disabled={companyUsers.length > 0}
+              onChange={(value) => setEditForm((prev) => ({ ...prev, primary_contact_name: value }))}
+            />
+            <EditableField
+              label="Email"
+              value={editForm.primary_email}
+              disabled={companyUsers.length > 0}
+              onChange={(value) => setEditForm((prev) => ({ ...prev, primary_email: value }))}
+            />
+            <EditableField
+              label="Phone"
+              value={editForm.primary_phone}
+              disabled={companyUsers.length > 0}
+              onChange={(value) => setEditForm((prev) => ({ ...prev, primary_phone: value }))}
+            />
             <EditableField label="Project Manager" value={editForm.project_manager} onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))} />
-            <EditableField label="Customer Type" value={editForm.customer_type} onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))} />
+            <EditableSelectField
+              label="Industry Type"
+              value={editForm.customer_type}
+              options={industryOptions}
+              onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
+            />
             <EditableField label="Lead Channel" value={editForm.lead_channel} onChange={(value) => setEditForm((prev) => ({ ...prev, lead_channel: value }))} />
             <EditableField label="Hear About Us" value={editForm.hear_about_us} onChange={(value) => setEditForm((prev) => ({ ...prev, hear_about_us: value }))} />
           </div>
@@ -467,8 +636,7 @@ function CompanyDetail({
 
           <div className="mt-5 grid grid-cols-1 gap-3">
             <InfoRow icon={Mail} label="Email" value={company.primary_email} />
-            <InfoRow icon={Phone} label="Phone" value={company.primary_phone} />
-            <InfoRow icon={User2} label="Project Manager" value={company.project_manager} />
+            <InfoRow icon={Phone} label="Phone" value={formatPhone(company.primary_phone)} />
             <InfoRow icon={Calendar} label="Created" value={formatDate(company.created_at)} />
           </div>
         </div>
@@ -479,249 +647,204 @@ function CompanyDetail({
               <Building2 size={14} className="text-accent" />
               <p className="label-mono">Account Attributes</p>
             </div>
+            <button
+              type="button"
+              className="btn-secondary px-3 py-1.5 text-xs"
+              onClick={() => {
+                setIsEditingAttributes(true);
+                setAttributesEditError('');
+              }}
+            >
+              Edit Account Attributes
+            </button>
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <AttrTile label="Company Type" value={getCompanyType(company)} />
-            <AttrTile label="Lead Channel" value={company.lead_channel} />
-            <AttrTile label="Project Manager" value={company.project_manager} />
-            <AttrTile label="Hear About Us" value={company.hear_about_us} />
-            <AttrTile label="Billing Address" value={billingAddress ? '1' : '0'} />
-            <AttrTile label="Pickup Addresses" value={String(pickupAddresses.length)} />
-            <AttrTile label="Company Users" value={String(companyUsers.length)} />
+            <AttrTile label="Industry Type" value={company.customer_type || '—'} />
+            <AttrTile label="Lead Channel" value={company.lead_channel || '—'} />
+            <AttrTile label="Number of Pickups" value={String(company.orders.length)} />
+            <AttrTile label="Latest Pickup" value={latestPickupDate} />
+            <AttrTile label="Overall Volume" value={`${overallVolumeLbs} lbs`} />
             <AttrTile label="Total Orders" value={String(company.orders.length)} />
           </div>
         </div>
       </div>
 
+      {isEditingAttributes ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="glass-card w-full max-w-2xl p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="label-mono">Edit Account Attributes</p>
+                <h3 className="font-display mt-1 text-xl font-bold tracking-tight text-fg">
+                  Update company account attributes
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary px-3 py-1.5 text-xs"
+                  onClick={() => setIsEditingAttributes(false)}
+                  disabled={isSavingAttributes}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary px-3 py-1.5 text-xs"
+                  onClick={() => void handleAttributesSave()}
+                  disabled={isSavingAttributes}
+                >
+                  {isSavingAttributes ? 'Saving...' : 'Save Attributes'}
+                </button>
+              </div>
+            </div>
+            {attributesEditError ? <p className="mt-3 text-xs text-rose">{attributesEditError}</p> : null}
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+              <EditableSelectField
+                label="Company Type"
+                value={editForm.is_new ? 'new' : 'existing'}
+                options={['new', 'existing']}
+                onChange={(value) => setEditForm((prev) => ({ ...prev, is_new: value === 'new' }))}
+              />
+              <EditableSelectField
+                label="Industry Type"
+                value={editForm.customer_type}
+                options={industryOptions}
+                onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
+              />
+              <EditableSelectField
+                label="Lead Channel"
+                value={editForm.lead_channel}
+                options={getLeadChannelOptions(editForm.lead_channel)}
+                onChange={(value) => setEditForm((prev) => ({ ...prev, lead_channel: value }))}
+              />
+              <EditableField
+                label="Hear About Us"
+                value={editForm.hear_about_us}
+                onChange={(value) => setEditForm((prev) => ({ ...prev, hear_about_us: value }))}
+              />
+              <EditableField
+                label="Project Manager"
+                value={editForm.project_manager}
+                onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <AddressCard title="Billing Address" addresses={billingAddresses} />
-        <AddressCard title="Pickup Addresses" addresses={pickupAddresses} />
+        <LastPickupAddressCard
+          addresses={lastPickupAddresses}
+          onView={() => setIsPickupAddressesModalOpen(true)}
+        />
       </div>
 
-      <div className="glass-card overflow-hidden">
-        <div className="flex items-center gap-2 px-6 pt-5">
-          <User2 size={14} className="text-accent" />
-          <p className="label-mono">Company User Accounts</p>
-        </div>
-        <div className="mt-4 overflow-x-auto pb-2">
-          {companyUsers.length === 0 ? (
-            <div className="mx-6 mb-6 rounded-2xl border border-dashed border-divider bg-subtle p-4 text-sm text-muted">
-              No linked users yet.
-            </div>
-          ) : (
-            <table className="w-full min-w-[760px] table-fixed border-collapse text-sm">
-              <thead className="bg-subtle/60">
-                <tr>
-                  <Th className="w-[24%]">User</Th>
-                  <Th className="w-[26%]">Email</Th>
-                  <Th className="w-[14%]">Phone</Th>
-                  <Th className="w-[12%]">Pickups</Th>
-                  <Th className="w-[16%]">Designation</Th>
-                  <Th className="w-[8%]">Orders</Th>
-                  <Th className="w-[8%]">Action</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {companyUsers.map((user) => {
-                  const orderCount = getOrdersForUser(company, user).length;
-                  const pickupCount = getUserPickupAddresses(company, user).length;
-                  return (
-                    <tr key={user.id} className="border-t border-divider hover:bg-subtle">
-                      <Td className="align-middle">
-                        <div className="font-semibold leading-tight text-fg">{user.name}</div>
-                        <div className="mt-1 text-xs text-muted">User #{user.id}</div>
-                      </Td>
-                      <Td className="align-middle">
-                        <span className="block truncate">{user.email || 'No email'}</span>
-                      </Td>
-                      <Td className="align-middle">
-                        <span className="block truncate">{user.phone || 'No phone'}</span>
-                      </Td>
-                      <Td className="align-middle">
-                        <span className="font-semibold text-fg">{pickupCount}</span>
-                      </Td>
-                      <Td className="align-middle">
-                        {user.is_primary ? (
-                          <Pill tone="emerald">Primary Contact</Pill>
-                        ) : user.role ? (
-                          <Pill tone="neutral">{user.role}</Pill>
-                        ) : (
-                          '—'
-                        )}
-                      </Td>
-                      <Td className="align-middle">
-                        <span className="font-semibold text-fg">{orderCount}</span>
-                      </Td>
-                      <Td className="align-middle">
-                        <button
-                          type="button"
-                          className="text-xs font-semibold text-accent hover:underline"
-                          onClick={() => setSelectedUserId(user.id)}
-                        >
-                          View user
-                        </button>
-                      </Td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-    </motion.div>
-  );
-}
-
-function CompanyUserDetail({
-  company,
-  user,
-  onBack,
-}: {
-  company: Company;
-  user: CompanyUser;
-  onBack: () => void;
-}) {
-  const userOrders = getOrdersForUser(company, user);
-  const userPickups = getUserPickupAddresses(company, user);
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-start gap-4">
-          <button
-            type="button"
-            onClick={onBack}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-divider bg-subtle text-muted hover:text-fg"
-          >
-            <ArrowLeft size={16} />
-          </button>
-          <div>
-            <p className="label-mono">Company User</p>
-            <h2 className="font-display mt-1 text-2xl font-bold tracking-tight text-fg">{user.name}</h2>
-            <p className="mt-1 text-sm text-muted">
-              {company.name} · User #{user.id}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          {user.role ? <Pill tone="neutral">{user.role}</Pill> : null}
-          {user.is_primary ? <Pill tone="emerald">Primary Contact</Pill> : null}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <div className="glass-card p-6 xl:col-span-1">
-          <div className="flex items-center gap-2">
-            <User2 size={14} className="text-accent" />
-            <p className="label-mono">User Profile</p>
-          </div>
-          <div className="mt-4 space-y-3">
-            <InfoRow icon={Mail} label="Email" value={user.email || 'No email'} />
-            <InfoRow icon={Phone} label="Phone" value={user.phone || 'No phone'} />
-            <InfoRow icon={Building2} label="Company" value={company.name} />
-            <InfoRow icon={Calendar} label="User Orders" value={String(userOrders.length)} />
-            <InfoRow icon={MapPin} label="Pickup Addresses" value={String(userPickups.length)} />
-          </div>
-        </div>
-
-        <div className="space-y-6 xl:col-span-2">
-          <div className="glass-card p-6">
-            <div className="flex items-center gap-2">
-              <MapPin size={14} className="text-accent" />
-              <p className="label-mono">Assigned Pickup Addresses</p>
+      {isPickupAddressesModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="glass-card w-full max-w-2xl p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="label-mono">Pickup Addresses</p>
+                <p className="mt-1 text-xs text-muted">Sorted latest to oldest.</p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={() => setIsPickupAddressesModalOpen(false)}
+              >
+                Close
+              </button>
             </div>
             <div className="mt-4 space-y-3">
-              {userPickups.length === 0 ? (
+              {allOrderPickupAddresses.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-divider bg-subtle p-4 text-sm text-muted">
-                  No pickup addresses assigned to this user.
+                  None recorded.
                 </div>
               ) : (
-                userPickups.map((address) => (
-                  <div key={address.id} className="rounded-xl border border-divider bg-subtle px-4 py-3">
-                    <div className="text-sm font-medium text-fg">{address.line1}</div>
-                    {address.line2 ? <div className="text-xs text-muted">{address.line2}</div> : null}
-                    <div className="mt-1 text-xs text-muted">
-                      {address.city}, {address.state} {address.zip} · {address.country}
+                allOrderPickupAddresses.map((address) => (
+                  <div key={address.id} className="rounded-2xl border border-divider bg-subtle p-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-muted">Address #{address.id}</p>
+                      <Pill tone="neutral">{address.kind}</Pill>
                     </div>
+                    <p className="mt-2 text-sm font-medium leading-relaxed text-fg">
+                      {address.line1}
+                      {address.line2 ? <>, {address.line2}</> : null}
+                    </p>
+                    <p className="text-sm text-muted">
+                      {address.city}, {address.state} {address.zip} · {address.country}
+                    </p>
                   </div>
                 ))
               )}
             </div>
           </div>
+        </div>
+      ) : null}
 
-          <div className="glass-card overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider px-6 py-4">
-            <div>
-              <p className="label-mono">Orders linked to this user</p>
-              <h3 className="font-display mt-1 text-xl font-bold tracking-tight text-fg">
-                {userOrders.length} orders assigned to {user.name}
-              </h3>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] table-fixed border-collapse text-sm">
-              <thead className="bg-subtle/60">
+      <div className="glass-card overflow-hidden">
+        <div className="flex items-center gap-2 px-6 pt-5">
+          <Building2 size={14} className="text-accent" />
+          <p className="label-mono">List of Orders</p>
+        </div>
+        <div className="mt-4 overflow-x-auto pb-2">
+          <table className="w-full min-w-[1300px] table-fixed border-collapse text-sm">
+            <thead className="bg-subtle/60">
+              <tr>
+                <Th className="w-[10%]">Order ID</Th>
+                <Th className="w-[14%]">User</Th>
+                <Th className="w-[20%]">User Email</Th>
+                <Th className="w-[12%]">User Phone</Th>
+                <Th className="w-[18%]">Pickup Address</Th>
+                <Th className="w-[10%]">Pickup Date</Th>
+                <Th className="w-[10%]">Pickup Summary</Th>
+                <Th className="w-[10%]">Inventory Details</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {company.orders.length === 0 ? (
                 <tr>
-                  <Th className="w-[18%]">Order Ref</Th>
-                  <Th className="w-[12%]">Lead</Th>
-                  <Th className="w-[24%]">Equipment</Th>
-                  <Th className="w-[12%]">Estimate</Th>
-                  <Th className="w-[12%]">Pickup Cost</Th>
-                  <Th className="w-[10%]">Stage</Th>
-                  <Th className="w-[12%]">Schedule</Th>
+                  <td colSpan={8} className="px-6 py-10 text-center text-sm text-muted">
+                    No orders found for this company.
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {userOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-6 py-10 text-center text-sm text-muted">
-                      No orders found for this user.
-                    </td>
-                  </tr>
-                ) : (
-                  userOrders.map((order) => (
-                    <tr key={order.id} className="border-t border-divider hover:bg-subtle/70">
+              ) : (
+                company.orders.map((order) => {
+                  const user = getOrderCompanyUser(company, order);
+                  return (
+                    <tr key={order.id} className="border-t border-divider hover:bg-subtle">
                       <Td className="align-middle">
                         <div className="font-semibold text-fg">#{order.id}</div>
                         <div className="mt-1 truncate text-xs text-muted">{order.source_order_id || '—'}</div>
                       </Td>
+                      <Td className="align-middle whitespace-nowrap">{user.name}</Td>
+                      <Td className="align-middle whitespace-nowrap">{user.email}</Td>
+                      <Td className="align-middle whitespace-nowrap">{formatPhone(user.phone)}</Td>
+                      <Td className="align-middle">{getAddressLabelById(company, order.pickup_address_id)}</Td>
+                      <Td className="align-middle whitespace-nowrap">{order.pickup_date || '—'}</Td>
+                      <Td className="align-middle">{getPickupSummary(order)}</Td>
                       <Td className="align-middle">
-                        <div className="text-sm font-medium text-fg">{order.source_lead_id}</div>
-                      </Td>
-                      <Td className="align-middle">
-                        <div className="truncate text-sm font-medium text-fg">{order.title || 'Untitled order'}</div>
-                        <div className="mt-1 truncate text-xs text-muted">{order.type_of_equipment || '—'}</div>
-                      </Td>
-                      <Td className="align-middle">
-                        <div className="font-semibold text-fg">{formatMoney(order.estimate_value)}</div>
-                      </Td>
-                      <Td className="align-middle">
-                        <div className="font-semibold text-fg">{formatMoney(order.pickup_cost)}</div>
-                      </Td>
-                      <Td className="align-middle">
-                        <div className="text-sm font-medium capitalize text-fg">
-                          {order.status.replace('_', ' ')}
-                        </div>
-                        <div className="mt-1 text-xs capitalize text-muted">
-                          qualify: {order.qualify_status}
-                        </div>
-                      </Td>
-                      <Td className="align-middle">
-                        <div className="text-sm text-fg">{order.start_date || '—'}</div>
-                        <div className="mt-1 text-xs text-muted">pickup {order.pickup_date || '—'}</div>
+                        <button
+                          type="button"
+                          className="text-xs font-semibold text-accent hover:underline"
+                          onClick={() => setSelectedOrderId(order.id)}
+                        >
+                          View inventory details
+                        </button>
                       </Td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -731,40 +854,7 @@ function getCompanyType(company: Company): 'New' | 'Existing' {
   return isNew ? 'New' : 'Existing';
 }
 
-function getOrdersForUser(company: Company, user: CompanyUser): ErpOrder[] {
-  const ordersWithUser = company.orders.filter((order) => {
-    const orderWithUser = order as ErpOrder & { company_user_id?: number | null };
-    return orderWithUser.company_user_id === user.id;
-  });
-
-  // Backward compatibility for old payloads that do not have company_user_id yet.
-  if (ordersWithUser.length > 0) {
-    return ordersWithUser;
-  }
-
-  if (user.is_primary) {
-    return company.orders;
-  }
-
-  return [];
-}
-
-function getUserPickupAddresses(company: Company, user: CompanyUser): CompanyAddress[] {
-  const userWithPickups = user as CompanyUser & { pickup_addresses?: CompanyAddress[] };
-  const explicit = Array.isArray(userWithPickups.pickup_addresses) ? userWithPickups.pickup_addresses : [];
-  if (explicit.length > 0) {
-    return explicit;
-  }
-
-  if (user.is_primary) {
-    return company.addresses.filter((address) => address.kind === 'pickup');
-  }
-
-  return [];
-}
-
 function hydrateCompany(company: any): Company {
-  const users = Array.isArray(company?.users) ? company.users : [];
   const orders = Array.isArray(company?.orders) ? company.orders : [];
   const addresses = Array.isArray(company?.addresses) ? company.addresses : [];
 
@@ -778,7 +868,6 @@ function hydrateCompany(company: any): Company {
     lead_channel: company?.lead_channel ?? '',
     hear_about_us: company?.hear_about_us ?? '',
     created_at: company?.created_at ?? new Date().toISOString(),
-    users,
     addresses,
     orders: orders.map((order: any) => ({
       ...order,
@@ -795,34 +884,9 @@ function hydrateCompany(company: any): Company {
       pickup_date: order?.pickup_date ?? '',
       services: order?.type_of_equipment ? [order.type_of_equipment] : [],
       attachments: order?.attachments_json ?? [],
-      detail_rows: [],
+      detail_rows: Array.isArray(order?.detail_rows) ? order.detail_rows : [],
     })),
   };
-}
-
-function getCompanyUsers(company: Company): CompanyUser[] {
-  const explicitUsers = company.users ?? [];
-  if (explicitUsers.length > 0) {
-    return explicitUsers;
-  }
-
-  const primaryName = company.primary_contact_name?.trim();
-  if (!primaryName) {
-    return [];
-  }
-
-  // Fallback user derived from company primary contact for legacy payloads.
-  return [
-    {
-      id: -company.id,
-      company_id: company.id,
-      name: primaryName,
-      email: company.primary_email || null,
-      phone: company.primary_phone || null,
-      role: 'Primary Contact',
-      is_primary: true,
-    },
-  ];
 }
 
 function renderOrderRow(order: ErpOrder, onViewDetails: () => void) {
@@ -1018,6 +1082,52 @@ function AddressCard({ title, addresses }: { title: string; addresses: CompanyAd
   );
 }
 
+function LastPickupAddressCard({
+  addresses,
+  onView,
+}: {
+  addresses: CompanyAddress[];
+  onView: () => void;
+}) {
+  return (
+    <div className="glass-card p-6">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <MapPin size={14} className="text-accent" />
+          <p className="label-mono">Last Pick Up Address</p>
+        </div>
+        <button type="button" className="text-xs font-semibold text-accent hover:underline" onClick={onView}>
+          View
+        </button>
+      </div>
+
+      <div className="mt-4 space-y-3">
+        {addresses.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-divider bg-subtle p-4 text-sm text-muted">
+            None recorded.
+          </div>
+        ) : (
+          addresses.map((address) => (
+            <div key={address.id} className="rounded-2xl border border-divider bg-subtle p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-muted">Address #{address.id}</p>
+                <Pill tone="neutral">{address.kind}</Pill>
+              </div>
+              <p className="mt-2 text-sm font-medium leading-relaxed text-fg">
+                {address.line1}
+                {address.line2 ? <>, {address.line2}</> : null}
+              </p>
+              <p className="text-sm text-muted">
+                {address.city}, {address.state} {address.zip} · {address.country}
+              </p>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 function InfoRow({ icon: Icon, label, value }: { icon: typeof Mail; label: string; value: string }) {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-divider bg-subtle px-3 py-2.5">
@@ -1044,10 +1154,12 @@ function AttrTile({ label, value }: { label: string; value: string }) {
 function EditableField({
   label,
   value,
+  disabled,
   onChange,
 }: {
   label: string;
   value: string;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
@@ -1055,9 +1167,41 @@ function EditableField({
       <span className="label-mono">{label}</span>
       <input
         value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        className={cn('input-surface mt-2 w-full', disabled ? 'cursor-not-allowed opacity-70' : '')}
+      />
+    </label>
+  );
+}
+
+function EditableSelectField({
+  label,
+  value,
+  options,
+  getOptionLabel,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  getOptionLabel?: (value: string) => string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="label-mono">{label}</span>
+      <select
+        value={value}
         onChange={(event) => onChange(event.target.value)}
         className="input-surface mt-2 w-full"
-      />
+      >
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {getOptionLabel ? getOptionLabel(option) : toLabel(option)}
+          </option>
+        ))}
+      </select>
     </label>
   );
 }
@@ -1108,4 +1252,222 @@ function orderStatusTone(status: ErpOrder['status']) {
     default:
       return 'neutral' as const;
   }
+}
+
+function getLatestPickupDate(orders: ErpOrder[]) {
+  const latest = [...orders]
+    .filter((order) => Boolean(order.pickup_date))
+    .sort((a, b) => new Date(b.pickup_date).getTime() - new Date(a.pickup_date).getTime())[0];
+  return latest?.pickup_date ? formatDate(latest.pickup_date) : '—';
+}
+
+function getLatestOrder(orders: ErpOrder[]) {
+  return [...orders].sort((a, b) => {
+    const aTime = new Date(a.created_at || a.pickup_date || '').getTime();
+    const bTime = new Date(b.created_at || b.pickup_date || '').getTime();
+    return bTime - aTime;
+  })[0];
+}
+
+function getPickupAddressesFromOrders(company: Company): CompanyAddress[] {
+  const latestOrders = [...company.orders].sort((a, b) => {
+    const aTime = new Date(a.created_at || a.pickup_date || '').getTime();
+    const bTime = new Date(b.created_at || b.pickup_date || '').getTime();
+    return bTime - aTime;
+  });
+  const seen = new Set<number>();
+  const resolved: CompanyAddress[] = [];
+  for (const order of latestOrders) {
+    const addressId = order.pickup_address_id;
+    if (!addressId || seen.has(addressId)) continue;
+    const address = company.addresses.find((item) => item.id === addressId);
+    if (!address) continue;
+    seen.add(addressId);
+    resolved.push(address);
+  }
+  return resolved;
+}
+
+function getOverallVolumeLbs(orders: ErpOrder[]) {
+  return orders.reduce((total, order) => {
+    const quantity = Number(order.quantity);
+    return Number.isFinite(quantity) ? total + quantity : total;
+  }, 0);
+}
+
+function formatAddressInline(address: CompanyAddress | null) {
+  if (!address) return '—';
+  return `${address.line1}${address.line2 ? `, ${address.line2}` : ''}, ${address.city}, ${address.state} ${address.zip}, ${address.country}`;
+}
+
+function getAddressLabelById(company: Company, addressId: number) {
+  const address = company.addresses.find((item) => item.id === addressId) ?? null;
+  return formatAddressInline(address);
+}
+
+function getPickupSummary(order: ErpOrder) {
+  const equipment = order.type_of_equipment || 'Equipment';
+  const quantity = order.quantity ? `${order.quantity} units` : 'Quantity n/a';
+  const stage = order.status.replace('_', ' ');
+  return `${equipment} · ${quantity} · ${stage}`;
+}
+
+function getOrderCompanyUser(company: Company, order: ErpOrder) {
+  const orderWithUser = order as ErpOrder & { company_user_id?: number | null };
+  const matchedUser = (company.users ?? []).find((user) => user.id === orderWithUser.company_user_id);
+  if (matchedUser) {
+    return {
+      name: matchedUser.name || '—',
+      email: matchedUser.email || '—',
+      phone: matchedUser.phone || '—',
+    };
+  }
+  return {
+    name: company.primary_contact_name || '—',
+    email: company.primary_email || '—',
+    phone: company.primary_phone || '—',
+  };
+}
+
+function formatPhone(phone: string) {
+  const raw = (phone || '').trim();
+  if (!raw || raw === '—') return '—';
+  const keepPlus = raw.startsWith('+');
+  const digits = raw.replace(/\D/g, '');
+
+  if (digits.length === 10) {
+    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+  }
+  if (digits.length === 11 && digits.startsWith('1')) {
+    return `+1 (${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
+  }
+  if (keepPlus) {
+    return `+${digits}`;
+  }
+  return digits || raw;
+}
+
+function getIndustryOptions(crmIndustry: string) {
+  const normalized = crmIndustry?.trim().toLowerCase();
+  const base = ['commercial', 'residential'];
+  if (normalized && !base.includes(normalized)) {
+    return [normalized, ...base];
+  }
+  return base;
+}
+
+function toLabel(value: string) {
+  if (!value) return '—';
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function getLeadChannelOptions(currentLeadChannel: string) {
+  const normalized = currentLeadChannel?.trim().toLowerCase();
+  const base = ['web', 'referral', 'outbound', 'event'];
+  if (normalized && !base.includes(normalized)) {
+    return [normalized, ...base];
+  }
+  return base;
+}
+
+function formatIndustryType(value: string) {
+  const normalized = (value || '').trim().toLowerCase();
+  if (!normalized || normalized === 'new' || normalized === 'existing') {
+    return '—';
+  }
+  return toLabel(normalized);
+}
+
+function IndustryTypeBadge({ value }: { value: string }) {
+  const normalized = (value || '').trim().toLowerCase();
+  const label = formatIndustryType(value);
+  const dotClass =
+    normalized === 'commercial'
+      ? 'bg-sky'
+      : normalized === 'residential'
+        ? 'bg-emerald'
+        : 'bg-muted';
+
+  return (
+    <span className="inline-flex items-center gap-2 rounded-lg border border-divider bg-subtle px-2.5 py-1 text-xs font-semibold text-fg">
+      <span className={cn('h-1.5 w-1.5 rounded-full', dotClass)} />
+      {label}
+    </span>
+  );
+}
+
+function toNullableString(value: string) {
+  const trimmed = (value || '').trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function toNullableEmail(value: string) {
+  const trimmed = (value || '').trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function normalizeCountryCode(value: string) {
+  const trimmed = (value || '').trim();
+  if (!trimmed) return 'US';
+  return trimmed.toUpperCase().slice(0, 2);
+}
+
+function extractApiErrorMessage(errorData: any, fallback: string) {
+  const message = typeof errorData?.message === 'string' ? errorData.message : '';
+  const errors = errorData?.errors && typeof errorData.errors === 'object' ? errorData.errors : null;
+  if (!errors) {
+    return message || fallback;
+  }
+  const firstFieldErrors = Object.values(errors).find((value) => Array.isArray(value) && value.length > 0) as
+    | string[]
+    | undefined;
+  const firstDetail = firstFieldErrors?.[0];
+  if (typeof firstDetail === 'string' && firstDetail.trim()) {
+    return firstDetail;
+  }
+  return message || fallback;
+}
+
+function getCompanyUsersForSelection(company: Company) {
+  return Array.isArray(company.users) ? company.users : [];
+}
+
+function resolvePrimaryContactUserId(companyUsers: ReturnType<typeof getCompanyUsersForSelection>, company: Company) {
+  if (companyUsers.length === 0) return '';
+  const primary = companyUsers.find((user) => user.is_primary);
+  if (primary) return String(primary.id);
+  const byEmail = companyUsers.find(
+    (user) =>
+      (user.email ?? '').trim().toLowerCase() !== '' &&
+      (user.email ?? '').trim().toLowerCase() === (company.primary_email ?? '').trim().toLowerCase(),
+  );
+  if (byEmail) return String(byEmail.id);
+  const byName = companyUsers.find(
+    (user) =>
+      (user.name ?? '').trim().toLowerCase() !== '' &&
+      (user.name ?? '').trim().toLowerCase() === (company.primary_contact_name ?? '').trim().toLowerCase(),
+  );
+  if (byName) return String(byName.id);
+  return String(companyUsers[0].id);
+}
+
+function applyPrimaryContactUser(
+  prev: {
+    primary_contact_user_id: string;
+    primary_contact_name: string;
+    primary_email: string;
+    primary_phone: string;
+  },
+  companyUsers: ReturnType<typeof getCompanyUsersForSelection>,
+  userId: number,
+) {
+  const user = companyUsers.find((item) => item.id === userId);
+  if (!user) return prev;
+  return {
+    ...prev,
+    primary_contact_user_id: String(user.id),
+    primary_contact_name: user.name ?? '',
+    primary_email: user.email ?? '',
+    primary_phone: user.phone ?? '',
+  };
 }

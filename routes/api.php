@@ -3,9 +3,11 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
+use App\Http\Controllers\Api\Crm\InventoryTypeController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
 use App\Http\Controllers\Api\Crm\IntakeController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
+use App\Http\Controllers\Api\Crm\ServiceCatalogController;
 
 /*
 |--------------------------------------------------------------------------
@@ -35,4 +37,14 @@ Route::prefix('v1/crm')->group(function () {
     Route::post('/orders', [OrderIngestController::class, 'store']);
     Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
     Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
+
+    Route::get('/settings/services', [ServiceCatalogController::class, 'index']);
+    Route::post('/settings/services', [ServiceCatalogController::class, 'store']);
+    Route::patch('/settings/services/{service}', [ServiceCatalogController::class, 'update']);
+    Route::delete('/settings/services/{service}', [ServiceCatalogController::class, 'destroy']);
+
+    Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
+    Route::post('/settings/inventory-types', [InventoryTypeController::class, 'store']);
+    Route::patch('/settings/inventory-types/{inventoryType}', [InventoryTypeController::class, 'update']);
+    Route::delete('/settings/inventory-types/{inventoryType}', [InventoryTypeController::class, 'destroy']);
 });

@@ -217,6 +217,10 @@ class CrmOrderIngestService
     {
         $pickupPayload = data_get($payload, 'addresses.pickup');
         if (! is_array($pickupPayload) || empty($pickupPayload['line1'])) {
+            // Default CRM address to pickup when explicit pickup block is absent.
+            $pickupPayload = data_get($payload, 'addresses.billing');
+        }
+        if (! is_array($pickupPayload) || empty($pickupPayload['line1'])) {
             return null;
         }
 

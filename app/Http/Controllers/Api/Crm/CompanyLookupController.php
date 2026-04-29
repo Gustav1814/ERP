@@ -68,20 +68,22 @@ class CompanyLookupController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'primary_contact_user_id' => ['nullable', 'integer', 'min:1', 'exists:company_users,id'],
             'primary_contact_name' => ['nullable', 'string', 'max:150'],
             'project_manager' => ['nullable', 'string', 'max:150'],
             'primary_email' => ['nullable', 'email', 'max:150'],
             'primary_phone' => ['nullable', 'string', 'max:50'],
+            'is_new' => ['nullable', 'boolean'],
             'customer_type' => ['nullable', 'string', 'max:50'],
             'lead_channel' => ['nullable', 'string', 'max:50'],
             'hear_about_us' => ['nullable', 'string', 'max:100'],
             'addresses' => ['nullable', 'array'],
             'addresses.billing' => ['nullable', 'array'],
-            'addresses.billing.line1' => ['required_with:addresses.billing', 'string', 'max:200'],
+            'addresses.billing.line1' => ['nullable', 'string', 'max:200'],
             'addresses.billing.line2' => ['nullable', 'string', 'max:200'],
-            'addresses.billing.city' => ['required_with:addresses.billing', 'string', 'max:100'],
-            'addresses.billing.state' => ['required_with:addresses.billing', 'string', 'max:100'],
-            'addresses.billing.zip' => ['required_with:addresses.billing', 'string', 'max:20'],
+            'addresses.billing.city' => ['nullable', 'string', 'max:100'],
+            'addresses.billing.state' => ['nullable', 'string', 'max:100'],
+            'addresses.billing.zip' => ['nullable', 'string', 'max:20'],
             'addresses.billing.country' => ['nullable', 'string', 'max:2'],
             'addresses.pickups' => ['nullable', 'array'],
             'addresses.pickups.*.id' => ['nullable', 'integer', 'min:1'],
@@ -97,15 +99,41 @@ class CompanyLookupController extends Controller
             'users.*.pickup_address_ids.*' => ['integer', 'min:1'],
         ]);
 
+        if (array_key_exists('customer_type', $data) && $data['customer_type'] === null) {
+            unset($data['customer_type']);
+        }
+
+        $selectedUserId = (int) ($data['primary_contact_user_id'] ?? 0);
+        if ($selectedUserId > 0) {
+            $selectedUser = CompanyUser::query()
+                ->where('company_id', $company->id)
+                ->where('id', $selectedUserId)
+                ->first();
+
+            if (! $selectedUser) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Selected primary contact user does not belong to this company.',
+                ], 422);
+            }
+
+            $data['primary_contact_name'] = $selectedUser->name;
+            $data['primary_email'] = $selectedUser->email;
+            $data['primary_phone'] = $selectedUser->phone;
+        } else {
+            $data['primary_contact_user_id'] = null;
+        }
         $company->update(collect($data)->except('addresses')->all());
         $this->upsertAddress($company, 'billing', data_get($data, 'addresses.billing'));
         $pickupAddressIds = $this->replacePickupAddresses($company, data_get($data, 'addresses.pickups', []));
         $this->syncPrimaryUser($company);
         $this->syncUserPickupAssignments($company, data_get($data, 'users', []), $pickupAddressIds);
 
+        $freshCompany = $company->fresh(['addresses', 'orders', 'users']);
+
         return response()->json([
             'status' => 'ok',
-            'data' => $company->fresh(['addresses', 'orders', 'users']),
+            'data' => $freshCompany,
         ]);
     }
 
@@ -121,8 +149,12 @@ class CompanyLookupController extends Controller
 
         $query = CompanyUser::query()->where('company_id', $company->id);
         $user = null;
+        $preferredId = (int) ($company->primary_contact_user_id ?? 0);
+        if ($preferredId > 0) {
+            $user = (clone $query)->where('id', $preferredId)->first();
+        }
 
-        if ($email !== '') {
+        if (! $user && $email !== '') {
             $user = (clone $query)->whereRaw('LOWER(email) = ?', [$email])->first();
         }
 
@@ -143,6 +175,19 @@ class CompanyLookupController extends Controller
                 'role' => 'Primary Contact',
                 'is_primary' => true,
             ]);
+            $createdUser = CompanyUser::query()
+                ->where('company_id', $company->id)
+                ->whereRaw('LOWER(name) = ?', [strtolower($name !== '' ? $name : 'Primary Contact')])
+                ->latest('id')
+                ->first();
+            if ($createdUser && (int) $company->primary_contact_user_id !== (int) $createdUser->id) {
+                $company->forceFill(['primary_contact_user_id' => $createdUser->id])->saveQuietly();
+            }
+
+            CompanyUser::query()
+                ->where('company_id', $company->id)
+                ->where('id', '!=', $createdUser?->id ?? 0)
+                ->update(['is_primary' => false]);
             return;
         }
 
@@ -153,6 +198,15 @@ class CompanyLookupController extends Controller
             'role' => $user->role ?: 'Primary Contact',
             'is_primary' => true,
         ]);
+
+        CompanyUser::query()
+            ->where('company_id', $company->id)
+            ->where('id', '!=', $user->id)
+            ->update(['is_primary' => false]);
+
+        if ((int) $company->primary_contact_user_id !== (int) $user->id) {
+            $company->forceFill(['primary_contact_user_id' => $user->id])->saveQuietly();
+        }
     }
 
     private function upsertAddress(Company $company, string $kind, mixed $payload): void

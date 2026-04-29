@@ -70,6 +70,7 @@ export type Company = {
   id: number;
   name: string;
   primary_contact_name: string;
+  primary_contact_user_id?: number | null;
   project_manager: string;
   primary_email: string;
   primary_phone: string;
