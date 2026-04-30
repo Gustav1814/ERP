@@ -1619,7 +1619,6 @@ function CompanyOrderDetail({
       deviceId: entry.id,
       summaryIdx,
       inventoryType: entry.inventory_type || summary.device_type || 'Device',
-      inventoryNumber: summaryIdx + 1,
       summary,
     })),
   );
@@ -2128,7 +2127,6 @@ function CompanyOrderDetail({
             <thead className="bg-subtle/60">
               <tr>
                 <Th>Type</Th>
-                <Th>#</Th>
                 <Th>Order ID</Th>
                 <Th>Location</Th>
                 <Th>Serial</Th>
@@ -2163,7 +2161,6 @@ function CompanyOrderDetail({
                     onDoubleClick={() => setEditingSummaryRowKey(row.key)}
                   >
                     <Td>{row.inventoryType}</Td>
-                    <Td>{String(row.inventoryNumber)}</Td>
                     <Td>{isEditing ? <input className="input-surface w-[140px]" value={s.order_id} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { order_id: e.target.value })} /> : s.order_id || '—'}</Td>
                     <Td>{isEditing ? <input className="input-surface w-[140px]" value={s.location} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { location: e.target.value })} /> : s.location || '—'}</Td>
                     <Td>{isEditing ? <input className="input-surface w-[140px]" value={s.serial_number} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { serial_number: e.target.value })} /> : s.serial_number || '—'}</Td>
