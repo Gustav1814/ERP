@@ -19,6 +19,18 @@ export default defineConfig(({mode}) => {
       outDir: path.resolve(__dirname, '../public'),
       assetsDir: 'assets',
       emptyOutDir: false,
+      rollupOptions: {
+        output: {
+          entryFileNames: 'assets/index.js',
+          chunkFileNames: 'assets/[name].js',
+          assetFileNames: (assetInfo) => {
+            if (assetInfo.name?.endsWith('.css')) {
+              return 'assets/index.css';
+            }
+            return 'assets/[name][extname]';
+          },
+        },
+      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
