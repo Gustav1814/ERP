@@ -8,7 +8,10 @@ use App\Models\Crm\ErpOrder;
 use App\Models\Crm\ErpOrderDetail;
 use App\Services\Crm\CrmOrderIngestService;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class OrderIngestController extends Controller
 {
@@ -60,6 +63,57 @@ class OrderIngestController extends Controller
             'devices.*.serial_number' => ['nullable', 'string', 'max:150'],
             'devices.*.count' => ['nullable', 'integer', 'min:1'],
             'devices.*.notes' => ['nullable', 'string'],
+            'inventory_detail' => ['nullable', 'array'],
+            'inventory_detail.pickup_by' => ['nullable', 'string', 'max:100'],
+            'inventory_detail.delivered_date' => ['nullable', 'date'],
+            'inventory_detail.bol' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.summary' => ['nullable', 'array'],
+            'inventory_detail.summary.order_id' => ['nullable', 'string', 'max:100'],
+            'inventory_detail.summary.location' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.summary.device_type' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.summary.serial_number' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.summary.model_type' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.summary.processor' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.summary.gpu' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.summary.ram' => ['nullable', 'string', 'max:100'],
+            'inventory_detail.summary.storage' => ['nullable', 'string', 'max:100'],
+            'inventory_detail.summary.os' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.summary.battery_health' => ['nullable', 'string', 'max:100'],
+            'inventory_detail.summary.display' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.summary.touch' => ['nullable', 'string', 'max:20'],
+            'inventory_detail.summary.cosmetic_condition_grade' => ['nullable', 'string', 'max:60'],
+            'inventory_detail.summary.notes' => ['nullable', 'string'],
+            'inventory_detail.summary.data_wipe_enabled' => ['nullable', 'boolean'],
+            'inventory_detail.summary.data_wipe_calendar' => ['nullable', 'date'],
+            'inventory_detail.summary.hdd_model' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.summary.hdd_serial_number' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.summary.next_step' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.devices' => ['nullable', 'array'],
+            'inventory_detail.devices.*.inventory_type' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.devices.*.inventory_number' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.devices.*.summary' => ['nullable', 'array'],
+            'inventory_detail.devices.*.summary.order_id' => ['nullable', 'string', 'max:100'],
+            'inventory_detail.devices.*.summary.location' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.devices.*.summary.device_type' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.devices.*.summary.serial_number' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.devices.*.summary.model_type' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.devices.*.summary.processor' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.devices.*.summary.gpu' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.devices.*.summary.ram' => ['nullable', 'string', 'max:100'],
+            'inventory_detail.devices.*.summary.storage' => ['nullable', 'string', 'max:100'],
+            'inventory_detail.devices.*.summary.os' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.devices.*.summary.battery_health' => ['nullable', 'string', 'max:100'],
+            'inventory_detail.devices.*.summary.display' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.devices.*.summary.touch' => ['nullable', 'string', 'max:20'],
+            'inventory_detail.devices.*.summary.cosmetic_condition_grade' => ['nullable', 'string', 'max:60'],
+            'inventory_detail.devices.*.summary.notes' => ['nullable', 'string'],
+            'inventory_detail.devices.*.summary.data_wipe_enabled' => ['nullable', 'boolean'],
+            'inventory_detail.devices.*.summary.data_wipe_calendar' => ['nullable', 'date'],
+            'inventory_detail.devices.*.summary.hdd_model' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.devices.*.summary.hdd_serial_number' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.devices.*.summary.next_step' => ['nullable', 'string', 'max:150'],
+            'inventory_detail.certificates' => ['nullable', 'array'],
+            'inventory_detail.certificates.*' => ['nullable'],
         ]);
 
         DB::transaction(function () use ($order, $data) {
@@ -72,6 +126,109 @@ class OrderIngestController extends Controller
             $summary = (string) ($data['summary'] ?? '');
             $notes = (string) ($data['notes'] ?? '');
             $combinedMessage = trim($summary.($summary !== '' && $notes !== '' ? "\n\n" : '').$notes);
+            $currentPayload = (array) ($order->crm_payload_json ?? []);
+            $existingManual = (array) ($currentPayload['manual'] ?? []);
+            $existingInventoryDetail = (array) ($currentPayload['inventory_detail'] ?? []);
+            $incomingInventoryDetail = (array) ($data['inventory_detail'] ?? []);
+            $existingSummary = (array) ($existingInventoryDetail['summary'] ?? []);
+            $incomingSummary = (array) ($incomingInventoryDetail['summary'] ?? []);
+            $summaryFields = [
+                'order_id',
+                'location',
+                'device_type',
+                'serial_number',
+                'model_type',
+                'processor',
+                'gpu',
+                'ram',
+                'storage',
+                'os',
+                'battery_health',
+                'display',
+                'touch',
+                'cosmetic_condition_grade',
+                'notes',
+                'hdd_model',
+                'hdd_serial_number',
+                'next_step',
+            ];
+            $normalizedSummary = $this->normalizeInventorySummary($existingSummary, $incomingSummary, $summaryFields);
+
+            $existingDevices = (array) ($existingInventoryDetail['devices'] ?? []);
+            $incomingDevices = (array) ($incomingInventoryDetail['devices'] ?? []);
+            $normalizedDevices = [];
+            if (array_key_exists('devices', $incomingInventoryDetail)) {
+                foreach ($incomingDevices as $index => $device) {
+                    if (! is_array($device)) {
+                        continue;
+                    }
+                    $incomingDeviceSummary = (array) ($device['summary'] ?? []);
+                    $normalizedDeviceSummary = $this->normalizeInventorySummary([], $incomingDeviceSummary, $summaryFields);
+                    $inventoryType = trim((string) ($device['inventory_type'] ?? $normalizedDeviceSummary['device_type'] ?? ''));
+                    $inventoryNumber = trim((string) ($device['inventory_number'] ?? ''));
+                    if ($inventoryType === '' && $inventoryNumber === '' && $normalizedDeviceSummary['order_id'] === '' && $normalizedDeviceSummary['serial_number'] === '') {
+                        continue;
+                    }
+                    $normalizedDeviceSummary['device_type'] = $normalizedDeviceSummary['device_type'] !== ''
+                        ? $normalizedDeviceSummary['device_type']
+                        : $inventoryType;
+                    $normalizedDevices[] = [
+                        'inventory_type' => $inventoryType,
+                        'inventory_number' => $inventoryNumber !== '' ? $inventoryNumber : (string) ($index + 1),
+                        'summary' => $normalizedDeviceSummary,
+                    ];
+                }
+            } else {
+                foreach ($existingDevices as $index => $device) {
+                    if (! is_array($device)) {
+                        continue;
+                    }
+                    $existingDeviceSummary = (array) ($device['summary'] ?? []);
+                    $normalizedDeviceSummary = $this->normalizeInventorySummary($existingDeviceSummary, [], $summaryFields);
+                    $inventoryType = trim((string) ($device['inventory_type'] ?? $normalizedDeviceSummary['device_type'] ?? ''));
+                    $inventoryNumber = trim((string) ($device['inventory_number'] ?? ''));
+                    if ($inventoryType === '' && $inventoryNumber === '' && $normalizedDeviceSummary['order_id'] === '' && $normalizedDeviceSummary['serial_number'] === '') {
+                        continue;
+                    }
+                    $normalizedDeviceSummary['device_type'] = $normalizedDeviceSummary['device_type'] !== ''
+                        ? $normalizedDeviceSummary['device_type']
+                        : $inventoryType;
+                    $normalizedDevices[] = [
+                        'inventory_type' => $inventoryType,
+                        'inventory_number' => $inventoryNumber !== '' ? $inventoryNumber : (string) ($index + 1),
+                        'summary' => $normalizedDeviceSummary,
+                    ];
+                }
+            }
+            // Legacy single-summary fallback only when client did not send an explicit devices list.
+            // If `devices` is present (even empty), respect it — e.g. Clear Table + Save must not recreate rows.
+            if ($normalizedDevices === [] && ! array_key_exists('devices', $incomingInventoryDetail)
+                && ($normalizedSummary['order_id'] !== '' || $normalizedSummary['serial_number'] !== '' || $normalizedSummary['device_type'] !== '')) {
+                $normalizedDevices[] = [
+                    'inventory_type' => $normalizedSummary['device_type'],
+                    'inventory_number' => '1',
+                    'summary' => $normalizedSummary,
+                ];
+            }
+            $normalizedInventoryDetail = array_merge($existingInventoryDetail, [
+                'pickup_by' => array_key_exists('pickup_by', $incomingInventoryDetail)
+                    ? trim((string) ($incomingInventoryDetail['pickup_by'] ?? ''))
+                    : ($existingInventoryDetail['pickup_by'] ?? ''),
+                'delivered_date' => array_key_exists('delivered_date', $incomingInventoryDetail)
+                    ? ($incomingInventoryDetail['delivered_date'] ?: null)
+                    : ($existingInventoryDetail['delivered_date'] ?? null),
+                'bol' => array_key_exists('bol', $incomingInventoryDetail)
+                    ? trim((string) ($incomingInventoryDetail['bol'] ?? ''))
+                    : ($existingInventoryDetail['bol'] ?? ''),
+                'certificates' => $this->normalizeCertificates(
+                    (array) ($incomingInventoryDetail['certificates'] ?? ($existingInventoryDetail['certificates'] ?? []))
+                ),
+                'devices' => $normalizedDevices,
+                'summary' => $normalizedSummary,
+            ]);
+            if ($normalizedDevices !== []) {
+                $normalizedInventoryDetail['summary'] = (array) ($normalizedDevices[0]['summary'] ?? $normalizedSummary);
+            }
 
             $order->update([
                 'title' => $data['title'] ?? $order->title,
@@ -85,12 +242,13 @@ class OrderIngestController extends Controller
                 'pickup_date' => $data['pickup_date'] ?? $order->pickup_date,
                 'start_date' => $data['start_date'] ?? $order->start_date,
                 'message' => $combinedMessage !== '' ? $combinedMessage : $order->message,
-                'crm_payload_json' => array_merge((array) ($order->crm_payload_json ?? []), [
+                'crm_payload_json' => array_merge($currentPayload, [
                     'manual' => [
-                        'summary' => $summary,
-                        'notes' => $notes,
-                        'services' => $services,
+                        'summary' => $summary !== '' ? $summary : (string) ($existingManual['summary'] ?? ''),
+                        'notes' => $notes !== '' ? $notes : (string) ($existingManual['notes'] ?? ''),
+                        'services' => $services !== [] ? $services : (array) ($existingManual['services'] ?? []),
                     ],
+                    'inventory_detail' => $normalizedInventoryDetail,
                 ]),
             ]);
 
@@ -124,5 +282,152 @@ class OrderIngestController extends Controller
             'status' => 'ok',
             'data' => $order->fresh(['company', 'detailRows']),
         ]);
+    }
+
+    public function uploadCertificates(Request $request, ErpOrder $order)
+    {
+        $data = $request->validate([
+            'certificates' => ['required', 'array', 'min:1'],
+            'certificates.*' => ['file', 'mimes:pdf', 'max:10240'],
+        ]);
+
+        $uploaded = [];
+        foreach ((array) ($data['certificates'] ?? []) as $file) {
+            $originalName = (string) $file->getClientOriginalName();
+            $safeName = Str::random(8).'-'.preg_replace('/[^A-Za-z0-9._-]/', '_', $originalName);
+            $path = $file->storeAs('certificates/orders/'.$order->id, $safeName, 'public');
+
+            $uploaded[] = [
+                'name' => $originalName !== '' ? $originalName : basename($path),
+                'path' => $path,
+                'url' => Storage::disk('public')->url($path),
+            ];
+        }
+
+        $payload = (array) ($order->crm_payload_json ?? []);
+        $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+        $existing = $this->normalizeCertificates((array) ($inventoryDetail['certificates'] ?? []));
+        $merged = array_values(array_merge($existing, $uploaded));
+        data_set($payload, 'inventory_detail.certificates', $merged);
+
+        $order->update(['crm_payload_json' => $payload]);
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $merged,
+        ], 201);
+    }
+
+    public function certificate(Request $request, ErpOrder $order, int $certificateIndex)
+    {
+        $payload = (array) ($order->crm_payload_json ?? []);
+        $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+        $certificates = $this->normalizeCertificates((array) ($inventoryDetail['certificates'] ?? []));
+
+        if (! array_key_exists($certificateIndex, $certificates)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Certificate not found.',
+            ], 404);
+        }
+
+        $certificate = (array) $certificates[$certificateIndex];
+        $path = trim((string) ($certificate['path'] ?? ''));
+        if ($path === '' || ! Storage::disk('public')->exists($path)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Certificate file is missing.',
+            ], 404);
+        }
+
+        $absolutePath = Storage::disk('public')->path($path);
+        $displayName = trim((string) ($certificate['name'] ?? 'certificate.pdf'));
+        $download = (string) $request->query('download', '') === '1';
+        if ($download) {
+            return response()->download($absolutePath, $displayName);
+        }
+
+        return response()->file($absolutePath, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$displayName.'"',
+        ]);
+    }
+
+    private function normalizeCertificates(array $items): array
+    {
+        $deduped = [];
+        foreach ($items as $item) {
+            $entry = null;
+            if (is_array($item)) {
+                $name = trim((string) ($item['name'] ?? ''));
+                $path = trim((string) ($item['path'] ?? ''));
+                $url = trim((string) ($item['url'] ?? ''));
+                if ($name === '' && $path === '' && $url === '') {
+                    continue;
+                }
+                if ($name === '' && $path !== '') {
+                    $name = basename($path);
+                }
+                $entry = [
+                    'name' => $name !== '' ? $name : 'certificate.pdf',
+                    'path' => $path !== '' ? $path : null,
+                    'url' => $url !== '' ? $url : ($path !== '' ? Storage::disk('public')->url($path) : null),
+                ];
+            } else {
+                $name = trim((string) $item);
+                if ($name === '') {
+                    continue;
+                }
+                $entry = [
+                    'name' => $name,
+                    'path' => null,
+                    'url' => null,
+                ];
+            }
+
+            $key = strtolower(trim((string) ($entry['name'] ?? '')));
+            if ($key === '') {
+                continue;
+            }
+
+            $existing = $deduped[$key] ?? null;
+            if (! $existing) {
+                $deduped[$key] = $entry;
+                continue;
+            }
+
+            $existingHasUrl = ! empty($existing['url']);
+            $entryHasUrl = ! empty($entry['url']);
+            if (! $existingHasUrl && $entryHasUrl) {
+                $deduped[$key] = $entry;
+                continue;
+            }
+
+            $existingHasPath = ! empty($existing['path']);
+            $entryHasPath = ! empty($entry['path']);
+            if (! $existingHasPath && $entryHasPath) {
+                $deduped[$key] = $entry;
+            }
+        }
+
+        return array_values($deduped);
+    }
+
+    private function normalizeInventorySummary(array $existingSummary, array $incomingSummary, array $summaryFields): array
+    {
+        $normalizedSummary = [];
+        foreach ($summaryFields as $field) {
+            $normalizedSummary[$field] = array_key_exists($field, $incomingSummary)
+                ? trim((string) ($incomingSummary[$field] ?? ''))
+                : trim((string) ($existingSummary[$field] ?? ''));
+        }
+        $normalizedSummary['data_wipe_enabled'] = array_key_exists('data_wipe_enabled', $incomingSummary)
+            ? (bool) $incomingSummary['data_wipe_enabled']
+            : (bool) ($existingSummary['data_wipe_enabled'] ?? false);
+        $normalizedSummary['data_wipe_calendar'] = array_key_exists('data_wipe_calendar', $incomingSummary)
+            ? ($incomingSummary['data_wipe_calendar'] ?: null)
+            : ($existingSummary['data_wipe_calendar'] ?? null);
+
+        return $normalizedSummary;
     }
 }

@@ -20,9 +20,16 @@ type InventoryTypeItem = {
   sort_order: number;
 };
 
+type PickupByItem = {
+  id: number;
+  name: string;
+  sort_order: number;
+};
+
 type DeleteTarget =
   | { kind: 'service'; id: number; name: string }
-  | { kind: 'inventory'; id: number; name: string };
+  | { kind: 'inventory'; id: number; name: string }
+  | { kind: 'pickupBy'; id: number; name: string };
 
 function ModalShell({
   title,
@@ -56,6 +63,7 @@ function ModalShell({
 export default function SettingsPage() {
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
+  const [pickupByOptions, setPickupByOptions] = useState<PickupByItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [crmUnavailable, setCrmUnavailable] = useState(false);
@@ -69,6 +77,9 @@ export default function SettingsPage() {
   const [inventoryLength, setInventoryLength] = useState('');
   const [inventoryWidth, setInventoryWidth] = useState('');
   const [inventoryHeight, setInventoryHeight] = useState('');
+  const [pickupByModalOpen, setPickupByModalOpen] = useState(false);
+  const [pickupByEditing, setPickupByEditing] = useState<PickupByItem | null>(null);
+  const [pickupByName, setPickupByName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -77,18 +88,21 @@ export default function SettingsPage() {
     setError('');
     setCrmUnavailable(false);
     try {
-      const [servicesJson, inventoryJson] = await Promise.all([
+      const [servicesJson, inventoryJson, pickupByJson] = await Promise.all([
         fetchJson('/api/v1/crm/settings/services'),
         fetchJson('/api/v1/crm/settings/inventory-types'),
+        fetchJson('/api/v1/crm/settings/pickup-by'),
       ]);
       setServices(Array.isArray(servicesJson?.data) ? servicesJson.data : []);
       setInventoryTypes(Array.isArray(inventoryJson?.data) ? inventoryJson.data : []);
+      setPickupByOptions(Array.isArray(pickupByJson?.data) ? pickupByJson.data : []);
     } catch (e) {
       if (CRM_OPTIONAL_MODE) {
         // Option B mode: keep ERP testable even when CRM APIs are not deployed yet.
         setCrmUnavailable(true);
         setServices([]);
         setInventoryTypes([]);
+        setPickupByOptions([]);
       } else {
         setError(e instanceof Error ? e.message : 'Unable to load settings.');
       }
@@ -108,6 +122,10 @@ export default function SettingsPage() {
   const inventoryModalTitle = useMemo(
     () => (inventoryEditing ? 'Edit Inventory Type' : 'Add Inventory Type'),
     [inventoryEditing],
+  );
+  const pickupByModalTitle = useMemo(
+    () => (pickupByEditing ? 'Edit Pickup By' : 'Add Pickup By'),
+    [pickupByEditing],
   );
 
   const openServiceCreateModal = () => {
@@ -189,6 +207,56 @@ export default function SettingsPage() {
     setInventoryHeight('');
   };
 
+  const openPickupByCreateModal = () => {
+    setPickupByEditing(null);
+    setPickupByName('');
+    setPickupByModalOpen(true);
+  };
+
+  const openPickupByEditModal = (item: PickupByItem) => {
+    setPickupByEditing(item);
+    setPickupByName(item.name);
+    setPickupByModalOpen(true);
+  };
+
+  const closePickupByModal = () => {
+    setPickupByModalOpen(false);
+    setPickupByEditing(null);
+    setPickupByName('');
+  };
+
+  const submitPickupBy = async () => {
+    const name = pickupByName.trim();
+    if (!name) return;
+    setSaving(true);
+    setError('');
+    const res = await fetchWithFallback(
+      pickupByEditing
+        ? `/api/v1/crm/settings/pickup-by/${pickupByEditing.id}`
+        : '/api/v1/crm/settings/pickup-by',
+      {
+        method: pickupByEditing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          sort_order: pickupByEditing?.sort_order ?? 0,
+        }),
+      },
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setError(
+        json?.message ||
+          (pickupByEditing ? 'Unable to update pickup by option.' : 'Unable to create pickup by option.'),
+      );
+      setSaving(false);
+      return;
+    }
+    closePickupByModal();
+    await loadSettings();
+    setSaving(false);
+  };
+
   const submitInventoryType = async () => {
     const name = inventoryName.trim();
     if (!name) return;
@@ -244,13 +312,23 @@ export default function SettingsPage() {
         setSaving(false);
         return;
       }
-    } else {
+    } else if (deleteTarget.kind === 'inventory') {
       const res = await fetchWithFallback(`/api/v1/crm/settings/inventory-types/${deleteTarget.id}`, {
         method: 'DELETE',
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         setError(json?.message || 'Unable to delete inventory type.');
+        setSaving(false);
+        return;
+      }
+    } else {
+      const res = await fetchWithFallback(`/api/v1/crm/settings/pickup-by/${deleteTarget.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json?.message || 'Unable to delete pickup by option.');
         setSaving(false);
         return;
       }
@@ -271,7 +349,7 @@ export default function SettingsPage() {
         <div className="rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">{error}</div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card>
           <div className="flex items-center justify-between">
             <h2 className="font-display text-xl font-semibold text-fg">Services</h2>
@@ -377,6 +455,55 @@ export default function SettingsPage() {
             )}
           </div>
         </Card>
+
+        <Card>
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl font-semibold text-fg">Pickup By</h2>
+            <div className="flex items-center gap-3">
+              <Pill tone="indigo">{pickupByOptions.length}</Pill>
+              <button
+                type="button"
+                className="btn-primary px-4 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={openPickupByCreateModal}
+                disabled={crmUnavailable}
+              >
+                Add Pickup By
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-2">
+            {loading ? (
+              <div className="text-sm text-muted">Loading pickup by options...</div>
+            ) : pickupByOptions.length ? (
+              pickupByOptions.map((item) => (
+                <div key={item.id} className="flex items-center justify-between rounded-xl border border-divider px-3 py-2">
+                  <span className="text-sm text-fg">{item.name}</span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                      onClick={() => openPickupByEditModal(item)}
+                      disabled={crmUnavailable}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs text-rose hover:underline"
+                      onClick={() => setDeleteTarget({ kind: 'pickupBy', id: item.id, name: item.name })}
+                      disabled={crmUnavailable}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <Empty label="No pickup by options found." />
+            )}
+          </div>
+        </Card>
       </div>
 
       {serviceModalOpen ? (
@@ -468,6 +595,39 @@ export default function SettingsPage() {
                 disabled={saving}
               >
                 {saving ? 'Saving...' : inventoryEditing ? 'Update Inventory Type' : 'Create Inventory Type'}
+              </button>
+            </div>
+          </div>
+        </ModalShell>
+      ) : null}
+
+      {pickupByModalOpen ? (
+        <ModalShell
+          title={pickupByModalTitle}
+          subtitle="Manage pickup assignee options used in inventory detail."
+          onClose={closePickupByModal}
+        >
+          <div className="space-y-4">
+            <div>
+              <label className="label-mono">Pickup By Name</label>
+              <input
+                value={pickupByName}
+                onChange={(e) => setPickupByName(e.target.value)}
+                placeholder="e.g. HB Team"
+                className="input-surface mt-1 w-full"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={closePickupByModal}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void submitPickupBy()}
+                disabled={saving}
+              >
+                {saving ? 'Saving...' : pickupByEditing ? 'Update Pickup By' : 'Create Pickup By'}
               </button>
             </div>
           </div>

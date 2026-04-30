@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\Crm\InventoryTypeController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
 use App\Http\Controllers\Api\Crm\IntakeController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
+use App\Http\Controllers\Api\Crm\PickupByOptionController;
 use App\Http\Controllers\Api\Crm\ServiceCatalogController;
 
 /*
@@ -37,6 +38,8 @@ Route::prefix('v1/crm')->group(function () {
     Route::post('/orders', [OrderIngestController::class, 'store']);
     Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
     Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
+    Route::post('/orders/{order}/certificates', [OrderIngestController::class, 'uploadCertificates']);
+    Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
 
     Route::get('/settings/services', [ServiceCatalogController::class, 'index']);
     Route::post('/settings/services', [ServiceCatalogController::class, 'store']);
@@ -47,4 +50,9 @@ Route::prefix('v1/crm')->group(function () {
     Route::post('/settings/inventory-types', [InventoryTypeController::class, 'store']);
     Route::patch('/settings/inventory-types/{inventoryType}', [InventoryTypeController::class, 'update']);
     Route::delete('/settings/inventory-types/{inventoryType}', [InventoryTypeController::class, 'destroy']);
+
+    Route::get('/settings/pickup-by', [PickupByOptionController::class, 'index']);
+    Route::post('/settings/pickup-by', [PickupByOptionController::class, 'store']);
+    Route::patch('/settings/pickup-by/{pickupByOption}', [PickupByOptionController::class, 'update']);
+    Route::delete('/settings/pickup-by/{pickupByOption}', [PickupByOptionController::class, 'destroy']);
 });
