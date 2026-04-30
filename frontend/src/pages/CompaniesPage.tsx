@@ -420,7 +420,13 @@ function CompanyDetail({
     setAttributesEditError('');
     try {
       const payload = {
+        name: toNullableString(company.name) ?? toNullableString(editForm.name) ?? 'Unknown Company',
+        primary_contact_name: toNullableString(company.primary_contact_name),
+        primary_email: toNullableEmail(company.primary_email),
+        primary_phone: toNullableString(company.primary_phone),
         customer_type: toNullableString(editForm.customer_type) ?? company.customer_type ?? 'commercial',
+        lead_channel: toNullableString(company.lead_channel),
+        hear_about_us: toNullableString(company.hear_about_us),
       };
       const body = JSON.stringify(payload);
       const res = await fetchWithFallback(`/api/v1/crm/companies/${company.id}`, {
@@ -824,7 +830,7 @@ function CompanyDetail({
                       </Td>
                       <Td className="align-middle whitespace-nowrap">{formatPhone(user.phone)}</Td>
                       <Td className="align-middle">{getAddressLabelById(company, order.pickup_address_id)}</Td>
-                      <Td className="align-middle whitespace-nowrap">{order.pickup_date || '—'}</Td>
+                      <Td className="align-middle whitespace-nowrap">{order.pickup_date ? formatDate(order.pickup_date) : '—'}</Td>
                       <Td className="align-middle">{getPickupSummary(order)}</Td>
                       <Td className="align-middle">
                         <button
@@ -938,8 +944,8 @@ function renderOrderRow(order: ErpOrder, onViewDetails: () => void) {
       </Td>
       <Td>
         <div className="text-xs text-muted">start</div>
-        <div className="font-medium text-fg">{order.start_date}</div>
-        <div className="mt-1 text-xs text-muted">pickup {order.pickup_date}</div>
+        <div className="font-medium text-fg">{order.start_date ? formatDate(order.start_date) : '—'}</div>
+        <div className="mt-1 text-xs text-muted">pickup {order.pickup_date ? formatDate(order.pickup_date) : '—'}</div>
       </Td>
       <Td>
         <button
