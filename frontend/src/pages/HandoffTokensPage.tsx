@@ -10,12 +10,8 @@ const statusTone = (s: HandoffToken['status']) => {
 };
 
 function fmtTime(iso: string) {
-  return new Date(iso).toLocaleString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    month: 'short',
-    day: '2-digit',
-  });
+  const d = new Date(iso);
+  return `${d.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })} ${d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
 }
 
 export default function HandoffTokensPage() {

@@ -125,7 +125,7 @@ class CompanyLookupController extends Controller
         }
         $company->update(collect($data)->except('addresses')->all());
         $this->upsertAddress($company, 'billing', data_get($data, 'addresses.billing'));
-        $pickupAddressIds = $this->replacePickupAddresses($company, data_get($data, 'addresses.pickups', []));
+        $pickupAddressIds = $this->replacePickupAddresses($company, data_get($data, 'addresses.pickups'));
         $this->syncPrimaryUser($company);
         $this->syncUserPickupAssignments($company, data_get($data, 'users', []), $pickupAddressIds);
 
@@ -287,11 +287,21 @@ class CompanyLookupController extends Controller
             $keptIds[] = $created->id;
         }
 
-        CompanyAddress::query()
-            ->where('company_id', $company->id)
-            ->where('kind', 'pickup')
-            ->whereNotIn('id', $keptIds)
-            ->delete();
+        if ($keptIds !== []) {
+            $lockedAddressIds = $company->orders()
+                ->whereNotNull('pickup_address_id')
+                ->pluck('pickup_address_id')
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => $id > 0)
+                ->all();
+
+            CompanyAddress::query()
+                ->where('company_id', $company->id)
+                ->where('kind', 'pickup')
+                ->whereNotIn('id', $keptIds)
+                ->whereNotIn('id', $lockedAddressIds)
+                ->delete();
+        }
 
         return $keptIds;
     }

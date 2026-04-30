@@ -7,7 +7,9 @@ use App\Models\Crm\CompanyAddress;
 use App\Models\Crm\CompanyUser;
 use App\Models\Crm\ErpOrder;
 use App\Models\Crm\ErpOrderIdempotency;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class CrmOrderIngestService
 {
@@ -20,12 +22,14 @@ class CrmOrderIngestService
             }
         }
 
+        $payload = $this->enrichPayloadWithCrmAddress($payload);
+
         $response = DB::transaction(function () use ($payload) {
             $mode = data_get($payload, 'company_binding.mode', 'new');
 
             [$company, $companyMode] = $this->resolveCompany($payload, $mode);
             $companyUser = $this->resolveCompanyUser($company, $payload);
-            $billing = $this->resolveBillingAddress($company, $payload);
+            $billing = $this->resolveBillingAddress($company, $payload, $companyMode === 'created');
             $pickup = $this->resolvePickupAddress($company, $payload);
             if ($companyUser && $pickup) {
                 $companyUser->pickupAddresses()->syncWithoutDetaching([$pickup->id]);
@@ -78,6 +82,76 @@ class CrmOrderIngestService
         }
 
         return $response;
+    }
+
+    private function enrichPayloadWithCrmAddress(array $payload): array
+    {
+        $billingLine1 = trim((string) data_get($payload, 'addresses.billing.line1', ''));
+        $pickupLine1 = trim((string) data_get($payload, 'addresses.pickup.line1', ''));
+
+        if ($billingLine1 !== '' || $pickupLine1 !== '') {
+            return $payload;
+        }
+
+        $leadId = (int) data_get($payload, 'source.lead_id');
+        if ($leadId <= 0) {
+            return $payload;
+        }
+
+        $baseUrl = rtrim((string) config('services.crm_source.base_url', ''), '/');
+        $secret = (string) config('services.crm_source.secret', '');
+
+        if ($baseUrl === '' || $secret === '') {
+            return $payload;
+        }
+
+        try {
+            $response = Http::timeout((int) config('services.crm_source.timeout_seconds', 8))
+                ->acceptJson()
+                ->withHeaders(['X-Handoff-Secret' => $secret])
+                ->get("{$baseUrl}/api/v1/erp/leads/{$leadId}");
+
+            if (! $response->successful()) {
+                Log::warning('CRM lead snapshot request failed.', [
+                    'lead_id' => $leadId,
+                    'status' => $response->status(),
+                ]);
+
+                return $payload;
+            }
+
+            $lead = (array) $response->json('data', []);
+            $line1 = trim((string) ($lead['address1'] ?? ''));
+            if ($line1 === '') {
+                return $payload;
+            }
+
+            $address = [
+                'line1' => $line1,
+                'line2' => (string) ($lead['address2'] ?? ''),
+                'city' => (string) ($lead['city'] ?? ''),
+                'state' => (string) ($lead['state'] ?? ''),
+                'zip' => (string) ($lead['zip_code'] ?? ''),
+                'country' => 'US',
+            ];
+
+            data_set($payload, 'addresses.billing', (array) data_get($payload, 'addresses.billing', $address));
+            data_set($payload, 'addresses.pickup', (array) data_get($payload, 'addresses.pickup', $address));
+
+            data_set($payload, 'company.name', (string) data_get($payload, 'company.name', $lead['company_name'] ?? ''));
+            data_set($payload, 'company.primary_contact_name', (string) data_get($payload, 'company.primary_contact_name', $lead['name'] ?? ''));
+            data_set($payload, 'company.primary_email', (string) data_get($payload, 'company.primary_email', $lead['email_address'] ?? ''));
+            data_set($payload, 'company.primary_phone', (string) data_get($payload, 'company.primary_phone', $lead['phone_number'] ?? ''));
+            data_set($payload, 'schedule.pickup_date', data_get($payload, 'schedule.pickup_date', $lead['pickup_date'] ?? null));
+            data_set($payload, 'schedule.start_date', data_get($payload, 'schedule.start_date', $lead['start_date'] ?? null));
+        } catch (\Throwable $e) {
+            Log::warning('CRM lead snapshot enrichment failed.', [
+                'lead_id' => $leadId,
+                'message' => $e->getMessage(),
+            ]);
+        }
+
+        return $payload;
     }
 
     private function resolveCompany(array $payload, string $mode): array
@@ -172,7 +246,7 @@ class CrmOrderIngestService
         return trim($domain);
     }
 
-    private function resolveBillingAddress(Company $company, array $payload): ?CompanyAddress
+    private function resolveBillingAddress(Company $company, array $payload, bool $shouldCreateFromPayload): ?CompanyAddress
     {
         $billingId = data_get($payload, 'company_binding.billing_address_id');
         if ($billingId) {
@@ -185,7 +259,7 @@ class CrmOrderIngestService
             }
         }
 
-        if (data_get($payload, 'company_binding.mode') === 'existing') {
+        if (! $shouldCreateFromPayload) {
             $firstExistingBilling = CompanyAddress::query()
                 ->where('company_id', $company->id)
                 ->where('kind', 'billing')
@@ -194,6 +268,9 @@ class CrmOrderIngestService
             if ($firstExistingBilling) {
                 return $firstExistingBilling;
             }
+
+            // Existing company should not get a new billing address from order payload.
+            return null;
         }
 
         $billingPayload = data_get($payload, 'addresses.billing');

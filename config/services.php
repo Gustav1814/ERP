@@ -40,4 +40,10 @@ return [
         'static_jti' => env('CRM_ERP_HANDOFF_STATIC_JTI', 'erp-static-handoff-token'),
     ],
 
+    'crm_source' => [
+        'base_url' => env('CRM_SOURCE_BASE_URL', 'http://127.0.0.1:8000'),
+        'secret' => env('CRM_ERP_HANDOFF_SECRET'),
+        'timeout_seconds' => (int) env('CRM_SOURCE_TIMEOUT_SECONDS', 8),
+    ],
+
 ];

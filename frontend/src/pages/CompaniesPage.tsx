@@ -119,83 +119,109 @@ export default function CompaniesPage() {
 
       <div className="glass-card overflow-hidden">
         <div className="overflow-x-auto">
-        <div className="grid min-w-[1500px] grid-cols-12 gap-4 border-b border-divider bg-subtle/60 px-6 py-3">
-          <Header className="col-span-3">Company</Header>
-          <Header className="col-span-2">Primary Address</Header>
-          <Header className="col-span-2">Primary Contact</Header>
-          <Header className="col-span-1">Industry Type</Header>
-          <Header className="col-span-1">Number of Pickups</Header>
-          <Header className="col-span-1">Latest Pickup</Header>
-          <Header className="col-span-1">Overall Volume (lbs)</Header>
-          <Header className="col-span-1 text-right">Created</Header>
-        </div>
-
-        <div className="min-w-[1500px]">
-          {filtered.length === 0 ? (
-            <div className="p-10 text-center text-sm text-muted">No companies match the current search.</div>
-          ) : (
-            filtered.map((company) => {
-              const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
-              const pickupCount = company.orders.length;
-              const latestPickup = getLatestPickupDate(company.orders);
-              const latestPickupOrder = getLatestOrder(company.orders);
-              const overallVolume = getOverallVolumeLbs(company.orders);
-              return (
-                <button
-                  key={company.id}
-                  type="button"
-                  onClick={() => setSelectedId(company.id)}
-                  className="group grid w-full grid-cols-12 items-center gap-4 border-b border-divider px-6 py-4 text-left transition-colors last:border-b-0 hover:bg-subtle"
-                >
-                <div className="col-span-3 flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-subtle-strong text-muted group-hover:bg-accent/20 group-hover:text-accent">
-                      <Building2 size={16} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-fg">{company.name}</p>
-                      <p className="truncate text-xs text-muted">{company.primary_email}</p>
-                    </div>
-                  </div>
-                <div className="col-span-2">
-                  <button
-                    type="button"
-                    className="max-w-full truncate text-left text-sm text-fg underline-offset-2 transition hover:text-accent hover:underline"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setAddressPreview({
-                        companyName: company.name,
-                        address: billingAddress,
-                      });
-                    }}
-                  >
-                    {formatAddressInline(billingAddress)}
-                  </button>
-                </div>
-                <div className="col-span-2">
-                  <p className="truncate text-sm text-fg">{company.primary_contact_name || '—'}</p>
-                  <p className="truncate text-xs text-muted">{company.primary_email || '—'}</p>
-                  <p className="truncate text-xs text-muted">{formatPhone(company.primary_phone || '—')}</p>
-                  </div>
-                <div className="col-span-1">
-                  <IndustryTypeBadge value={company.customer_type} />
-                  </div>
-                <div className="col-span-1 text-sm font-semibold text-fg">{pickupCount}</div>
-                <div className="col-span-1">
-                  <p className="text-sm text-fg">{latestPickup}</p>
-                  <p className="text-xs text-muted">
-                    {latestPickupOrder?.source_order_id || `#${latestPickupOrder?.id ?? '—'}`}
-                  </p>
-                </div>
-                <div className="col-span-1 text-sm font-semibold text-fg">{overallVolume}</div>
-                <div className="col-span-1 flex items-center justify-end gap-2 text-xs text-muted">
-                    {formatDate(company.created_at)}
-                    <ChevronRight size={14} className="text-muted group-hover:text-accent" />
-                  </div>
-                </button>
-            );
-            })
-          )}
-        </div>
+          <table className="w-full min-w-[1120px] border-collapse text-sm">
+            <colgroup>
+              <col style={{ width: '18%' }} />
+              <col style={{ width: '20%' }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '14%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '13%' }} />
+            </colgroup>
+            <thead>
+              <tr className="border-b border-divider bg-subtle/60">
+                <Th>Company</Th>
+                <Th>Primary Contact</Th>
+                <Th>Industry Type</Th>
+                <Th>Pickups</Th>
+                <Th>Latest Pickup</Th>
+                <Th>Volume (lbs)</Th>
+                <Th>Created</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-6 py-14 text-center text-sm text-muted">
+                    No companies match the current search.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((company, idx) => {
+                  const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
+                  const pickupCount = company.orders.length;
+                  const latestPickup = getLatestPickupDate(company.orders);
+                  const latestPickupOrder = getLatestOrder(company.orders);
+                  const overallVolume = getOverallVolumeLbs(company.orders);
+                  return (
+                    <tr
+                      key={company.id}
+                      onClick={() => setSelectedId(company.id)}
+                      className={cn(
+                        'group cursor-pointer transition-colors duration-150 hover:bg-accent/[0.04]',
+                        idx !== 0 && 'border-t border-divider',
+                      )}
+                    >
+                      <Td>
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent transition-colors group-hover:bg-accent/20">
+                            <Building2 size={16} strokeWidth={2} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-semibold leading-snug text-fg">{company.name}</p>
+                            <button
+                              type="button"
+                              className="mt-0.5 block max-w-[180px] truncate text-left text-xs leading-snug text-muted underline-offset-2 transition hover:text-accent hover:underline"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setAddressPreview({
+                                  companyName: company.name,
+                                  address: billingAddress,
+                                });
+                              }}
+                            >
+                              {formatAddressInline(billingAddress)}
+                            </button>
+                          </div>
+                        </div>
+                      </Td>
+                      <Td>
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="truncate text-[13px] font-medium leading-snug text-fg">{company.primary_contact_name || '—'}</p>
+                          <p className="truncate text-xs leading-snug text-muted">{company.primary_email || '—'}</p>
+                          <p className="truncate text-xs leading-snug text-muted">{formatPhone(company.primary_phone || '—')}</p>
+                        </div>
+                      </Td>
+                      <Td>
+                        <IndustryTypeBadge value={company.customer_type} />
+                      </Td>
+                      <Td>
+                        <span className="text-[13px] font-semibold tabular-nums text-fg">{pickupCount}</span>
+                      </Td>
+                      <Td>
+                        <div className="space-y-0.5">
+                          <p className="whitespace-nowrap text-[13px] leading-snug text-fg">{latestPickup}</p>
+                          <p className="truncate text-xs leading-snug text-muted">
+                            {latestPickupOrder?.source_order_id || `#${latestPickupOrder?.id ?? '—'}`}
+                          </p>
+                        </div>
+                      </Td>
+                      <Td>
+                        <span className="text-[13px] font-semibold tabular-nums text-fg">{overallVolume}</span>
+                      </Td>
+                      <Td>
+                        <span className="inline-flex items-center gap-2 whitespace-nowrap text-xs text-muted">
+                          {formatDate(company.created_at)}
+                          <ChevronRight size={14} className="text-muted/60 transition-colors group-hover:text-accent" />
+                        </span>
+                      </Td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -251,9 +277,11 @@ function CompanyDetail({
   const pickupAddresses = company.addresses.filter((address) => address.kind === 'pickup');
   const companyUsers = getCompanyUsersForSelection(company);
   const latestOrder = getLatestOrder(company.orders);
-  const lastPickupAddress = latestOrder
+  const matchedPickupAddress = latestOrder
     ? company.addresses.find((address) => address.id === latestOrder.pickup_address_id) ?? null
     : null;
+  const lastPickupAddress =
+    matchedPickupAddress ?? (company.orders.length === 1 && billingAddress ? billingAddress : null);
   const lastPickupAddresses = lastPickupAddress ? [lastPickupAddress] : [];
   const allOrderPickupAddresses = getPickupAddressesFromOrders(company);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
@@ -392,18 +420,7 @@ function CompanyDetail({
     setAttributesEditError('');
     try {
       const payload = {
-        name: editForm.name,
-        primary_contact_user_id: editForm.primary_contact_user_id
-          ? Number(editForm.primary_contact_user_id)
-          : null,
-        primary_contact_name: toNullableString(editForm.primary_contact_name),
-        project_manager: toNullableString(editForm.project_manager),
-        primary_email: toNullableEmail(editForm.primary_email),
-        primary_phone: toNullableString(editForm.primary_phone),
         customer_type: toNullableString(editForm.customer_type) ?? company.customer_type ?? 'commercial',
-        is_new: editForm.is_new,
-        lead_channel: toNullableString(editForm.lead_channel),
-        hear_about_us: toNullableString(editForm.hear_about_us),
       };
       const body = JSON.stringify(payload);
       const res = await fetchWithFallback(`/api/v1/crm/companies/${company.id}`, {
@@ -475,7 +492,6 @@ function CompanyDetail({
 
         <div className="flex items-center gap-2">
           <Pill tone={getCompanyType(company) === 'New' ? 'amber' : 'emerald'}>{getCompanyType(company)}</Pill>
-          <Pill tone="indigo">{company.lead_channel}</Pill>
           <button
             className="btn-secondary px-4 py-2 text-sm"
             onClick={() => {
@@ -550,14 +566,12 @@ function CompanyDetail({
               disabled={companyUsers.length > 0}
               onChange={(value) => setEditForm((prev) => ({ ...prev, primary_phone: value }))}
             />
-            <EditableField label="Project Manager" value={editForm.project_manager} onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))} />
             <EditableSelectField
               label="Industry Type"
               value={editForm.customer_type}
               options={industryOptions}
               onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
             />
-            <EditableField label="Lead Channel" value={editForm.lead_channel} onChange={(value) => setEditForm((prev) => ({ ...prev, lead_channel: value }))} />
             <EditableField label="Hear About Us" value={editForm.hear_about_us} onChange={(value) => setEditForm((prev) => ({ ...prev, hear_about_us: value }))} />
           </div>
           <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -659,10 +673,8 @@ function CompanyDetail({
             </button>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <AttrTile label="Company Type" value={getCompanyType(company)} />
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <AttrTile label="Industry Type" value={company.customer_type || '—'} />
-            <AttrTile label="Lead Channel" value={company.lead_channel || '—'} />
             <AttrTile label="Number of Pickups" value={String(company.orders.length)} />
             <AttrTile label="Latest Pickup" value={latestPickupDate} />
             <AttrTile label="Overall Volume" value={`${overallVolumeLbs} lbs`} />
@@ -703,32 +715,10 @@ function CompanyDetail({
             {attributesEditError ? <p className="mt-3 text-xs text-rose">{attributesEditError}</p> : null}
             <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
               <EditableSelectField
-                label="Company Type"
-                value={editForm.is_new ? 'new' : 'existing'}
-                options={['new', 'existing']}
-                onChange={(value) => setEditForm((prev) => ({ ...prev, is_new: value === 'new' }))}
-              />
-              <EditableSelectField
                 label="Industry Type"
                 value={editForm.customer_type}
                 options={industryOptions}
                 onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
-              />
-              <EditableSelectField
-                label="Lead Channel"
-                value={editForm.lead_channel}
-                options={getLeadChannelOptions(editForm.lead_channel)}
-                onChange={(value) => setEditForm((prev) => ({ ...prev, lead_channel: value }))}
-              />
-              <EditableField
-                label="Hear About Us"
-                value={editForm.hear_about_us}
-                onChange={(value) => setEditForm((prev) => ({ ...prev, hear_about_us: value }))}
-              />
-              <EditableField
-                label="Project Manager"
-                value={editForm.project_manager}
-                onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))}
               />
             </div>
           </div>
@@ -797,9 +787,9 @@ function CompanyDetail({
               <tr>
                 <Th className="w-[10%]">Order ID</Th>
                 <Th className="w-[14%]">User</Th>
-                <Th className="w-[20%]">User Email</Th>
+                <Th className="w-[18%]">User Email</Th>
                 <Th className="w-[12%]">User Phone</Th>
-                <Th className="w-[18%]">Pickup Address</Th>
+                <Th className="w-[16%]">Pickup Address</Th>
                 <Th className="w-[10%]">Pickup Date</Th>
                 <Th className="w-[10%]">Pickup Summary</Th>
                 <Th className="w-[10%]">Inventory Details</Th>
@@ -818,11 +808,20 @@ function CompanyDetail({
                   return (
                     <tr key={order.id} className="border-t border-divider hover:bg-subtle">
                       <Td className="align-middle">
-                        <div className="font-semibold text-fg">#{order.id}</div>
-                        <div className="mt-1 truncate text-xs text-muted">{order.source_order_id || '—'}</div>
+                        <div className="truncate font-semibold text-fg" title={order.source_order_id || '—'}>
+                          {order.source_order_id || '—'}
+                        </div>
                       </Td>
-                      <Td className="align-middle whitespace-nowrap">{user.name}</Td>
-                      <Td className="align-middle whitespace-nowrap">{user.email}</Td>
+                      <Td className="align-middle">
+                        <div className="truncate" title={user.name}>
+                          {user.name}
+                        </div>
+                      </Td>
+                      <Td className="align-middle">
+                        <div className="truncate" title={user.email}>
+                          {user.email}
+                        </div>
+                      </Td>
                       <Td className="align-middle whitespace-nowrap">{formatPhone(user.phone)}</Td>
                       <Td className="align-middle">{getAddressLabelById(company, order.pickup_address_id)}</Td>
                       <Td className="align-middle whitespace-nowrap">{order.pickup_date || '—'}</Td>
@@ -1144,7 +1143,7 @@ function AttrTile({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-2xl border border-divider bg-subtle p-3">
       <p className="label-mono">{label}</p>
-      <p className="font-display mt-2 text-lg font-semibold capitalize tracking-tight text-fg">
+      <p className="font-display mt-2 break-words text-base font-semibold capitalize leading-snug tracking-tight text-fg sm:text-lg">
         {value}
       </p>
     </div>
@@ -1206,26 +1205,22 @@ function EditableSelectField({
   );
 }
 
-function Header({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('label-mono', className)}>{children}</div>;
-}
-
 function Th({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <th className={cn('px-6 py-3 text-left text-[11px] uppercase tracking-[0.14em] text-muted', className)}>
+    <th className={cn('whitespace-nowrap px-6 py-3.5 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-muted', className)}>
       {children}
     </th>
   );
 }
 
 function Td({ children, className }: { children: ReactNode; className?: string }) {
-  return <td className={cn('px-6 py-4 align-top text-fg', className)}>{children}</td>;
+  return <td className={cn('px-6 py-4 align-middle text-fg', className)}>{children}</td>;
 }
 
 function formatDate(input: string) {
   try {
     const d = new Date(input);
-    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    return d.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
   } catch {
     return input;
   }
@@ -1349,7 +1344,23 @@ function formatPhone(phone: string) {
 
 function getIndustryOptions(crmIndustry: string) {
   const normalized = crmIndustry?.trim().toLowerCase();
-  const base = ['commercial', 'residential'];
+  const base = [
+    'automotive',
+    'banking',
+    'construction',
+    'education',
+    'energy',
+    'finance',
+    'government',
+    'healthcare',
+    'hospitality',
+    'insurance',
+    'logistics',
+    'manufacturing',
+    'retail',
+    'technology',
+    'telecommunications',
+  ];
   if (normalized && !base.includes(normalized)) {
     return [normalized, ...base];
   }
@@ -1359,15 +1370,6 @@ function getIndustryOptions(crmIndustry: string) {
 function toLabel(value: string) {
   if (!value) return '—';
   return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function getLeadChannelOptions(currentLeadChannel: string) {
-  const normalized = currentLeadChannel?.trim().toLowerCase();
-  const base = ['web', 'referral', 'outbound', 'event'];
-  if (normalized && !base.includes(normalized)) {
-    return [normalized, ...base];
-  }
-  return base;
 }
 
 function formatIndustryType(value: string) {
