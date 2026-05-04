@@ -114,6 +114,21 @@ class OrderIngestController extends Controller
             'inventory_detail.devices.*.summary.next_step' => ['nullable', 'string', 'max:150'],
             'inventory_detail.certificates' => ['nullable', 'array'],
             'inventory_detail.certificates.*' => ['nullable'],
+            'inventory_detail.summary_layout' => ['nullable', 'string', 'max:32'],
+            'inventory_detail.simple_summary' => ['nullable', 'array'],
+            'inventory_detail.simple_summary.*' => ['nullable', 'array'],
+            'inventory_detail.simple_summary.*.order_number' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.simple_summary.*.device_type' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.simple_summary.*.count' => ['nullable', 'string', 'max:40'],
+            'inventory_detail.simple_summary.*.weight_lbs' => ['nullable', 'string', 'max:40'],
+            'inventory_detail.rough_summary' => ['nullable', 'array'],
+            'inventory_detail.rough_summary.weight_mode' => ['nullable', 'string', 'max:20'],
+            'inventory_detail.rough_summary.lines' => ['nullable', 'array'],
+            'inventory_detail.rough_summary.lines.*' => ['nullable', 'array'],
+            'inventory_detail.rough_summary.lines.*.device_type' => ['nullable', 'string', 'max:120'],
+            'inventory_detail.rough_summary.lines.*.count' => ['nullable', 'string', 'max:40'],
+            'inventory_detail.rough_summary.lines.*.weight_lbs' => ['nullable', 'string', 'max:40'],
+            'inventory_detail.rough_summary.lines.*.weight_mode' => ['nullable', 'string', 'in:settings,manual'],
         ]);
 
         DB::transaction(function () use ($order, $data) {
@@ -210,6 +225,17 @@ class OrderIngestController extends Controller
                     'summary' => $normalizedSummary,
                 ];
             }
+
+            $normalizedSimpleSummary = array_key_exists('simple_summary', $incomingInventoryDetail)
+                ? $this->normalizeSimpleSummaryRows((array) ($incomingInventoryDetail['simple_summary'] ?? []))
+                : (array) ($existingInventoryDetail['simple_summary'] ?? []);
+            $summaryLayout = array_key_exists('summary_layout', $incomingInventoryDetail)
+                ? trim((string) ($incomingInventoryDetail['summary_layout'] ?? ''))
+                : trim((string) ($existingInventoryDetail['summary_layout'] ?? ''));
+            $normalizedRoughSummary = array_key_exists('rough_summary', $incomingInventoryDetail)
+                ? $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []))
+                : $this->normalizeRoughSummary((array) ($existingInventoryDetail['rough_summary'] ?? []));
+
             $normalizedInventoryDetail = array_merge($existingInventoryDetail, [
                 'pickup_by' => array_key_exists('pickup_by', $incomingInventoryDetail)
                     ? trim((string) ($incomingInventoryDetail['pickup_by'] ?? ''))
@@ -225,9 +251,16 @@ class OrderIngestController extends Controller
                 ),
                 'devices' => $normalizedDevices,
                 'summary' => $normalizedSummary,
+                'simple_summary' => $normalizedSimpleSummary,
+                'summary_layout' => $summaryLayout,
+                'rough_summary' => $normalizedRoughSummary,
             ]);
-            if ($normalizedDevices !== []) {
-                $normalizedInventoryDetail['summary'] = (array) ($normalizedDevices[0]['summary'] ?? $normalizedSummary);
+            if (($normalizedInventoryDetail['simple_summary'] ?? []) !== []) {
+                $normalizedInventoryDetail['devices'] = [];
+            }
+            $devicesAfter = (array) ($normalizedInventoryDetail['devices'] ?? []);
+            if ($devicesAfter !== []) {
+                $normalizedInventoryDetail['summary'] = (array) ($devicesAfter[0]['summary'] ?? $normalizedSummary);
             }
 
             $order->update([
@@ -411,6 +444,66 @@ class OrderIngestController extends Controller
         }
 
         return array_values($deduped);
+    }
+
+    /**
+     * @param  array<int, mixed>  $rows
+     * @return array<int, array{order_number: string, device_type: string, count: string, weight_lbs: string}>
+     */
+    private function normalizeSimpleSummaryRows(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $out[] = [
+                'order_number' => trim((string) ($row['order_number'] ?? '')),
+                'device_type' => trim((string) ($row['device_type'] ?? '')),
+                'count' => trim((string) ($row['count'] ?? '')),
+                'weight_lbs' => trim((string) ($row['weight_lbs'] ?? '')),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Optional quick estimate: device types + counts; each line chooses settings-based lbs or manual lbs.
+     *
+     * @param  array<string, mixed>  $raw
+     * @return array{lines: array<int, array{device_type: string, count: string, weight_lbs: string, weight_mode: string}>}
+     */
+    private function normalizeRoughSummary(array $raw): array
+    {
+        $legacyGlobal = strtolower(trim((string) ($raw['weight_mode'] ?? 'settings')));
+        if (! in_array($legacyGlobal, ['settings', 'manual'], true)) {
+            $legacyGlobal = 'settings';
+        }
+        $linesIn = array_values(array_filter((array) ($raw['lines'] ?? []), 'is_array'));
+        $lines = [];
+        foreach ($linesIn as $row) {
+            $deviceType = trim((string) ($row['device_type'] ?? ''));
+            $count = trim((string) ($row['count'] ?? ''));
+            $weightLbs = trim((string) ($row['weight_lbs'] ?? ''));
+            if ($deviceType === '' && $count === '' && $weightLbs === '') {
+                continue;
+            }
+            $lineMode = strtolower(trim((string) ($row['weight_mode'] ?? '')));
+            if (! in_array($lineMode, ['settings', 'manual'], true)) {
+                $lineMode = $legacyGlobal;
+            }
+            $lines[] = [
+                'device_type' => $deviceType,
+                'count' => $count,
+                'weight_lbs' => $weightLbs,
+                'weight_mode' => $lineMode,
+            ];
+        }
+
+        return [
+            'lines' => $lines,
+        ];
     }
 
     private function normalizeInventorySummary(array $existingSummary, array $incomingSummary, array $summaryFields): array

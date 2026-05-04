@@ -115,6 +115,16 @@ export default function SettingsPage() {
     void loadSettings();
   }, []);
 
+  useEffect(() => {
+    if (loading) return;
+    if (sessionStorage.getItem('erp_settings_focus') !== 'inventory-types') return;
+    sessionStorage.removeItem('erp_settings_focus');
+    const el = document.getElementById('crm-settings-inventory-types');
+    if (el) {
+      requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  }, [loading]);
+
   const serviceModalTitle = useMemo(
     () => (serviceEditing ? 'Edit Service' : 'Add Service'),
     [serviceEditing],
@@ -399,6 +409,7 @@ export default function SettingsPage() {
           </div>
         </Card>
 
+        <div id="crm-settings-inventory-types" className="scroll-mt-24">
         <Card>
           <div className="flex items-center justify-between">
             <h2 className="font-display text-xl font-semibold text-fg">Inventory Types</h2>
@@ -455,6 +466,7 @@ export default function SettingsPage() {
             )}
           </div>
         </Card>
+        </div>
 
         <Card>
           <div className="flex items-center justify-between">

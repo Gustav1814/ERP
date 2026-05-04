@@ -1,19 +1,45 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Download, Filter, Search } from 'lucide-react';
-import { type ErpOrder } from '../data/companies';
-import { Card, KpiTile, PageHeader, Pill, TableShell, Td, Th } from '../components/ui';
-import { fetchJson, fetchWithFallback } from '../lib/api';
+import { Download, Filter, Search } from 'lucide-react';
+import { type Company, type ErpOrder } from '../data/companies';
+import { Card, KpiTile, PageHeader, Pill, TableCellPopover, TableShell, Td, Th } from '../components/ui';
+import { fetchJson } from '../lib/api';
+import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
+import {
+  normalizeManualServices,
+  sortServiceLabelsByCatalogOrder,
+  stripEquipmentOnlyServiceLabel,
+} from '@/src/lib/crmManualServices';
+import {
+  computeVolumeLbsFromOrderPayload,
+  inventoryTypeWeightsFromApiResponse,
+} from '@/src/lib/orderInventoryVolume';
 
-type OrderRow = ErpOrder & { company_name: string; project_manager?: string };
-type OrderRowWithPayload = OrderRow & { crm_payload_json?: { manual?: { services?: string[]; summary?: string; notes?: string } } };
-type DeviceFormRow = {
-  order_seq: string;
-  category: string;
-  device_name: string;
-  serial_number: string;
-  count: number;
-  notes: string;
+type OrderRow = ErpOrder & {
+  company_name: string;
+  project_manager?: string;
+  panelCompany: Company;
+  crm_payload_json?: Record<string, unknown> | null;
 };
+
+function toPanelCompany(raw: any): Company {
+  const addresses = Array.isArray(raw?.addresses) ? raw.addresses : [];
+  return {
+    id: Number(raw?.id ?? 0),
+    name: String(raw?.name ?? ''),
+    primary_contact_name: String(raw?.primary_contact_name ?? ''),
+    primary_contact_user_id: raw?.primary_contact_user_id ?? null,
+    project_manager: String(raw?.project_manager ?? ''),
+    primary_email: String(raw?.primary_email ?? ''),
+    primary_phone: String(raw?.primary_phone ?? ''),
+    customer_type: raw?.customer_type ?? 'commercial',
+    lead_channel: raw?.lead_channel ?? 'web',
+    hear_about_us: String(raw?.hear_about_us ?? ''),
+    created_at: String(raw?.created_at ?? new Date().toISOString()),
+    addresses,
+    users: Array.isArray(raw?.users) ? raw.users : [],
+    orders: [],
+  };
+}
 
 const statusTone = (s: ErpOrder['status']) => {
   if (s === 'completed') return 'emerald' as const;
@@ -62,14 +88,47 @@ export default function OrdersPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]['key']>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  const [inventoryWeightByType, setInventoryWeightByType] = useState(() => new Map<string, number>());
+  const [serviceCatalogOrder, setServiceCatalogOrder] = useState<string[]>([]);
+
+  useEffect(() => {
+    const run = async () => {
+      try {
+        const json = await fetchJson('/api/v1/crm/settings/inventory-types');
+        setInventoryWeightByType(inventoryTypeWeightsFromApiResponse(json));
+      } catch {
+        setInventoryWeightByType(new Map());
+      }
+    };
+    void run();
+  }, []);
+
+  useEffect(() => {
+    const run = async () => {
+      try {
+        const json = await fetchJson('/api/v1/crm/settings/services');
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        setServiceCatalogOrder(
+          rows.map((item: { name?: string }) => String(item?.name ?? '').trim()).filter(Boolean),
+        );
+      } catch {
+        setServiceCatalogOrder([]);
+      }
+    };
+    void run();
+  }, []);
+
   useEffect(() => {
     const run = async () => {
       try {
         const json = await fetchJson('/api/v1/crm/companies?per_page=100');
         const companies = Array.isArray(json?.data) ? json.data : [];
-        const hydrated: OrderRow[] = companies.flatMap((company: any) =>
-          (company.orders ?? []).map((order: any) => ({
+        const hydrated: OrderRow[] = companies.flatMap((company: any) => {
+          const panelCompany = toPanelCompany(company);
+          return (company.orders ?? []).map((order: any) => ({
             ...order,
+            panelCompany,
+            crm_payload_json: order?.crm_payload_json ?? null,
             company_name: String(company?.name ?? ''),
             project_manager: company.project_manager ?? 'Unassigned',
             title: String(order?.title ?? ''),
@@ -83,13 +142,14 @@ export default function OrdersPage() {
             qualify_status: String(order?.qualify_status ?? 'pending'),
             start_date: String(order?.start_date ?? ''),
             pickup_date: String(order?.pickup_date ?? ''),
-            services:
-              order?.crm_payload_json?.manual?.services ??
-              (order?.type_of_equipment ? [order.type_of_equipment] : []),
+            services: stripEquipmentOnlyServiceLabel(
+              normalizeManualServices(order?.crm_payload_json ?? null),
+              String(order?.type_of_equipment ?? ''),
+            ),
             attachments: order?.attachments_json ?? [],
             detail_rows: order?.detail_rows ?? [],
-          })),
-        );
+          }));
+        });
         setRows(hydrated);
       } catch {
         setRows([]);
@@ -107,7 +167,7 @@ export default function OrdersPage() {
       const companyName = String(r.company_name ?? '').toLowerCase();
       const sourceOrderId = String(r.source_order_id ?? '').toLowerCase();
       const equipment = String(r.type_of_equipment ?? '').toLowerCase();
-      const services = Array.isArray(r.services) ? r.services.join(' ').toLowerCase() : '';
+      const services = normalizeManualServices(r.crm_payload_json).join(' ').toLowerCase();
       return (
         title.includes(q) ||
         companyName.includes(q) ||
@@ -132,7 +192,37 @@ export default function OrdersPage() {
   }, [rows]);
 
   if (selectedOrder) {
-    return <OrderDetail order={selectedOrder} onBack={() => setSelectedOrderId(null)} />;
+    return (
+      <OrderInventoryDetailPanel
+        company={selectedOrder.panelCompany}
+        order={selectedOrder}
+        onBack={() => setSelectedOrderId(null)}
+        crossLinks={
+          <a
+            href={`#/companies/${selectedOrder.company_id}/order/${selectedOrder.id}`}
+            className="btn-secondary px-3 py-1.5 text-xs"
+          >
+            Company record
+          </a>
+        }
+        onInventoryDetailSaved={(orderId, crmPayloadJson) => {
+          setRows((prev) =>
+            prev.map((row) =>
+              row.id === orderId
+                ? {
+                    ...row,
+                    crm_payload_json: crmPayloadJson,
+                    services: stripEquipmentOnlyServiceLabel(
+                      normalizeManualServices(crmPayloadJson),
+                      String(row.type_of_equipment ?? ''),
+                    ),
+                  }
+                : row,
+            ),
+          );
+        }}
+      />
+    );
   }
   if (selectedOrderId != null && !selectedOrder) {
     return (
@@ -202,53 +292,62 @@ export default function OrdersPage() {
           <thead>
             <tr>
               <Th>Order</Th>
-              <Th>Source / Company</Th>
+              <Th>Company</Th>
               <Th>Service</Th>
-              <Th>Financials</Th>
+              <Th align="right">Volume (lbs)</Th>
               <Th>Pipeline</Th>
               <Th>Dates</Th>
               <Th align="right">Details</Th>
             </tr>
           </thead>
           <tbody>
-            {filtered.map((r, idx) => (
+            {filtered.map((r, idx) => {
+              const serviceLabels = stripEquipmentOnlyServiceLabel(
+                sortServiceLabelsByCatalogOrder(
+                  normalizeManualServices(r.crm_payload_json),
+                  serviceCatalogOrder,
+                ),
+                r.type_of_equipment,
+              );
+              const serviceText = serviceLabels.join(' · ');
+              const fromInv = computeVolumeLbsFromOrderPayload(
+                r.crm_payload_json ?? null,
+                inventoryWeightByType,
+              );
+              const q = Number(r.quantity);
+              const volumeDisplay =
+                fromInv > 0 ? String(Math.round(fromInv)) : Number.isFinite(q) && q > 0 ? String(Math.round(q)) : '—';
+              return (
               <tr
                 key={r.id}
-                className={`border-t border-divider transition-colors ${
+                className={`align-middle border-t border-divider transition-colors ${
                   idx % 2 === 0 ? 'bg-transparent' : 'bg-subtle/30'
                 } hover:bg-subtle`}
               >
-                <Td className="min-w-[180px]">
-                  <div className="font-mono text-[11px] text-muted">{r.source_order_id}</div>
-                  <div className="mt-1 text-sm font-semibold text-fg leading-snug">{r.title}</div>
-                </Td>
-                <Td className="min-w-[170px]">
-                  <div className="text-xs text-muted">lead {r.source_lead_id}</div>
-                  <div className="text-sm font-medium text-fg">{r.company_name}</div>
-                  <div className="mt-0.5 font-mono text-[11px] text-muted">
-                    company_id {r.company_id}
+                <Td className="min-w-[120px] max-w-[200px] align-middle">
+                  <div className="truncate text-[14px] font-semibold tabular-nums tracking-tight text-fg">
+                    {r.source_order_id || '—'}
                   </div>
                 </Td>
-                <Td className="min-w-[220px]">
-                  <div className="text-xs font-medium text-fg">{r.services.join(' · ')}</div>
-                  <div className="mt-2 text-xs text-muted">{r.type_of_equipment}</div>
+                <Td className="min-w-[140px] max-w-[280px] align-middle">
+                  <TableCellPopover
+                    value={r.company_name || ''}
+                    emptyLabel="—"
+                    popoverTitle="Company"
+                    textClassName="font-semibold"
+                    minCharsForPopover={0}
+                  />
                 </Td>
-                <Td className="min-w-[170px]">
-                  <div className="space-y-1">
-                    <div className="text-xs text-muted">
-                      Estimate
-                    </div>
-                    <div className="font-mono text-sm font-semibold text-fg">{money(r.estimate_value)}</div>
-                    <div className="pt-1 text-xs text-muted">
-                      Pickup
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs text-fg">{money(r.pickup_cost)}</span>
-                      <span className="text-[11px] font-medium capitalize text-muted">
-                        {r.pickup_cost_status.replace('_', ' ')}
-                      </span>
-                    </div>
-                  </div>
+                <Td className="min-w-[140px] max-w-[min(28rem,50vw)] align-middle">
+                  <TableCellPopover
+                    value={serviceText}
+                    emptyLabel="none"
+                    popoverTitle="Services"
+                    minCharsForPopover={0}
+                  />
+                </Td>
+                <Td align="right" className="min-w-[100px] tabular-nums text-sm font-semibold text-fg">
+                  {volumeDisplay}
                 </Td>
                 <Td className="min-w-[165px]">
                   <div className="space-y-1.5">
@@ -278,7 +377,8 @@ export default function OrdersPage() {
                   </button>
                 </Td>
               </tr>
-            ))}
+            );
+            })}
             {!filtered.length ? (
               <tr>
                 <td colSpan={7} className="px-4 py-12 text-center text-sm text-muted">
@@ -293,294 +393,3 @@ export default function OrdersPage() {
   );
 }
 
-function OrderDetail({ order, onBack }: { order: OrderRow; onBack: () => void }) {
-  const orderWithPayload = order as OrderRowWithPayload;
-  const visibleOrderId = order.source_order_id?.trim() || `ERP-${order.id}`;
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
-  const [saveOk, setSaveOk] = useState('');
-  const [form, setForm] = useState(() => ({
-    title: order.title ?? '',
-    services: order.services ?? [],
-    type_of_equipment: order.type_of_equipment ?? '',
-    quantity: order.quantity ?? '',
-    estimate_value: String(order.estimate_value ?? 0),
-    pickup_cost: String(order.pickup_cost ?? 0),
-    status: order.status ?? 'new',
-    qualify_status: order.qualify_status ?? 'pending',
-    start_date: order.start_date ?? '',
-    pickup_date: order.pickup_date ?? '',
-    summary: orderWithPayload.crm_payload_json?.manual?.summary ?? '',
-    notes: orderWithPayload.crm_payload_json?.manual?.notes ?? '',
-  }));
-  const [devices, setDevices] = useState<DeviceFormRow[]>(
-    (order.detail_rows ?? []).map((item) => ({
-      order_seq: item.order_seq ?? '',
-      category: item.model_type ?? '',
-      device_name: item.make_model ?? '',
-      serial_number: item.serial_number ?? '',
-      count: parseCount(item.condition),
-      notes: item.notes ?? '',
-    })),
-  );
-
-  const addDevice = () =>
-    setDevices((prev) => [
-      ...prev,
-      { order_seq: '', category: '', device_name: '', serial_number: '', count: 1, notes: '' },
-    ]);
-
-  const saveOrder = async () => {
-    setIsSaving(true);
-    setSaveError('');
-    setSaveOk('');
-    try {
-      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...form,
-          estimate_value: Number(form.estimate_value || 0),
-          pickup_cost: Number(form.pickup_cost || 0),
-          services: form.services,
-          devices,
-        }),
-      });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error(json?.message || 'Unable to save order details.');
-      }
-      setSaveOk('Order details saved.');
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Unable to save order details.');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  return (
-    <div className="space-y-8">
-      <PageHeader
-        eyebrow="erp_order_detail"
-        title={visibleOrderId}
-        description={`${order.company_name} · ${order.title}`}
-        actions={
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={onBack} className="btn-secondary flex items-center gap-2 text-sm">
-              <ArrowLeft size={14} /> Back to orders
-            </button>
-            <button type="button" onClick={() => void saveOrder()} className="btn-primary text-sm" disabled={isSaving}>
-              {isSaving ? 'Saving...' : 'Save Order'}
-            </button>
-          </div>
-        }
-      />
-      {saveError ? <p className="text-sm text-rose">{saveError}</p> : null}
-      {saveOk ? <p className="text-sm text-emerald">{saveOk}</p> : null}
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Estimate value" value={money(order.estimate_value)} tone="emerald" />
-        <KpiTile label="Pickup cost" value={money(order.pickup_cost)} tone={pickupTone(order.pickup_cost_status)} />
-        <KpiTile label="Status" value={order.status.replace('_', ' ')} tone={statusTone(order.status)} />
-        <KpiTile label="Assigned lead" value={order.project_manager ?? 'Unassigned'} tone="accent" />
-      </div>
-
-      <Card className="space-y-4">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Services</p>
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <input
-              value={form.services.join(', ')}
-              onChange={(e) =>
-                setForm((prev) => ({
-                  ...prev,
-                  services: e.target.value
-                    .split(',')
-                    .map((s) => s.trim())
-                    .filter(Boolean),
-                }))
-              }
-              placeholder="Cost services from CRM (comma separated)"
-              className="input-surface w-full"
-            />
-            <input
-              value={form.type_of_equipment}
-              onChange={(e) => setForm((prev) => ({ ...prev, type_of_equipment: e.target.value }))}
-              placeholder="Devices / categories summary"
-              className="input-surface w-full"
-            />
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <MetaInput label="Quantity" value={form.quantity} onChange={(value) => setForm((prev) => ({ ...prev, quantity: value }))} />
-          <MetaInput label="Estimate Value (USD)" value={form.estimate_value} onChange={(value) => setForm((prev) => ({ ...prev, estimate_value: value }))} />
-          <MetaInput label="Pickup Cost (USD)" value={form.pickup_cost} onChange={(value) => setForm((prev) => ({ ...prev, pickup_cost: value }))} />
-          <MetaInput label="Start Date" value={form.start_date} onChange={(value) => setForm((prev) => ({ ...prev, start_date: value }))} type="date" />
-          <MetaInput label="Pickup Date" value={form.pickup_date} onChange={(value) => setForm((prev) => ({ ...prev, pickup_date: value }))} type="date" />
-          <MetaInput label="Status" value={form.status} onChange={(value) => setForm((prev) => ({ ...prev, status: value }))} />
-          <MetaInput label="Qualify Status" value={form.qualify_status} onChange={(value) => setForm((prev) => ({ ...prev, qualify_status: value }))} />
-          <MetaInput label="Order Title" value={form.title} onChange={(value) => setForm((prev) => ({ ...prev, title: value }))} />
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <label className="block">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Summary</p>
-            <textarea
-              value={form.summary}
-              onChange={(e) => setForm((prev) => ({ ...prev, summary: e.target.value }))}
-              rows={3}
-              className="input-surface mt-2 w-full resize-y"
-            />
-          </label>
-          <label className="block">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Notes</p>
-            <textarea
-              value={form.notes}
-              onChange={(e) => setForm((prev) => ({ ...prev, notes: e.target.value }))}
-              rows={3}
-              className="input-surface mt-2 w-full resize-y"
-            />
-          </label>
-        </div>
-      </Card>
-
-      <Card padded={false}>
-        <div className="border-b border-divider px-5 py-4">
-          <h3 className="font-display text-xl font-semibold text-fg">Devices & Categories</h3>
-          <p className="mt-1 text-xs text-muted">
-            Add each device/category row with serial number, count, summary notes, and tracking info.
-          </p>
-          <button type="button" className="btn-secondary mt-3 text-xs" onClick={addDevice}>
-            Add Device Row
-          </button>
-        </div>
-        <TableShell>
-          <thead>
-            <tr>
-              <Th>Order Seq</Th>
-              <Th>Category</Th>
-              <Th>Device</Th>
-              <Th>Serial Number</Th>
-              <Th>Count</Th>
-              <Th>Notes</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {devices.length ? (
-              devices.map((item, idx) => (
-                <tr
-                  key={`device-${idx}`}
-                  className={`border-t border-divider ${idx % 2 === 0 ? 'bg-transparent' : 'bg-subtle/30'}`}
-                >
-                  <Td>
-                    <input
-                      value={item.order_seq}
-                      onChange={(e) =>
-                        setDevices((prev) => prev.map((d, i) => (i === idx ? { ...d, order_seq: e.target.value } : d)))
-                      }
-                      className="input-surface w-full"
-                    />
-                  </Td>
-                  <Td>
-                    <input
-                      value={item.category}
-                      onChange={(e) =>
-                        setDevices((prev) => prev.map((d, i) => (i === idx ? { ...d, category: e.target.value } : d)))
-                      }
-                      className="input-surface w-full"
-                    />
-                  </Td>
-                  <Td>
-                    <input
-                      value={item.device_name}
-                      onChange={(e) =>
-                        setDevices((prev) => prev.map((d, i) => (i === idx ? { ...d, device_name: e.target.value } : d)))
-                      }
-                      className="input-surface w-full"
-                    />
-                  </Td>
-                  <Td>
-                    <input
-                      value={item.serial_number}
-                      onChange={(e) =>
-                        setDevices((prev) => prev.map((d, i) => (i === idx ? { ...d, serial_number: e.target.value } : d)))
-                      }
-                      className="input-surface w-full"
-                    />
-                  </Td>
-                  <Td>
-                    <input
-                      type="number"
-                      min={1}
-                      value={item.count}
-                      onChange={(e) =>
-                        setDevices((prev) =>
-                          prev.map((d, i) => (i === idx ? { ...d, count: Number(e.target.value || 1) } : d)),
-                        )
-                      }
-                      className="input-surface w-full"
-                    />
-                  </Td>
-                  <Td>
-                    <textarea
-                      value={item.notes}
-                      onChange={(e) =>
-                        setDevices((prev) => prev.map((d, i) => (i === idx ? { ...d, notes: e.target.value } : d)))
-                      }
-                      rows={2}
-                      className="input-surface w-full resize-y"
-                    />
-                  </Td>
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={6} className="px-4 py-12 text-center text-sm text-muted">
-                  No device rows yet. Click "Add Device Row" to start.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </TableShell>
-      </Card>
-    </div>
-  );
-}
-
-function Meta({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-divider bg-subtle p-3">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</p>
-      <p className="mt-2 text-sm font-medium text-fg">{value}</p>
-    </div>
-  );
-}
-
-function MetaInput({
-  label,
-  value,
-  onChange,
-  type = 'text',
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  type?: string;
-}) {
-  return (
-    <label className="rounded-xl border border-divider bg-subtle p-3">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</p>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-2 w-full bg-transparent text-sm font-medium text-fg outline-none"
-      />
-    </label>
-  );
-}
-
-function parseCount(condition?: string) {
-  if (!condition) return 1;
-  const match = String(condition).match(/\d+/);
-  return match ? Number(match[0]) : 1;
-}

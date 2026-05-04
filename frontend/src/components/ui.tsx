@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 type Tone = 'neutral' | 'accent' | 'emerald' | 'amber' | 'rose' | 'cyan' | 'pink' | 'sky' | 'indigo';
 const alignStyles = {
@@ -166,6 +167,116 @@ export function Td({
 }) {
   return (
     <td className={`px-5 py-4 text-[13px] text-fg ${alignStyles[align]} ${className}`}>{children}</td>
+  );
+}
+
+/**
+ * Single-line table cell; full value opens in a modal (use for long strings so row heights stay even).
+ * Empty `value` shows `emptyLabel` (default `none`) with no popup.
+ */
+export function TableCellPopover({
+  value,
+  emptyLabel = 'none',
+  popoverTitle = 'Details',
+  className = '',
+  textClassName = '',
+  /** 0 = always offer a popup when non-empty; default 44 = popup only for longer text (keeps short IDs plain). */
+  minCharsForPopover = 44,
+}: {
+  value: string;
+  emptyLabel?: string;
+  popoverTitle?: string;
+  className?: string;
+  /** Applied to the one-line preview span (e.g. font size). */
+  textClassName?: string;
+  minCharsForPopover?: number;
+}) {
+  const titleId = useId();
+  const [open, setOpen] = useState(false);
+  const trimmed = (value ?? '').trim();
+  const isEmpty = trimmed.length === 0;
+  const preview = isEmpty ? emptyLabel : trimmed;
+  const canExpand =
+    !isEmpty && (minCharsForPopover === 0 || trimmed.length > minCharsForPopover);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open]);
+
+  const line = (
+    <span
+      className={`block truncate text-[14px] font-medium leading-normal ${isEmpty ? 'text-muted' : 'text-fg'} ${textClassName}`}
+    >
+      {preview}
+    </span>
+  );
+
+  return (
+    <>
+      {canExpand ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(true);
+          }}
+          aria-label={`View full ${popoverTitle}`}
+          className={`w-full max-w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40 cursor-pointer hover:bg-subtle/60 ${className}`}
+        >
+          {line}
+        </button>
+      ) : (
+        <div className={`w-full max-w-full ${isEmpty ? 'text-muted' : ''} ${className}`}>{line}</div>
+      )}
+      {open && trimmed.length > 0 && typeof document !== 'undefined'
+        ? createPortal(
+            <div className="fixed inset-0 z-[10000] isolate">
+              <div
+                className="absolute inset-0 bg-black/50"
+                aria-hidden
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpen(false);
+                }}
+              />
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+                className="absolute left-1/2 top-1/2 z-10 flex max-h-[min(85vh,40rem)] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-divider bg-[var(--bg-card)] text-fg shadow-[0_25px_50px_-12px_rgba(0,0,0,0.35)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-divider bg-[var(--bg-card)] px-5 py-4">
+                  <p id={titleId} className="text-xs font-semibold uppercase tracking-wider text-muted">
+                    {popoverTitle}
+                  </p>
+                  <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setOpen(false)}>
+                    Close
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--bg-card)] px-5 py-4">
+                  <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed text-fg">{trimmed}</p>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
 
