@@ -2,6 +2,7 @@
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\AdminAuthController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
 use App\Http\Controllers\Api\Crm\InventoryTypeController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
@@ -25,7 +26,11 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
 });
 
-Route::prefix('v1/crm')->group(function () {
+Route::prefix('v1/auth')->group(function () {
+    Route::post('/admin/login', [AdminAuthController::class, 'login']);
+});
+
+Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     Route::post('/intake', [IntakeController::class, 'store']);
     Route::post('/intake/capture', [IntakeController::class, 'store']);
     Route::get('/intake/pending', [IntakeController::class, 'pending']);

@@ -1,4 +1,5 @@
 const ENV_BASE = (import.meta.env.VITE_ERP_API_BASE_URL ?? '').replace(/\/+$/, '');
+const AUTH_TOKEN_KEY = 'erp_auth_token';
 
 function inferBasePath() {
   if (typeof window === 'undefined') return '';
@@ -38,7 +39,7 @@ export async function fetchJson(path: string, init?: RequestInit) {
 
   for (const url of urls) {
     try {
-      const res = await fetch(url, init);
+      const res = await fetch(url, withAuthHeader(init));
       if (res.ok) {
         const contentType = res.headers.get('content-type')?.toLowerCase() ?? '';
         if (!contentType.includes('application/json')) {
@@ -61,7 +62,7 @@ export async function fetchWithFallback(path: string, init?: RequestInit) {
   let lastRes: Response | null = null;
 
   for (const url of urls) {
-    const res = await fetch(url, init);
+    const res = await fetch(url, withAuthHeader(init));
     lastRes = res;
     if (res.ok) {
       const contentType = res.headers.get('content-type')?.toLowerCase() ?? '';
@@ -72,4 +73,19 @@ export async function fetchWithFallback(path: string, init?: RequestInit) {
   }
 
   return lastRes ?? new Response(null, { status: 500, statusText: 'No API candidate responded' });
+}
+
+function withAuthHeader(init?: RequestInit): RequestInit {
+  const headers = new Headers(init?.headers ?? {});
+  if (!headers.has('Authorization') && typeof window !== 'undefined') {
+    const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+  }
+
+  return {
+    ...init,
+    headers,
+  };
 }

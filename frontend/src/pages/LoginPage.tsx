@@ -3,13 +3,15 @@ import { Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 
 type LoginPageProps = {
   darkMode: boolean;
-  onLogin: (email: string) => void;
+  onLogin: (email: string, password: string) => Promise<string | null>;
 };
 
 export default function LoginPage({ darkMode, onLogin }: LoginPageProps) {
   const [email, setEmail] = useState('admin@hb-erp.local');
   const [password, setPassword] = useState('password');
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   const palette = useMemo(
     () =>
@@ -37,9 +39,15 @@ export default function LoginPage({ darkMode, onLogin }: LoginPageProps) {
     [darkMode],
   );
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    onLogin(email.trim().toLowerCase() || 'admin@hb-erp.local');
+    setSubmitting(true);
+    setError('');
+    const loginError = await onLogin(email.trim().toLowerCase() || 'admin@hb-erp.local', password);
+    if (loginError) {
+      setError(loginError);
+    }
+    setSubmitting(false);
   };
 
   return (
@@ -135,15 +143,22 @@ export default function LoginPage({ darkMode, onLogin }: LoginPageProps) {
 
             <button
               type="submit"
+              disabled={submitting}
               className="mt-2 w-full rounded-xl py-3 text-sm font-semibold transition-transform hover:scale-[1.01]"
               style={{
                 backgroundColor: palette.accent,
                 color: '#fff',
                 boxShadow: `0 8px 24px ${palette.accentSoft}`,
+                opacity: submitting ? 0.7 : 1,
               }}
             >
-              Sign In
+              {submitting ? 'Signing In...' : 'Sign In'}
             </button>
+            {error ? (
+              <p className="text-xs font-medium" style={{ color: '#ef4444' }}>
+                {error}
+              </p>
+            ) : null}
           </form>
         </section>
       </div>

@@ -1,0 +1,37 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+
+class AdminAuthController extends Controller
+{
+    public function login(Request $request): JsonResponse
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $email = strtolower((string) $credentials['email']);
+        $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if (!$user || !Hash::check($credentials['password'], (string) $user->password)) {
+            return response()->json([
+                'message' => 'Invalid admin credentials.',
+            ], 401);
+        }
+
+        $token = $user->createToken('erp-admin-login')->plainTextToken;
+
+        return response()->json([
+            'token' => $token,
+            'email' => strtolower((string) $user->email),
+            'role' => 'admin',
+        ]);
+    }
+}

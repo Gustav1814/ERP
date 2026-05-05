@@ -41,10 +41,11 @@ import PushStatusPage from './pages/PushStatusPage';
 import FieldMappingPage from './pages/FieldMappingPage';
 import SettingsPage from './pages/SettingsPage';
 import LoginPage from './pages/LoginPage';
-import { fetchJson } from './lib/api';
+import { fetchJson, fetchWithFallback } from './lib/api';
 
 const AUTH_FLAG_KEY = 'erp_auth_flag';
 const AUTH_EMAIL_KEY = 'erp_auth_email';
+const AUTH_TOKEN_KEY = 'erp_auth_token';
 const THEME_KEY = 'erp_theme_mode';
 const DEFAULT_NAV = 'dashboard';
 const LOGIN_ROUTE = 'login';
@@ -306,7 +307,7 @@ export default function App() {
   const [activeNav, setActiveNav] = useState(() => getActiveNavFromHash());
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return window.localStorage.getItem(AUTH_FLAG_KEY) === '1';
+    return window.localStorage.getItem(AUTH_FLAG_KEY) === '1' && !!window.localStorage.getItem(AUTH_TOKEN_KEY);
   });
   const [userEmail, setUserEmail] = useState(() => {
     if (typeof window === 'undefined') return '';
@@ -367,22 +368,45 @@ export default function App() {
     navigateToRoute(nextNav);
   };
 
-  const handleLogin = (email) => {
+  const handleLogin = async (email, password) => {
+    const response = await fetchWithFallback('/api/v1/auth/admin/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ email, password }),
+    });
+
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return payload?.message || 'Invalid admin credentials.';
+    }
+
+    const token = String(payload?.token ?? '').trim();
+    const accountEmail = String(payload?.email ?? email).trim().toLowerCase();
+    if (!token) {
+      return 'Login failed. Missing auth token.';
+    }
+
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(AUTH_FLAG_KEY, '1');
-      window.localStorage.setItem(AUTH_EMAIL_KEY, email);
+      window.localStorage.setItem(AUTH_EMAIL_KEY, accountEmail);
+      window.localStorage.setItem(AUTH_TOKEN_KEY, token);
     }
-    setUserEmail(email);
+    setUserEmail(accountEmail);
     setIsAuthenticated(true);
     const nextNav = getActiveNavFromHash();
     setActiveNav(nextNav);
     navigateToRoute(nextNav);
+    return null;
   };
 
   const handleLogout = () => {
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(AUTH_FLAG_KEY);
       window.localStorage.removeItem(AUTH_EMAIL_KEY);
+      window.localStorage.removeItem(AUTH_TOKEN_KEY);
     }
     setIsAuthenticated(false);
     setUserEmail('');
