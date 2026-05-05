@@ -48,9 +48,9 @@ export default function FieldMappingPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="CRM → ERP"
+        eyebrow="Integration · Data Flow"
         title="Field Mapping"
-        description="Every field the CRM sends on POST /api/v1/crm/orders, the exact table.column that receives it, and whether it's required."
+        description="See how each CRM field maps to its ERP counterpart. Review required vs. optional fields and transformation notes."
       />
 
       <Card padded={false}>

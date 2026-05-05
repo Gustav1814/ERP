@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+﻿import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -14,7 +14,7 @@ import {
 import { cn } from '@/src/lib/utils';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
-import { Pill, TableCellPopover } from '@/src/components/ui';
+import { ModalFrame, Pill, TableCellPopover } from '@/src/components/ui';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
@@ -368,38 +368,36 @@ export default function CompaniesPage() {
       </div>
 
       {addressPreview ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-          <div className="glass-card w-full max-w-lg p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="label-mono">Primary Address</p>
-                <h3 className="mt-1 text-lg font-semibold text-fg">{addressPreview.companyName}</h3>
-              </div>
-              <button
-                type="button"
-                className="btn-secondary px-3 py-1.5 text-xs"
-                onClick={() => setAddressPreview(null)}
-              >
-                Close
-              </button>
+        <ModalFrame panelClassName="max-w-lg p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="label-mono">Primary Address</p>
+              <h3 className="mt-1 text-lg font-semibold text-fg">{addressPreview.companyName}</h3>
             </div>
-
-            <div className="mt-4 rounded-xl border border-divider bg-subtle p-4">
-              {addressPreview.address ? (
-                <div className="space-y-1 text-sm text-fg">
-                  <p>{addressPreview.address.line1}</p>
-                  {addressPreview.address.line2 ? <p>{addressPreview.address.line2}</p> : null}
-                  <p>
-                    {addressPreview.address.city}, {addressPreview.address.state} {addressPreview.address.zip}
-                  </p>
-                  <p>{addressPreview.address.country}</p>
-                </div>
-              ) : (
-                <p className="text-sm text-muted">No primary address recorded.</p>
-              )}
-            </div>
+            <button
+              type="button"
+              className="btn-secondary px-3 py-1.5 text-xs"
+              onClick={() => setAddressPreview(null)}
+            >
+              Close
+            </button>
           </div>
-        </div>
+
+          <div className="mt-4 rounded-xl border border-divider bg-subtle p-4">
+            {addressPreview.address ? (
+              <div className="space-y-1 text-sm text-fg">
+                <p>{addressPreview.address.line1}</p>
+                {addressPreview.address.line2 ? <p>{addressPreview.address.line2}</p> : null}
+                <p>
+                  {addressPreview.address.city}, {addressPreview.address.state} {addressPreview.address.zip}
+                </p>
+                <p>{addressPreview.address.country}</p>
+              </div>
+            ) : (
+              <p className="text-sm text-muted">No primary address recorded.</p>
+            )}
+          </div>
+        </ModalFrame>
       ) : null}
     </motion.div>
   );
@@ -954,45 +952,43 @@ function CompanyDetail({
       </div>
 
       {isEditingAttributes ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="glass-card w-full max-w-2xl p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="label-mono">Edit Account Attributes</p>
-                <h3 className="font-display mt-1 text-xl font-bold tracking-tight text-fg">
-                  Update company account attributes
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="btn-secondary px-3 py-1.5 text-xs"
-                  onClick={() => setIsEditingAttributes(false)}
-                  disabled={isSavingAttributes}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary px-3 py-1.5 text-xs"
-                  onClick={() => void handleAttributesSave()}
-                  disabled={isSavingAttributes}
-                >
-                  {isSavingAttributes ? 'Saving...' : 'Save Attributes'}
-                </button>
-              </div>
+        <ModalFrame panelClassName="max-w-2xl p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="label-mono">Edit Account Attributes</p>
+              <h3 className="font-display mt-1 text-xl font-bold tracking-tight text-fg">
+                Update company account attributes
+              </h3>
             </div>
-            {attributesEditError ? <p className="mt-3 text-xs text-rose">{attributesEditError}</p> : null}
-            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-              <EditableSelectField
-                label="Industry Type"
-                value={editForm.customer_type}
-                options={industryOptions}
-                onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
-              />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={() => setIsEditingAttributes(false)}
+                disabled={isSavingAttributes}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs"
+                onClick={() => void handleAttributesSave()}
+                disabled={isSavingAttributes}
+              >
+                {isSavingAttributes ? 'Saving...' : 'Save Attributes'}
+              </button>
             </div>
           </div>
-        </div>
+          {attributesEditError ? <p className="mt-3 text-xs text-rose">{attributesEditError}</p> : null}
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <EditableSelectField
+              label="Industry Type"
+              value={editForm.customer_type}
+              options={industryOptions}
+              onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
+            />
+          </div>
+        </ModalFrame>
       ) : null}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
@@ -1015,135 +1011,130 @@ function CompanyDetail({
       </div>
 
       {isEditingBillingAddress ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="glass-card w-full max-w-2xl p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="label-mono">Edit Billing Address</p>
-                <h3 className="font-display mt-1 text-xl font-bold tracking-tight text-fg">
-                  Update billing address
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="btn-secondary px-3 py-1.5 text-xs"
-                  onClick={() => setIsEditingBillingAddress(false)}
-                  disabled={isSavingBillingAddress}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary px-3 py-1.5 text-xs"
-                  onClick={() => void handleBillingAddressSave()}
-                  disabled={isSavingBillingAddress}
-                >
-                  {isSavingBillingAddress ? 'Saving...' : 'Save Address'}
-                </button>
-              </div>
+        <ModalFrame panelClassName="max-w-2xl p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="label-mono">Edit Billing Address</p>
+              <h3 className="font-display mt-1 text-xl font-bold tracking-tight text-fg">
+                Update billing address
+              </h3>
             </div>
-            {billingEditError ? <p className="mt-3 text-xs text-rose">{billingEditError}</p> : null}
-            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-              <EditableField label="Line 1" value={billingForm.line1} onChange={(value) => setBillingForm((prev) => ({ ...prev, line1: value }))} />
-              <EditableField label="Line 2" value={billingForm.line2 || ''} onChange={(value) => setBillingForm((prev) => ({ ...prev, line2: value }))} />
-              <EditableField label="City" value={billingForm.city} onChange={(value) => setBillingForm((prev) => ({ ...prev, city: value }))} />
-              <EditableField label="State" value={billingForm.state} onChange={(value) => setBillingForm((prev) => ({ ...prev, state: value }))} />
-              <EditableField label="ZIP" value={billingForm.zip} onChange={(value) => setBillingForm((prev) => ({ ...prev, zip: value }))} />
-              <EditableField label="Country" value={billingForm.country} onChange={(value) => setBillingForm((prev) => ({ ...prev, country: value }))} />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={() => setIsEditingBillingAddress(false)}
+                disabled={isSavingBillingAddress}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs"
+                onClick={() => void handleBillingAddressSave()}
+                disabled={isSavingBillingAddress}
+              >
+                {isSavingBillingAddress ? 'Saving...' : 'Save Address'}
+              </button>
             </div>
           </div>
-        </div>
+          {billingEditError ? <p className="mt-3 text-xs text-rose">{billingEditError}</p> : null}
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+            <EditableField label="Line 1" value={billingForm.line1} onChange={(value) => setBillingForm((prev) => ({ ...prev, line1: value }))} />
+            <EditableField label="Line 2" value={billingForm.line2 || ''} onChange={(value) => setBillingForm((prev) => ({ ...prev, line2: value }))} />
+            <EditableField label="City" value={billingForm.city} onChange={(value) => setBillingForm((prev) => ({ ...prev, city: value }))} />
+            <EditableField label="State" value={billingForm.state} onChange={(value) => setBillingForm((prev) => ({ ...prev, state: value }))} />
+            <EditableField label="ZIP" value={billingForm.zip} onChange={(value) => setBillingForm((prev) => ({ ...prev, zip: value }))} />
+            <EditableField label="Country" value={billingForm.country} onChange={(value) => setBillingForm((prev) => ({ ...prev, country: value }))} />
+          </div>
+        </ModalFrame>
       ) : null}
 
       {isEditingPickupAddresses ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="glass-card w-full max-w-3xl p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="label-mono">Edit Pickup Addresses</p>
-                <h3 className="font-display mt-1 text-xl font-bold tracking-tight text-fg">
-                  Add or update pickup addresses
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="btn-secondary px-3 py-1.5 text-xs"
-                  onClick={() => setIsEditingPickupAddresses(false)}
-                  disabled={isSavingPickupAddresses}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary px-3 py-1.5 text-xs"
-                  onClick={() => void handlePickupAddressesSave()}
-                  disabled={isSavingPickupAddresses}
-                >
-                  {isSavingPickupAddresses ? 'Saving...' : 'Save Pickup Addresses'}
-                </button>
-              </div>
+        <ModalFrame panelClassName="max-w-3xl p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="label-mono">Edit Pickup Addresses</p>
+              <h3 className="font-display mt-1 text-xl font-bold tracking-tight text-fg">
+                Add or update pickup addresses
+              </h3>
             </div>
-            {pickupEditError ? <p className="mt-3 text-xs text-rose">{pickupEditError}</p> : null}
-            <div className="mt-3 flex justify-end">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 className="btn-secondary px-3 py-1.5 text-xs"
-                onClick={() => setPickupForm((prev) => [...prev, emptyAddress()])}
+                onClick={() => setIsEditingPickupAddresses(false)}
+                disabled={isSavingPickupAddresses}
               >
-                Add Pickup
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs"
+                onClick={() => void handlePickupAddressesSave()}
+                disabled={isSavingPickupAddresses}
+              >
+                {isSavingPickupAddresses ? 'Saving...' : 'Save Pickup Addresses'}
               </button>
             </div>
-            <div className="mt-4 space-y-4">
-              {pickupForm.map((pickup, index) => (
-                <div key={`pickup-edit-${index}`} className="rounded-xl border border-divider p-3">
-                  <div className="mb-3 flex items-center justify-between">
-                    <p className="label-mono">Pickup #{index + 1}</p>
-                    {pickupForm.length > 1 ? (
-                      <button
-                        type="button"
-                        className="text-xs text-rose hover:underline"
-                        onClick={() =>
-                          setPickupForm((prev) => prev.filter((_, i) => i !== index))
-                        }
-                      >
-                        Remove
-                      </button>
-                    ) : null}
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <EditableField label="Line 1" value={pickup.line1} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, line1: value } : item)))} />
-                    <EditableField label="Line 2" value={pickup.line2 || ''} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, line2: value } : item)))} />
-                    <EditableField label="City" value={pickup.city} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, city: value } : item)))} />
-                    <EditableField label="State" value={pickup.state} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, state: value } : item)))} />
-                    <EditableField label="ZIP" value={pickup.zip} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, zip: value } : item)))} />
-                    <EditableField label="Country" value={pickup.country} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, country: value } : item)))} />
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
-        </div>
+          {pickupEditError ? <p className="mt-3 text-xs text-rose">{pickupEditError}</p> : null}
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              className="btn-secondary px-3 py-1.5 text-xs"
+              onClick={() => setPickupForm((prev) => [...prev, emptyAddress()])}
+            >
+              Add Pickup
+            </button>
+          </div>
+          <div className="mt-4 space-y-4">
+            {pickupForm.map((pickup, index) => (
+              <div key={`pickup-edit-${index}`} className="rounded-xl border border-divider p-3">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="label-mono">Pickup #{index + 1}</p>
+                  {pickupForm.length > 1 ? (
+                    <button
+                      type="button"
+                      className="text-xs text-rose hover:underline"
+                      onClick={() =>
+                        setPickupForm((prev) => prev.filter((_, i) => i !== index))
+                      }
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <EditableField label="Line 1" value={pickup.line1} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, line1: value } : item)))} />
+                  <EditableField label="Line 2" value={pickup.line2 || ''} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, line2: value } : item)))} />
+                  <EditableField label="City" value={pickup.city} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, city: value } : item)))} />
+                  <EditableField label="State" value={pickup.state} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, state: value } : item)))} />
+                  <EditableField label="ZIP" value={pickup.zip} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, zip: value } : item)))} />
+                  <EditableField label="Country" value={pickup.country} onChange={(value) => setPickupForm((prev) => prev.map((item, i) => (i === index ? { ...item, country: value } : item)))} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </ModalFrame>
       ) : null}
 
       {isPickupAddressesModalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="glass-card w-full max-w-2xl p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="label-mono">Pickup Addresses</p>
-                <p className="mt-1 text-xs text-muted">Sorted latest to oldest.</p>
-              </div>
-              <button
-                type="button"
-                className="btn-secondary px-3 py-1.5 text-xs"
-                onClick={() => setIsPickupAddressesModalOpen(false)}
-              >
-                Close
-              </button>
+        <ModalFrame panelClassName="max-w-2xl p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="label-mono">Pickup Addresses</p>
+              <p className="mt-1 text-xs text-muted">Sorted latest to oldest.</p>
             </div>
-            <div className="mt-4 space-y-3">
+            <button
+              type="button"
+              className="btn-secondary px-3 py-1.5 text-xs"
+              onClick={() => setIsPickupAddressesModalOpen(false)}
+            >
+              Close
+            </button>
+          </div>
+          <div className="mt-4 space-y-3">
               {allOrderPickupAddresses.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-divider bg-subtle p-4 text-sm text-muted">
                   None recorded.
@@ -1165,9 +1156,8 @@ function CompanyDetail({
                   </div>
                 ))
               )}
-            </div>
           </div>
-        </div>
+        </ModalFrame>
       ) : null}
 
       <div className="glass-card overflow-hidden">
@@ -1315,9 +1305,9 @@ function renderOrderRow(order: ErpOrder, onViewDetails: () => void) {
         {order.services.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
             {order.services.map((service) => (
-              <Pill key={service} tone="indigo">
-                {service}
-              </Pill>
+              <Fragment key={service}>
+                <Pill tone="indigo">{service}</Pill>
+              </Fragment>
             ))}
           </div>
         ) : (

@@ -238,9 +238,9 @@ export default function OrdersPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="erp_orders"
+        eyebrow="Order Management"
         title="Orders"
-        description="Every order committed through POST /api/v1/crm/orders, bound to its CRM lead, company, and billing address."
+        description="Track every order across your pipeline — from intake through completion. Filter, search, and drill into details."
         actions={
           <>
             <button className="btn-secondary flex items-center gap-2 text-sm">
@@ -288,20 +288,19 @@ export default function OrdersPage() {
           </div>
         </div>
 
-        <TableShell>
+        <TableShell tableClassName="text-[13px] table-fixed">
           <thead>
             <tr>
-              <Th>Order</Th>
-              <Th>Company</Th>
-              <Th>Service</Th>
-              <Th align="right">Volume (lbs)</Th>
-              <Th>Pipeline</Th>
-              <Th>Dates</Th>
-              <Th align="right">Details</Th>
+              <Th className="w-[160px]">Order</Th>
+              <Th className="w-[240px]">Company</Th>
+              <Th className="w-[320px]">Services</Th>
+              <Th className="w-[90px]" align="right">Volume</Th>
+              <Th className="w-[190px]">Dates</Th>
+              <Th className="w-[90px]" align="right">Open</Th>
             </tr>
           </thead>
           <tbody>
-            {filtered.map((r, idx) => {
+            {filtered.map((r) => {
               const serviceLabels = stripEquipmentOnlyServiceLabel(
                 sortServiceLabelsByCatalogOrder(
                   normalizeManualServices(r.crm_payload_json),
@@ -320,57 +319,53 @@ export default function OrdersPage() {
               return (
               <tr
                 key={r.id}
-                className={`align-middle border-t border-divider transition-colors ${
-                  idx % 2 === 0 ? 'bg-transparent' : 'bg-subtle/30'
-                } hover:bg-subtle`}
+                className="align-middle transition-colors hover:bg-subtle/60"
               >
-                <Td className="min-w-[120px] max-w-[200px] align-middle">
-                  <div className="truncate text-[14px] font-semibold tabular-nums tracking-tight text-fg">
+                <Td className="w-[160px] align-middle">
+                  <div className="truncate font-mono text-[13px] font-bold tracking-tight text-fg">
                     {r.source_order_id || '—'}
                   </div>
+                  <div className="mt-1 text-[11px] font-semibold capitalize text-muted">
+                    {r.status.replace('_', ' ')} · {r.qualify_status}
+                  </div>
                 </Td>
-                <Td className="min-w-[140px] max-w-[280px] align-middle">
+                <Td className="w-[240px] align-middle">
                   <TableCellPopover
                     value={r.company_name || ''}
                     emptyLabel="—"
                     popoverTitle="Company"
-                    textClassName="font-semibold"
+                    textClassName="font-display font-bold"
                     minCharsForPopover={0}
                   />
+                  <div className="mt-1 truncate text-[11px] font-medium text-muted">
+                    PM {r.project_manager || 'Unassigned'}
+                  </div>
                 </Td>
-                <Td className="min-w-[140px] max-w-[min(28rem,50vw)] align-middle">
+                <Td className="w-[320px] align-middle">
                   <TableCellPopover
                     value={serviceText}
                     emptyLabel="none"
                     popoverTitle="Services"
                     minCharsForPopover={0}
+                    className="w-full"
+                    textClassName="text-[13px]"
                   />
                 </Td>
-                <Td align="right" className="min-w-[100px] tabular-nums text-sm font-semibold text-fg">
+                <Td align="right" className="w-[90px] tabular-nums text-[13px] font-bold text-fg">
                   {volumeDisplay}
                 </Td>
-                <Td className="min-w-[165px]">
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Qualify</div>
-                    <div className="text-xs font-semibold capitalize text-fg">{r.qualify_status}</div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Status</div>
-                    <div className="text-xs font-semibold capitalize text-fg">{r.status.replace('_', ' ')}</div>
+                <Td className="w-[190px] text-[12px]">
+                  <div className="text-muted">
+                    <span className="font-semibold">Start:</span> {fmtDate(r.start_date)}
                   </div>
-                </Td>
-                <Td className="min-w-[130px]">
-                  <div className="space-y-1">
-                    <div className="text-xs text-muted">
-                      <span className="font-semibold">Start:</span> {fmtDate(r.start_date)}
-                    </div>
-                    <div className="text-xs text-muted">
-                      <span className="font-semibold">Pickup:</span> {fmtDate(r.pickup_date)}
-                    </div>
+                  <div className="text-muted">
+                    <span className="font-semibold">Pickup:</span> {fmtDate(r.pickup_date)}
                   </div>
                 </Td>
                 <Td align="right">
                   <button
                     type="button"
-                    className="text-xs font-semibold text-accent hover:underline"
+                    className="text-[12px] font-bold text-accent hover:underline"
                     onClick={() => setSelectedOrderId(r.id)}
                   >
                     View details

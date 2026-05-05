@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { PageHeader, Card, Pill, Empty } from '../components/ui';
+import { PageHeader, Card, Pill, Empty, ModalFrame } from '../components/ui';
 import { fetchJson, fetchWithFallback } from '../lib/api';
+import { ACCENT_OPTIONS, normalizeAccentId } from '../theme';
 
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
 
@@ -43,24 +44,28 @@ function ModalShell({
   children: ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="glass-card w-full max-w-lg p-6">
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div>
-            <h3 className="font-display text-xl font-semibold text-fg">{title}</h3>
-            {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
-          </div>
-          <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={onClose}>
-            Close
-          </button>
+    <ModalFrame onBackdropClick={onClose} panelClassName="max-w-lg p-6">
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div>
+          <h3 className="font-display text-xl font-semibold text-fg">{title}</h3>
+          {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
         </div>
-        {children}
+        <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={onClose}>
+          Close
+        </button>
       </div>
-    </div>
+      {children}
+    </ModalFrame>
   );
 }
 
-export default function SettingsPage() {
+export default function SettingsPage({
+  accentId,
+  onAccentChange,
+}: {
+  accentId: string;
+  onAccentChange: (id: string) => void;
+}) {
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
   const [pickupByOptions, setPickupByOptions] = useState<PickupByItem[]>([]);
@@ -82,6 +87,7 @@ export default function SettingsPage() {
   const [pickupByName, setPickupByName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
+  const [activeSection, setActiveSection] = useState<'services' | 'inventory' | 'pickupBy'>('services');
 
   const loadSettings = async () => {
     setLoading(true);
@@ -351,145 +357,233 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Integration · Environment"
+        eyebrow="Configuration"
         title="Settings"
+        description="Control your ERP appearance and the core CRM data options used across orders."
       />
 
       {error ? (
         <div className="rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">{error}</div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,2.8fr)]">
+        {/* Left rail: appearance + quick summary */}
+        <div className="space-y-3">
+          <Card className="px-3 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {ACCENT_OPTIONS.map((opt) => {
+                const selected = normalizeAccentId(accentId) === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onAccentChange(opt.id)}
+                    className={`flex items-center justify-center rounded-full border p-[2px] transition-all duration-200 ${
+                      selected
+                        ? 'border-accent shadow-[0_6px_18px_var(--glow-accent)] ring-1 ring-accent/40'
+                        : 'border-divider bg-subtle/60 hover:border-divider hover:bg-subtle/80'
+                    } `}
+                  >
+                    <span
+                      className="h-6 w-6 shrink-0 rounded-full shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                      style={{
+                        background: `linear-gradient(135deg, ${opt.swatch[0]}, ${opt.swatch[1]})`,
+                      }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+
+          <Card className="hidden md:block px-4 py-3">
+            <h3 className="label-mono mb-2">CRM Settings Summary</h3>
+            <div className="space-y-1 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Services</span>
+                <span className="font-semibold text-fg">{services.length}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Inventory types</span>
+                <span className="font-semibold text-fg">{inventoryTypes.length}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Pickup by options</span>
+                <span className="font-semibold text-fg">{pickupByOptions.length}</span>
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        {/* Right: single tabbed card for CRUD */}
+        <div id="crm-settings-inventory-types" className="scroll-mt-24">
         <Card>
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl font-semibold text-fg">Services</h2>
-            <div className="flex items-center gap-3">
-              <Pill tone="indigo">{services.length}</Pill>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider pb-3">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-fg">CRM Data Model</h2>
+              <p className="mt-1 text-xs text-muted">
+                Configure the options referenced by orders and inventory flows.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1 rounded-full border border-divider bg-subtle px-2 py-1 text-[11px] text-muted">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+              {crmUnavailable ? 'CRM APIs unavailable in this environment' : 'Live from CRM APIs'}
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex gap-1 rounded-full bg-subtle p-1">
               <button
                 type="button"
-                className="btn-primary px-4 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => setActiveSection('services')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  activeSection === 'services'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                Services
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection('inventory')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  activeSection === 'inventory'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                Inventory types
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection('pickupBy')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  activeSection === 'pickupBy'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                Pickup by
+              </button>
+            </div>
+
+            {activeSection === 'services' ? (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={openServiceCreateModal}
                 disabled={crmUnavailable}
               >
                 Add Service
               </button>
-            </div>
-          </div>
-
-          <div className="mt-4 space-y-2">
-            {loading ? (
-              <div className="text-sm text-muted">Loading services...</div>
-            ) : services.length ? (
-              services.map((item) => (
-              <div key={item.id} className="flex items-center justify-between rounded-xl border border-divider px-3 py-2">
-                <span className="text-sm text-fg">{item.name}</span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
-                    onClick={() => openServiceEditModal(item)}
-                    disabled={crmUnavailable}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="text-xs text-rose hover:underline"
-                    onClick={() => setDeleteTarget({ kind: 'service', id: item.id, name: item.name })}
-                    disabled={crmUnavailable}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-              ))
-            ) : (
-              <Empty label="No services found." />
-            )}
-          </div>
-        </Card>
-
-        <div id="crm-settings-inventory-types" className="scroll-mt-24">
-        <Card>
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl font-semibold text-fg">Inventory Types</h2>
-            <div className="flex items-center gap-3">
-              <Pill tone="indigo">{inventoryTypes.length}</Pill>
+            ) : activeSection === 'inventory' ? (
               <button
                 type="button"
-                className="btn-primary px-4 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={openInventoryCreateModal}
                 disabled={crmUnavailable}
               >
                 Add Inventory
               </button>
-            </div>
-          </div>
-
-          <div className="mt-4 space-y-2">
-            {loading ? (
-              <div className="text-sm text-muted">Loading inventory types...</div>
-            ) : inventoryTypes.length ? (
-              inventoryTypes.map((item) => (
-              <div key={item.id} className="flex items-center justify-between rounded-xl border border-divider px-3 py-2">
-                <div className="text-sm text-fg">
-                  {item.name}
-                  {item.name.toLowerCase() !== 'dimensions' && item.default_weight_lbs != null
-                    ? ` · ${item.default_weight_lbs} lbs`
-                    : ''}
-                  {item.default_length != null && item.default_width != null && item.default_height != null
-                    ? ` · ${item.default_length} x ${item.default_width} x ${item.default_height}`
-                    : ''}
-                </div>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
-                    onClick={() => openInventoryEditModal(item)}
-                    disabled={crmUnavailable}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="text-xs text-rose hover:underline"
-                    onClick={() => setDeleteTarget({ kind: 'inventory', id: item.id, name: item.name })}
-                    disabled={crmUnavailable}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-              ))
             ) : (
-              <Empty label="No inventory types found." />
-            )}
-          </div>
-        </Card>
-        </div>
-
-        <Card>
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl font-semibold text-fg">Pickup By</h2>
-            <div className="flex items-center gap-3">
-              <Pill tone="indigo">{pickupByOptions.length}</Pill>
               <button
                 type="button"
-                className="btn-primary px-4 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={openPickupByCreateModal}
                 disabled={crmUnavailable}
               >
                 Add Pickup By
               </button>
-            </div>
+            )}
           </div>
 
           <div className="mt-4 space-y-2">
             {loading ? (
-              <div className="text-sm text-muted">Loading pickup by options...</div>
+              <div className="text-sm text-muted">Loading settings…</div>
+            ) : activeSection === 'services' ? (
+              services.length ? (
+                services.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
+                  >
+                    <span className="text-sm text-fg">{item.name}</span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                        onClick={() => openServiceEditModal(item)}
+                        disabled={crmUnavailable}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="text-xs text-rose hover:underline"
+                        onClick={() =>
+                          setDeleteTarget({ kind: 'service', id: item.id, name: item.name })
+                        }
+                        disabled={crmUnavailable}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <Empty label="No services found." />
+              )
+            ) : activeSection === 'inventory' ? (
+              inventoryTypes.length ? (
+                inventoryTypes.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
+                  >
+                    <div className="text-sm text-fg">
+                      {item.name}
+                      {item.name.toLowerCase() !== 'dimensions' && item.default_weight_lbs != null
+                        ? ` · ${item.default_weight_lbs} lbs`
+                        : ''}
+                      {item.default_length != null &&
+                      item.default_width != null &&
+                      item.default_height != null
+                        ? ` · ${item.default_length} x ${item.default_width} x ${item.default_height}`
+                        : ''}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                        onClick={() => openInventoryEditModal(item)}
+                        disabled={crmUnavailable}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="text-xs text-rose hover:underline"
+                        onClick={() =>
+                          setDeleteTarget({ kind: 'inventory', id: item.id, name: item.name })
+                        }
+                        disabled={crmUnavailable}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <Empty label="No inventory types found." />
+              )
             ) : pickupByOptions.length ? (
               pickupByOptions.map((item) => (
-                <div key={item.id} className="flex items-center justify-between rounded-xl border border-divider px-3 py-2">
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
+                >
                   <span className="text-sm text-fg">{item.name}</span>
                   <div className="flex items-center gap-3">
                     <button
@@ -503,7 +597,9 @@ export default function SettingsPage() {
                     <button
                       type="button"
                       className="text-xs text-rose hover:underline"
-                      onClick={() => setDeleteTarget({ kind: 'pickupBy', id: item.id, name: item.name })}
+                      onClick={() =>
+                        setDeleteTarget({ kind: 'pickupBy', id: item.id, name: item.name })
+                      }
                       disabled={crmUnavailable}
                     >
                       Delete
@@ -516,6 +612,7 @@ export default function SettingsPage() {
             )}
           </div>
         </Card>
+        </div>
       </div>
 
       {serviceModalOpen ? (

@@ -33,9 +33,9 @@ export default function IdempotencyPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="erp_order_idempotency"
+        eyebrow="Data Integrity"
         title="Idempotency"
-        description="X-Idempotency-Key scoped per lead+order. Replays return the cached response with HTTP 409 so CRM retries are safe."
+        description="Duplicate request protection ensures every order is processed exactly once. Replay attempts are safely blocked and logged."
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">

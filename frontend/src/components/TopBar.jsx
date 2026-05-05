@@ -1,107 +1,93 @@
-import { Bell, ChevronDown, Command, LogOut, Moon, Search, Sun } from 'lucide-react';
+import { Bell, LogOut, Moon, Search, Sun } from 'lucide-react';
 
 export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }) {
   return (
-    <header className="flex items-center justify-between gap-4 py-5">
+    <header className="flex items-center justify-between gap-4 py-4">
+      {/* Search */}
       <div
-        className="group flex max-w-lg flex-1 items-center gap-3 rounded-2xl px-4 py-3 transition-all duration-200"
+        className="flex max-w-md flex-1 items-center gap-3 rounded-xl border px-4 py-2.5 transition-all duration-300 ease-out"
         style={{
-          background: `linear-gradient(135deg, ${t.inputBg}, color-mix(in srgb, ${t.bgCard} 95%, ${t.accent} 5%))`,
-          border: `1px solid ${t.border}`,
-          boxShadow: `0 4px 16px ${t.glow}`,
+          background: `linear-gradient(135deg, color-mix(in srgb, ${t.inputBg} 88%, transparent), ${t.inputBg})`,
+          borderColor: t.glassBorder,
+          boxShadow: `0 2px 12px ${t.cardShadow}, inset 0 1px 0 ${t.cardShine}`,
+          backdropFilter: 'blur(14px)',
+          WebkitBackdropFilter: 'blur(14px)',
         }}
       >
-        <Search size={18} style={{ color: t.textSecondary, opacity: 0.6 }} />
+        <Search size={16} style={{ color: t.textSecondary }} />
         <input
-          placeholder="Search anything..."
-          className="flex-1 bg-transparent text-[14px] font-medium outline-none"
+          placeholder="Search..."
+          className="flex-1 bg-transparent text-[13px] font-medium outline-none"
           style={{ color: t.text }}
         />
-        <div
-          className="flex items-center gap-1 rounded-lg px-2 py-1"
-          style={{ backgroundColor: t.inputBg, border: `1px solid ${t.border}` }}
-        >
-          <Command size={11} style={{ color: t.textSecondary, opacity: 0.6 }} />
-          <span className="text-[11px] font-medium" style={{ color: t.textSecondary, opacity: 0.6 }}>K</span>
-        </div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
+        {/* Theme Toggle */}
         <button
           type="button"
           onClick={() => setDarkMode((v) => !v)}
-          className="flex h-11 w-11 items-center justify-center rounded-xl transition-all duration-200 hover:scale-105"
+          className="flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 hover:scale-105"
           style={{
-            backgroundColor: t.bgCard,
-            border: `1px solid ${t.border}`,
-            boxShadow: `0 4px 12px ${t.glow}`,
+            borderColor: t.glassBorder,
+            color: t.textSecondary,
+            background: t.inputBg,
+            boxShadow: `inset 0 1px 0 ${t.cardShine}`,
+            backdropFilter: 'blur(10px)',
           }}
-          title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={darkMode ? 'Light mode' : 'Dark mode'}
         >
-          {darkMode ? (
-            <Sun size={18} style={{ color: t.amber }} />
-          ) : (
-            <Moon size={18} style={{ color: t.accent }} />
-          )}
+          {darkMode ? <Sun size={16} /> : <Moon size={16} />}
         </button>
 
+        {/* Notifications */}
         <button
           type="button"
-          className="relative flex h-11 w-11 items-center justify-center rounded-xl transition-all duration-200 hover:scale-105"
+          className="relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 hover:scale-105"
           style={{
-            backgroundColor: t.bgCard,
-            border: `1px solid ${t.border}`,
-            boxShadow: `0 4px 12px ${t.glow}`,
+            borderColor: t.glassBorder,
+            color: t.textSecondary,
+            background: t.inputBg,
+            boxShadow: `inset 0 1px 0 ${t.cardShine}`,
+            backdropFilter: 'blur(10px)',
           }}
         >
-          <Bell size={18} style={{ color: t.textSecondary }} />
-          <span className="absolute right-2.5 top-2.5 flex h-2 w-2">
-            <span
-              className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-75"
-              style={{ backgroundColor: t.accent }}
-            />
-            <span
-              className="relative inline-flex h-2 w-2 rounded-full"
-              style={{ backgroundColor: t.accent, boxShadow: `0 0 6px ${t.accent}` }}
-            />
-          </span>
+          <Bell size={16} />
+          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full" style={{ backgroundColor: t.accent }} />
         </button>
 
+        {/* Profile */}
         <div
-          className="flex items-center gap-3 rounded-2xl py-2 pl-2 pr-2 transition-all duration-200 hover:scale-[1.02]"
+          className="flex items-center gap-2.5 rounded-xl border py-1.5 pl-1.5 pr-3 transition-shadow duration-300"
           style={{
-            backgroundColor: t.bgCard,
-            border: `1px solid ${t.border}`,
-            boxShadow: `0 4px 16px ${t.glow}`,
+            borderColor: t.glassBorder,
+            background: `linear-gradient(120deg, color-mix(in srgb, ${t.inputBg} 75%, transparent), ${t.inputBg})`,
+            boxShadow: `0 4px 16px ${t.cardShadow}, inset 0 1px 0 ${t.cardShine}`,
+            backdropFilter: 'blur(12px)',
           }}
         >
           <div
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-sm font-bold"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-[11px] font-bold"
             style={{
               background: `linear-gradient(135deg, ${t.avatarGradientA}, ${t.avatarGradientB})`,
-              color: t.textOnAccent,
-              boxShadow: `0 4px 10px ${t.glow}`,
+              color: '#fff',
             }}
           >
             RA
           </div>
-          <div className="hidden min-w-0 sm:block">
-            <div className="text-[13px] font-semibold leading-tight" style={{ color: t.text }}>
-              Rafay Ahmed
-            </div>
-            <div className="text-[11px] font-medium" style={{ color: t.textSecondary, opacity: 0.7 }}>
-              {userEmail || 'Administrator'}
+          <div className="hidden sm:block">
+            <div className="text-[12px] font-semibold leading-tight" style={{ color: t.text }}>
+              {userEmail?.split('@')[0] || 'Admin'}
             </div>
           </div>
-          <ChevronDown size={14} style={{ color: t.textSecondary, opacity: 0.5 }} />
           <button
             type="button"
             onClick={onLogout}
-            className="ml-1 flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:bg-subtle"
-            style={{ borderColor: t.border, color: t.textSecondary }}
+            className="ml-1 flex h-6 w-6 items-center justify-center rounded transition-colors"
+            style={{ color: t.textSecondary }}
             title="Sign out"
           >
-            <LogOut size={14} />
+            <LogOut size={13} />
           </button>
         </div>
       </div>

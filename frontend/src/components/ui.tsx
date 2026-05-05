@@ -1,5 +1,6 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { forwardRef, useEffect, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Check, Copy } from 'lucide-react';
 
 type Tone = 'neutral' | 'accent' | 'emerald' | 'amber' | 'rose' | 'cyan' | 'pink' | 'sky' | 'indigo';
 const alignStyles = {
@@ -70,6 +71,73 @@ export function Card({
   );
 }
 
+/** Full-screen modal: shared blur backdrop + glass panel (single stacking layer). */
+export function ModalFrame({
+  children,
+  onBackdropClick,
+  zClass = 'z-50',
+  panelClassName = '',
+}: {
+  children: ReactNode;
+  onBackdropClick?: () => void;
+  zClass?: string;
+  panelClassName?: string;
+}) {
+  return (
+    <div className={`fixed inset-0 ${zClass} isolate flex items-center justify-center p-4`}>
+      {onBackdropClick ? (
+        <button
+          type="button"
+          className="modal-backdrop absolute inset-0 cursor-default border-0 p-0"
+          aria-label="Close dialog"
+          onClick={onBackdropClick}
+        />
+      ) : (
+        <div className="modal-backdrop absolute inset-0" aria-hidden />
+      )}
+      <div
+        className={`modal-panel animate-modal-in relative z-10 max-h-[min(90vh,48rem)] w-full overflow-y-auto ${panelClassName}`}
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Modal with backdrop and shell on separate z-layers (for click-outside detection refs).
+ * Shell uses `pointer-events-none` so pointer events reach the backdrop; panel re-enables them.
+ */
+export const ModalFrameSplit = forwardRef<
+  HTMLDivElement,
+  {
+    children: ReactNode;
+    backdropZClass: string;
+    shellZClass: string;
+    panelClassName?: string;
+  }
+>(function ModalFrameSplit({ children, backdropZClass, shellZClass, panelClassName = '' }, ref) {
+  return (
+    <>
+      <div className={`modal-backdrop fixed inset-0 ${backdropZClass}`} aria-hidden />
+      <div
+        ref={ref}
+        className={`fixed inset-0 ${shellZClass} flex items-center justify-center p-4 pointer-events-none`}
+      >
+        <div
+          className={`modal-panel animate-modal-in pointer-events-auto relative max-h-[min(90vh,48rem)] w-full overflow-y-auto ${panelClassName}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {children}
+        </div>
+      </div>
+    </>
+  );
+});
+
 export function PageHeader({
   eyebrow,
   title,
@@ -85,7 +153,8 @@ export function PageHeader({
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
         {eyebrow ? (
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted opacity-70">
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-divider bg-subtle px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+            <span className="h-1.5 w-1.5 rounded-full bg-accent" style={{ boxShadow: '0 0 6px var(--accent)' }} />
             {eyebrow}
           </div>
         ) : null}
@@ -125,6 +194,17 @@ export function KpiTile({
     sky: 'from-sky/20',
     indigo: 'from-indigo/20',
   };
+  const toneIcon: Record<Tone, string> = {
+    neutral: 'text-muted border-divider',
+    accent: 'text-accent border-accent/25',
+    emerald: 'text-emerald border-emerald/25',
+    amber: 'text-amber border-amber/25',
+    rose: 'text-rose border-rose/25',
+    cyan: 'text-cyan border-cyan/25',
+    pink: 'text-pink border-pink/25',
+    sky: 'text-sky border-sky/25',
+    indigo: 'text-indigo border-indigo/25',
+  };
   return (
     <div className="glass-card group relative overflow-hidden p-6 transition-all duration-300 hover:scale-[1.02]">
       <div
@@ -133,7 +213,7 @@ export function KpiTile({
       <div className="relative flex items-start justify-between">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-muted opacity-70">{label}</div>
         {icon ? (
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-divider bg-subtle text-muted">
+          <div className={`flex h-9 w-9 items-center justify-center rounded-xl border bg-subtle ${toneIcon[tone]}`}>
             {icon}
           </div>
         ) : null}
@@ -146,10 +226,18 @@ export function KpiTile({
   );
 }
 
-export function Th({ children, align = 'left' }: { children: ReactNode; align?: 'left' | 'right' | 'center' }) {
+export function Th({
+  children,
+  align = 'left',
+  className = '',
+}: {
+  children: ReactNode;
+  align?: 'left' | 'right' | 'center';
+  className?: string;
+}) {
   return (
     <th
-      className={`text-[11px] font-semibold uppercase tracking-wider text-muted opacity-70 border-b border-divider bg-subtle/50 px-5 py-4 ${alignStyles[align]} first:rounded-tl-2xl last:rounded-tr-2xl`}
+      className={`text-[11px] font-semibold uppercase tracking-wider text-muted px-5 py-4 ${alignStyles[align]} first:rounded-tl-2xl last:rounded-tr-2xl ${className}`}
     >
       {children}
     </th>
@@ -193,6 +281,7 @@ export function TableCellPopover({
 }) {
   const titleId = useId();
   const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const trimmed = (value ?? '').trim();
   const isEmpty = trimmed.length === 0;
   const preview = isEmpty ? emptyLabel : trimmed;
@@ -216,6 +305,20 @@ export function TableCellPopover({
       document.body.style.overflow = prev;
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) setCopied(false);
+  }, [open]);
+
+  const copyFull = async () => {
+    try {
+      await navigator.clipboard.writeText(trimmed);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   const line = (
     <span
@@ -244,9 +347,9 @@ export function TableCellPopover({
       )}
       {open && trimmed.length > 0 && typeof document !== 'undefined'
         ? createPortal(
-            <div className="fixed inset-0 z-[10000] isolate">
+            <div className="fixed inset-0 z-[10000] isolate flex items-center justify-center p-4">
               <div
-                className="absolute inset-0 bg-black/50"
+                className="modal-backdrop absolute inset-0"
                 aria-hidden
                 onClick={(e) => {
                   e.stopPropagation();
@@ -257,19 +360,31 @@ export function TableCellPopover({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
-                className="absolute left-1/2 top-1/2 z-10 flex max-h-[min(85vh,40rem)] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-divider bg-[var(--bg-card)] text-fg shadow-[0_25px_50px_-12px_rgba(0,0,0,0.35)]"
+                className="modal-panel animate-modal-in relative z-10 flex max-h-[min(85vh,40rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl text-fg"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-divider bg-[var(--bg-card)] px-5 py-4">
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-divider px-5 py-4">
                   <p id={titleId} className="text-xs font-semibold uppercase tracking-wider text-muted">
                     {popoverTitle}
                   </p>
-                  <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setOpen(false)}>
-                    Close
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                      onClick={() => void copyFull()}
+                    >
+                      {copied ? <Check size={14} className="text-emerald" /> : <Copy size={14} />}
+                      {copied ? 'Copied' : 'Copy'}
+                    </button>
+                    <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setOpen(false)}>
+                      Close
+                    </button>
+                  </div>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--bg-card)] px-5 py-4">
-                  <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed text-fg">{trimmed}</p>
+                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                  <pre className="whitespace-pre-wrap break-words font-mono text-[13px] leading-relaxed text-fg [word-break:break-word]">
+                    {trimmed}
+                  </pre>
                 </div>
               </div>
             </div>,
@@ -292,7 +407,7 @@ export function TableShell({
   return (
     <div className={`glass-card overflow-hidden ${className}`}>
       <div className="overflow-x-auto">
-        <table className={`min-w-full border-separate border-spacing-0 ${tableClassName}`}>{children}</table>
+        <table className={`table-sticky-head min-w-full border-separate border-spacing-0 ${tableClassName}`}>{children}</table>
       </div>
     </div>
   );
@@ -300,8 +415,13 @@ export function TableShell({
 
 export function Empty({ label }: { label: string }) {
   return (
-    <div className="flex items-center justify-center rounded-2xl border border-dashed border-divider px-6 py-16 text-[13px] text-muted opacity-70">
-      {label}
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-divider px-6 py-16 text-center">
+      <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-subtle">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted">
+          <path d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+      <span className="text-[13px] text-muted opacity-70">{label}</span>
     </div>
   );
 }

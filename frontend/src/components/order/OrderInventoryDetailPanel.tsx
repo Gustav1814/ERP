@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   ArrowLeft,
   Building2,
@@ -10,6 +10,7 @@ import {
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { ModalFrame, ModalFrameSplit } from '@/src/components/ui';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
@@ -420,7 +421,7 @@ export function OrderInventoryDetailPanel({
     URL.revokeObjectURL(url);
   };
 
-  const handleCsvUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCsvUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -1051,15 +1052,18 @@ export function OrderInventoryDetailPanel({
     };
   }, [certificates]);
 
-  const handleCertificatesUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
+  const handleCertificatesUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const list = event.target.files;
     event.target.value = '';
-    if (!files.length) return;
+    if (!list?.length) return;
+    const files: File[] = Array.from(list);
     setInventorySaveError('');
     setInventorySaveOk('');
     try {
       const formData = new FormData();
-      files.forEach((file) => formData.append('certificates[]', file));
+      for (const file of files) {
+        formData.append('certificates[]', file);
+      }
       const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}/certificates`, {
         method: 'POST',
         body: formData,
@@ -2214,104 +2218,91 @@ export function OrderInventoryDetailPanel({
         ) : null}
       </div>
       {outsideEditConfirmOpen ? (
-        <>
-          <div className="fixed inset-0 z-[55] bg-black/50" aria-hidden />
-          <div
-            ref={outsideEditConfirmRef}
-            className="fixed inset-0 z-[56] flex items-center justify-center p-4 pointer-events-none"
-          >
-            <div
-              className="glass-card pointer-events-auto w-full max-w-md p-6 shadow-xl"
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="outside-edit-confirm-title"
-            >
-              <p id="outside-edit-confirm-title" className="text-base font-semibold text-primary">
-                Save changes?
-              </p>
-              <p className="mt-2 text-sm text-secondary">
-                You clicked outside the row while editing. Close the editor? Your edits stay in the table until you
-                save the order.
-              </p>
-              <div className="mt-6 flex flex-wrap justify-end gap-2">
-                <button
-                  type="button"
-                  className="btn-secondary px-4 py-2 text-sm"
-                  onClick={() => setOutsideEditConfirmOpen(false)}
-                >
-                  No, keep editing
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary px-4 py-2 text-sm"
-                  onClick={() => {
-                    setOutsideEditConfirmOpen(false);
-                    setEditingSummaryRowKey(null);
-                  }}
-                >
-                  Yes, close editor
-                </button>
-              </div>
+        <ModalFrameSplit
+          ref={outsideEditConfirmRef}
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="outside-edit-confirm-title">
+            <p id="outside-edit-confirm-title" className="text-base font-semibold text-primary">
+              Save changes?
+            </p>
+            <p className="mt-2 text-sm text-secondary">
+              You clicked outside the row while editing. Close the editor? Your edits stay in the table until you save the
+              order.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => setOutsideEditConfirmOpen(false)}
+              >
+                No, keep editing
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => {
+                  setOutsideEditConfirmOpen(false);
+                  setEditingSummaryRowKey(null);
+                }}
+              >
+                Yes, close editor
+              </button>
             </div>
           </div>
-        </>
+        </ModalFrameSplit>
       ) : null}
       {outsideSimpleEditConfirmOpen ? (
-        <>
-          <div className="fixed inset-0 z-[57] bg-black/50" aria-hidden />
-          <div
-            ref={outsideSimpleEditConfirmRef}
-            className="fixed inset-0 z-[58] flex items-center justify-center p-4 pointer-events-none"
-          >
-            <div
-              className="glass-card pointer-events-auto w-full max-w-md p-6 shadow-xl"
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="outside-simple-edit-confirm-title"
-            >
-              <p id="outside-simple-edit-confirm-title" className="text-base font-semibold text-primary">
-                Save changes?
-              </p>
-              <p className="mt-2 text-sm text-secondary">
-                You clicked outside the summary row while editing. Save your changes to the row, keep editing, or discard
-                them?
-              </p>
-              <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-                <button
-                  type="button"
-                  className="btn-secondary px-4 py-2 text-sm"
-                  onClick={() => setOutsideSimpleEditConfirmOpen(false)}
-                >
-                  Keep editing
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary px-4 py-2 text-sm"
-                  onClick={() => {
-                    setOutsideSimpleEditConfirmOpen(false);
-                    discardSimpleRowEdit();
-                  }}
-                >
-                  Discard changes
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary px-4 py-2 text-sm"
-                  onClick={() => {
-                    setOutsideSimpleEditConfirmOpen(false);
-                    commitSimpleRowEdit();
-                  }}
-                >
-                  Save row
-                </button>
-              </div>
+        <ModalFrameSplit
+          ref={outsideSimpleEditConfirmRef}
+          backdropZClass="z-[57]"
+          shellZClass="z-[58]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="outside-simple-edit-confirm-title">
+            <p id="outside-simple-edit-confirm-title" className="text-base font-semibold text-primary">
+              Save changes?
+            </p>
+            <p className="mt-2 text-sm text-secondary">
+              You clicked outside the summary row while editing. Save your changes to the row, keep editing, or discard
+              them?
+            </p>
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => setOutsideSimpleEditConfirmOpen(false)}
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => {
+                  setOutsideSimpleEditConfirmOpen(false);
+                  discardSimpleRowEdit();
+                }}
+              >
+                Discard changes
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => {
+                  setOutsideSimpleEditConfirmOpen(false);
+                  commitSimpleRowEdit();
+                }}
+              >
+                Save row
+              </button>
             </div>
           </div>
-        </>
+        </ModalFrameSplit>
       ) : null}
       {isAddDataModalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="glass-card w-full max-w-lg p-6">
+        <ModalFrame panelClassName="max-w-lg p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <p className="label-mono">Add Data</p>
               <div className="flex flex-wrap items-center gap-2">
@@ -2383,8 +2374,7 @@ export function OrderInventoryDetailPanel({
                 Full per-unit table — count = rows; volume from Settings weights (same as before)
               </button>
             </div>
-          </div>
-        </div>
+        </ModalFrame>
       ) : null}
     </div>
   );

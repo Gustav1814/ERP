@@ -31,7 +31,13 @@ import {
 
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
-import { getTheme } from './theme';
+import {
+  getTheme,
+  themeToCssVars,
+  THEME_ACCENT_KEY,
+  DEFAULT_ACCENT_ID,
+  normalizeAccentId,
+} from './theme';
 import { navItems } from './data/chartData';
 import CompaniesPage from './pages/CompaniesPage';
 import OrdersPage from './pages/OrdersPage';
@@ -87,7 +93,7 @@ function ChartTooltip({ active, payload, label, t }) {
   return (
     <div
       className="rounded-xl border px-3 py-2 shadow-lg"
-      style={{ backgroundColor: t.bgCard, borderColor: t.border }}
+      style={{ backgroundColor: t.bgCard, borderColor: t.border, backdropFilter: 'blur(12px)' }}
     >
       {label && (
         <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>
@@ -105,64 +111,73 @@ function ChartTooltip({ active, payload, label, t }) {
   );
 }
 
+function GlassPanel({ children, className = '', style = {}, animate = false, delay = 0 }) {
+  return (
+    <div
+      className={`glass-card rounded-2xl p-6 ${animate ? 'glass-panel-animated' : ''} ${className}`}
+      style={{
+        ...(animate ? { animation: `float-gentle ${6.5 + delay}s ease-in-out infinite`, animationDelay: `${-delay * 1.5}s` } : {}),
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 function KpiCard({ card, t, darkMode, index }) {
   const positive = card.delta >= 0;
   const gradientId = `kpi-gradient-${index}`;
   return (
     <div
-      className="group relative overflow-hidden rounded-3xl p-6 transition-all duration-300 hover:scale-[1.02]"
+      className="glass-card kpi-float-animated group relative overflow-hidden rounded-2xl p-5 transition-all duration-300 ease-out motion-safe:hover:scale-[1.02] motion-safe:hover:-translate-y-0.5"
       style={{
-        background: darkMode ? t.bgCard : `linear-gradient(145deg, ${t.bgCard}, color-mix(in srgb, ${t.bgCard} 95%, ${t.accent} 5%))`,
-        border: `1px solid ${t.border}`,
-        boxShadow: `0 4px 24px ${t.glow}, inset 0 1px 0 rgba(255,255,255,0.03)`,
+        animation: `float-gentle ${6 + index * 0.7}s ease-in-out infinite`,
+        animationDelay: `${index * -1.2}s`,
       }}
     >
       <div
-        className="absolute -right-12 -top-12 h-32 w-32 rounded-full opacity-10 blur-3xl transition-opacity duration-500 group-hover:opacity-20"
-        style={{ backgroundColor: t.accent }}
+        className="absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-[0.07] blur-2xl transition-opacity duration-500 group-hover:opacity-[0.14]"
+        style={{ backgroundColor: card.color || t.accent }}
       />
       <div className="relative">
-        <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>
-          {card.label}
+        <div className="flex items-center gap-2">
+          {card.icon && (
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ backgroundColor: `${card.color || t.accent}15` }}>
+              <card.icon size={16} style={{ color: card.color || t.accent }} />
+            </div>
+          )}
+          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>
+            {card.label}
+          </span>
         </div>
-        <div className="mt-4 flex items-end justify-between">
-          <div className="flex items-baseline gap-1.5">
-            <span className="hero-number" style={{ color: t.text }}>
-              {typeof card.value === 'number' ? card.value.toLocaleString() : card.value}
-            </span>
-            {card.suffix && (
-              <span className="text-lg font-semibold" style={{ color: t.textSecondary }}>
-                {card.suffix}
-              </span>
-            )}
-          </div>
-          <div
-            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
-            style={{
-              backgroundColor: positive ? `${t.green}20` : `${t.red}20`,
-              color: positive ? t.green : t.red,
-            }}
-          >
-            {positive ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
-            {Math.abs(card.delta).toFixed(1)}%
-          </div>
+        <div className="mt-3 flex items-end justify-between">
+          <span className="hero-number" style={{ color: t.text }}>
+            {typeof card.value === 'number' ? card.value.toLocaleString() : card.value}
+          </span>
+          {card.delta !== undefined && card.delta !== 0 && (
+            <div
+              className="flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+              style={{
+                backgroundColor: positive ? `${t.green}15` : `${t.red}15`,
+                color: positive ? t.green : t.red,
+              }}
+            >
+              {positive ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />}
+              {Math.abs(card.delta).toFixed(1)}%
+            </div>
+          )}
         </div>
-        <div className="mt-5 h-14">
+        <div className="mt-3 h-10">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={card.points}>
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={t.accent} stopOpacity={0.4} />
-                  <stop offset="100%" stopColor={t.accent} stopOpacity={0.05} />
+                  <stop offset="0%" stopColor={card.color || t.accent} stopOpacity={0.3} />
+                  <stop offset="100%" stopColor={card.color || t.accent} stopOpacity={0.02} />
                 </linearGradient>
               </defs>
-              <Area
-                dataKey="y"
-                type="monotone"
-                stroke={t.accent}
-                strokeWidth={2}
-                fill={`url(#${gradientId})`}
-              />
+              <Area dataKey="y" type="monotone" stroke={card.color || t.accent} strokeWidth={1.5} fill={`url(#${gradientId})`} />
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -176,7 +191,7 @@ function OrderStatusCard({ t, pieData }) {
     ? pieData
     : [
         { name: 'New', value: 0, color: t.amber },
-        { name: 'In Progress', value: 0, color: '#6366F1' },
+        { name: 'In Progress', value: 0, color: t.chartB },
         { name: 'Completed', value: 0, color: t.green },
       ];
   const total = safePieData.reduce((sum, d) => sum + d.value, 0);
@@ -184,14 +199,7 @@ function OrderStatusCard({ t, pieData }) {
   const completedRate = total > 0 ? Math.round((completedValue / total) * 100) : 0;
 
   return (
-    <div
-      className="rounded-3xl p-6"
-      style={{
-        backgroundColor: t.bgCard,
-        border: `1px solid ${t.border}`,
-        boxShadow: `0 4px 24px ${t.glow}`,
-      }}
-    >
+    <div className="glass-card animate-order-float rounded-2xl p-6">
       <div className="mb-4 flex items-center justify-between">
         <div>
           <h3 className="mb-1 text-sm font-semibold" style={{ color: t.text }}>Order Status</h3>
@@ -209,7 +217,7 @@ function OrderStatusCard({ t, pieData }) {
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
-                data={pieData}
+                data={safePieData}
                 cx="50%"
                 cy="50%"
                 innerRadius={52}
@@ -313,24 +321,19 @@ export default function App() {
     if (typeof window === 'undefined') return '';
     return window.localStorage.getItem(AUTH_EMAIL_KEY) ?? '';
   });
-  const t = useMemo(() => getTheme(darkMode), [darkMode]);
-  const cssVars = {
-    '--bg': t.bg,
-    '--bg-card': t.bgCard,
-    '--fg': t.text,
-    '--muted': t.textSecondary,
-    '--divider': t.border,
-    '--subtle': t.inputBg,
-    '--subtle-strong': darkMode ? 'rgba(240, 239, 248, 0.08)' : 'rgba(15, 10, 46, 0.08)',
-    '--accent': t.accent,
-    '--emerald': t.green,
-    '--amber': t.amber,
-    '--rose': t.red,
-    '--cyan': '#22d3ee',
-    '--sky': '#38bdf8',
-    '--indigo': '#6366f1',
-    '--pink': '#ec4899',
+  const [accentId, setAccentIdState] = useState(() => {
+    if (typeof window === 'undefined') return DEFAULT_ACCENT_ID;
+    return normalizeAccentId(window.localStorage.getItem(THEME_ACCENT_KEY));
+  });
+  const setAccentId = (next) => {
+    const id = normalizeAccentId(next);
+    setAccentIdState(id);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(THEME_ACCENT_KEY, id);
+    }
   };
+  const t = useMemo(() => getTheme(darkMode, accentId), [darkMode, accentId]);
+  const cssVars = themeToCssVars(t, darkMode);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -428,7 +431,7 @@ export default function App() {
       case 'mapping':
         return <FieldMappingPage />;
       case 'settings':
-        return <SettingsPage />;
+        return <SettingsPage accentId={accentId} onAccentChange={setAccentId} />;
       default:
         return <DashboardPage t={t} darkMode={darkMode} />;
     }
@@ -436,15 +439,28 @@ export default function App() {
 
   return (
     !isAuthenticated ? (
-      <LoginPage darkMode={darkMode} onLogin={handleLogin} />
+      <LoginPage darkMode={darkMode} accentId={accentId} onLogin={handleLogin} />
     ) : (
-    <div className="relative flex h-screen w-screen overflow-hidden" style={{ ...cssVars, backgroundColor: t.bg }}>
+    <div
+      className="relative flex h-screen w-screen overflow-hidden"
+      data-erp-theme={darkMode ? 'dark' : 'light'}
+      style={{ ...cssVars, backgroundColor: t.bg }}
+    >
+      {/* Ambient depth gradient overlay */}
       <div
         className="pointer-events-none absolute inset-0"
         style={{
           backgroundImage: darkMode
-            ? 'radial-gradient(ellipse 800px 600px at 70% 0%, rgba(52,211,153,0.05), transparent 50%)'
-            : 'radial-gradient(ellipse 900px 700px at 65% 5%, rgba(16,185,129,0.15), transparent 55%), radial-gradient(ellipse 700px 500px at 5% 90%, rgba(52,211,153,0.10), transparent 55%)',
+            ? [
+                `radial-gradient(ellipse 1200px 900px at 18% 8%, ${t.meshAccent}, transparent 58%)`,
+                `radial-gradient(ellipse 880px 640px at 82% 78%, ${t.meshSecondary}, transparent 56%)`,
+                `radial-gradient(ellipse 560px 440px at 48% 40%, color-mix(in srgb, ${t.chartA} 5%, transparent), transparent 52%)`,
+              ].join(', ')
+            : [
+                `radial-gradient(ellipse 1100px 820px at 62% -8%, color-mix(in srgb, ${t.accent} 18%, transparent), transparent 52%)`,
+                `radial-gradient(ellipse 900px 640px at 10% 90%, color-mix(in srgb, ${t.accent} 10%, transparent), transparent 56%)`,
+                `radial-gradient(ellipse 720px 520px at 92% 18%, color-mix(in srgb, ${t.accent} 7%, transparent), transparent 50%)`,
+              ].join(', '),
         }}
       />
       <Sidebar navItems={navItems} activeNav={activeNav} setActiveNav={handleNavChange} t={t} />
@@ -544,37 +560,41 @@ function DashboardPage({ t, darkMode }) {
 
     const statusData = [
       { name: 'New', value: orders.filter((o) => o?.status === 'new').length, color: t.amber },
-      { name: 'In Progress', value: inProgress, color: '#6366F1' },
+      { name: 'In Progress', value: inProgress, color: t.chartB },
       { name: 'Completed', value: completed, color: t.green },
     ];
 
     const kpiCardsLive = [
       {
-        label: 'Active Companies',
+        label: 'Companies',
         value: companies.length,
         delta: 0,
-        suffix: '',
+        icon: Building2,
+        color: t.chartA,
         points: last7Days.map((d) => ({ y: d.committed })),
       },
       {
-        label: 'Total Orders',
+        label: 'Orders',
         value: orders.length,
         delta: 0,
-        suffix: '',
+        icon: FileCheck,
+        color: t.chartB,
         points: last7Days.map((d) => ({ y: d.committed })),
       },
       {
-        label: 'Pending Intake',
+        label: 'Pending',
         value: pendingIntakes.length,
         delta: 0,
-        suffix: '',
+        icon: Clock,
+        color: t.amber,
         points: last7Days.map((d) => ({ y: d.crm })),
       },
       {
-        label: 'Estimate Value',
+        label: 'Revenue',
         value: formatMoneyCompact(estimateTotal),
         delta: 0,
-        suffix: '',
+        icon: Zap,
+        color: t.chartD,
         points: last7Days.map((d) => ({ y: d.committed })),
       },
     ];
@@ -590,7 +610,7 @@ function DashboardPage({ t, darkMode }) {
       statusData,
       kpiCardsLive,
     };
-  }, [companies, pendingIntakes, t.amber, t.green]);
+  }, [companies, pendingIntakes, t.amber, t.green, t.chartA, t.chartB, t.chartC, t.chartD]);
 
   const latestImport = dashboardData.importFlowData[dashboardData.importFlowData.length - 1] ?? { committed: 0 };
   const previousImport = dashboardData.importFlowData[dashboardData.importFlowData.length - 2] ?? { committed: 0 };
@@ -598,328 +618,205 @@ function DashboardPage({ t, darkMode }) {
 
   return (
     <>
-      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      {/* ── Page Header ── */}
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div
-            className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1"
-            style={{ backgroundColor: `${t.accent}15`, border: `1px solid ${t.border}` }}
-          >
-            <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: t.accent, boxShadow: `0 0 6px ${t.accent}` }} />
-            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: t.accent }}>
-              CRM Bridge Active
-            </span>
-          </div>
-          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl" style={{ color: t.text }}>
-            Operations
+          <h1 className="font-display text-3xl font-extrabold tracking-tight" style={{ color: t.text }}>
+            Dashboard
           </h1>
-          <p className="mt-1 text-sm" style={{ color: t.textSecondary, opacity: 0.7 }}>
-            Monitor intake, token validation, and order processing
+          <p className="mt-1 text-sm" style={{ color: t.textSecondary }}>
+            Overview of your business operations and performance.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-medium" style={{ color: t.textSecondary, opacity: 0.6 }}>
-            {loading ? 'Loading...' : `Updated ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`}
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-medium" style={{ color: t.textSecondary }}>
+            {loading ? 'Loading…' : `Updated ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`}
           </span>
-          <button
-            type="button"
-            onClick={() => void loadDashboard()}
-            className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-[13px] font-semibold transition-all duration-200 hover:scale-105"
-            style={{
-              backgroundColor: t.bgCard,
-              border: `1px solid ${t.border}`,
-              color: t.text,
-              boxShadow: `0 4px 12px ${t.glow}`,
-            }}
-          >
-            <RefreshCw size={14} />
-            Refresh
+          <button type="button" onClick={() => void loadDashboard()} className="btn-secondary flex items-center gap-1.5 px-3 py-2 text-xs">
+            <RefreshCw size={13} /> Refresh
           </button>
         </div>
       </div>
 
-      <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      {loadError && (
+        <div className="mb-4 rounded-xl border px-4 py-3 text-sm" style={{ borderColor: `${t.red}30`, color: t.red, backgroundColor: `${t.red}08` }}>
+          {loadError}
+        </div>
+      )}
+
+      {/* ── KPI Cards ── */}
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {dashboardData.kpiCardsLive.map((card, i) => (
           <KpiCard key={card.label} card={card} t={t} darkMode={darkMode} index={i} />
         ))}
       </div>
-      {loadError ? (
-        <div className="mb-4 rounded-xl border px-4 py-3 text-sm" style={{ borderColor: t.border, color: t.red }}>
-          {loadError}
-        </div>
-      ) : null}
 
-      <div className="flex flex-col gap-8">
-      <div className="order-2 grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <div
-          className="col-span-1 lg:col-span-2 rounded-3xl p-6"
-          style={{
-            backgroundColor: t.bgCard,
-            border: `1px solid ${t.border}`,
-            boxShadow: `0 4px 24px ${t.glow}`,
-          }}
-        >
-              <div className="mb-4 flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold" style={{ color: t.text }}>Import Flow Pipeline</h3>
-                  <p className="text-xs" style={{ color: t.textSecondary }}>
-                    CRM leads → Token validation → ERP commit
-                  </p>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div
-                    className="rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider"
-                    style={{
-                      color: importDelta >= 0 ? t.green : t.red,
-                      backgroundColor: importDelta >= 0 ? `${t.green}18` : `${t.red}18`,
-                    }}
-                  >
-                    {importDelta >= 0 ? '+' : ''}
-                    {importDelta} vs yesterday
-                  </div>
-                  {[
-                    { label: 'CRM Pushes', color: t.accent },
-                    { label: 'Validated', color: t.amber },
-                    { label: 'Committed', color: t.green },
-                  ].map((item) => (
-                    <div key={item.label} className="flex items-center gap-1.5">
-                      <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
-                      <span className="text-[10px] font-medium" style={{ color: t.textSecondary }}>{item.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="h-52">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={dashboardData.importFlowData} barGap={2}>
-                    <defs>
-                      <linearGradient id="crmGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={t.accent} stopOpacity={0.95} />
-                        <stop offset="100%" stopColor={t.accent} stopOpacity={0.65} />
-                      </linearGradient>
-                      <linearGradient id="validatedGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={t.amber} stopOpacity={0.95} />
-                        <stop offset="100%" stopColor={t.amber} stopOpacity={0.65} />
-                      </linearGradient>
-                      <linearGradient id="committedGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={t.green} stopOpacity={0.95} />
-                        <stop offset="100%" stopColor={t.green} stopOpacity={0.65} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid
-                      vertical={false}
-                      strokeDasharray="3 3"
-                      stroke={t.border}
-                      opacity={0.5}
-                    />
-                    <XAxis
-                      dataKey="day"
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fontSize: 10, fill: t.textSecondary }}
-                    />
-                    <YAxis hide />
-                    <Tooltip content={(props) => <ChartTooltip {...props} t={t} />} />
-                    <Bar dataKey="crm" fill="url(#crmGradient)" radius={[7, 7, 0, 0]} />
-                    <Bar dataKey="validated" fill="url(#validatedGradient)" radius={[7, 7, 0, 0]} />
-                    <Bar dataKey="committed" fill="url(#committedGradient)" radius={[7, 7, 0, 0]} />
-                    <Line
-                      type="monotone"
-                      dataKey="committed"
-                      stroke={t.text}
-                      strokeOpacity={0.35}
-                      strokeWidth={1.5}
-                      dot={false}
-                      activeDot={{ r: 4, fill: t.green, stroke: t.bgCard, strokeWidth: 2 }}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+      {/* ── Charts Row ── */}
+      <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* Bar Chart */}
+        <GlassPanel className="lg:col-span-2">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Order Pipeline</h3>
+              <p className="text-[11px]" style={{ color: t.textSecondary }}>Weekly intake flow</p>
             </div>
+            <div className="flex items-center gap-3">
+              {[
+                { label: 'Received', color: t.chartA },
+                { label: 'Validated', color: t.chartB },
+                { label: 'Committed', color: t.chartC },
+              ].map((l) => (
+                <div key={l.label} className="flex items-center gap-1">
+                  <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: l.color }} />
+                  <span className="text-[10px] font-medium" style={{ color: t.textSecondary }}>{l.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="h-52">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={dashboardData.importFlowData} barGap={3}>
+                <defs>
+                  <linearGradient id="crmGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={t.chartA} stopOpacity={0.9} />
+                    <stop offset="100%" stopColor={t.chartA} stopOpacity={0.45} />
+                  </linearGradient>
+                  <linearGradient id="valGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={t.chartB} stopOpacity={0.9} />
+                    <stop offset="100%" stopColor={t.chartB} stopOpacity={0.45} />
+                  </linearGradient>
+                  <linearGradient id="comGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={t.chartC} stopOpacity={0.9} />
+                    <stop offset="100%" stopColor={t.chartC} stopOpacity={0.45} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" stroke={t.border} opacity={0.4} />
+                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: t.textSecondary }} />
+                <YAxis hide />
+                <Tooltip content={(props) => <ChartTooltip {...props} t={t} />} />
+                <Bar dataKey="crm" fill="url(#crmGrad)" radius={[5, 5, 0, 0]} />
+                <Bar dataKey="validated" fill="url(#valGrad)" radius={[5, 5, 0, 0]} />
+                <Bar dataKey="committed" fill="url(#comGrad)" radius={[5, 5, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </GlassPanel>
 
+        {/* Donut */}
         <OrderStatusCard t={t} pieData={dashboardData.statusData} />
       </div>
 
-      <div className="order-2 mb-8 grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <div
-          className="rounded-3xl p-6"
-          style={{
-            backgroundColor: t.bgCard,
-            border: `1px solid ${t.border}`,
-            boxShadow: `0 4px 24px ${t.glow}`,
-          }}
-        >
-              <div className="mb-4 flex items-center gap-3">
-                <div
-                  className="flex h-10 w-10 items-center justify-center rounded-xl"
-                  style={{ backgroundColor: `${t.accent}15` }}
-                >
-                  <Shield size={18} style={{ color: t.accent }} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold" style={{ color: t.text }}>Company Breakdown</h3>
-                  <p className="text-[11px]" style={{ color: t.textSecondary }}>New vs existing</p>
-                </div>
-              </div>
-              <div className="mt-3 flex justify-between border-t pt-3" style={{ borderColor: t.border }}>
-                {[
-                  { label: 'Existing', value: Math.max(companies.length - dashboardData.newCompanies, 0), color: t.green },
-                  { label: 'New', value: dashboardData.newCompanies, color: t.amber },
-                  { label: 'Pending Intake', value: pendingIntakes.length, color: t.red },
-                ].map((item) => (
-                  <div key={item.label} className="text-center">
-                    <div className="text-lg font-bold" style={{ color: item.color }}>{item.value}</div>
-                    <div className="text-[10px]" style={{ color: t.textSecondary }}>{item.label}</div>
-                  </div>
-                ))}
-              </div>
+      {/* ── Info Cards Row ── */}
+      <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* Companies */}
+        <GlassPanel animate delay={0}>
+          <div className="mb-4 flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ backgroundColor: `${t.accent}12` }}>
+              <Building2 size={15} style={{ color: t.accent }} />
             </div>
+            <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Companies</h3>
+          </div>
+          <div className="flex justify-between border-t pt-4" style={{ borderColor: t.border }}>
+            {[
+              { label: 'Active', value: Math.max(companies.length - dashboardData.newCompanies, 0), color: t.green },
+              { label: 'New', value: dashboardData.newCompanies, color: t.chartA },
+              { label: 'Pending', value: pendingIntakes.length, color: t.amber },
+            ].map((item) => (
+              <div key={item.label} className="text-center">
+                <div className="text-2xl font-extrabold" style={{ color: item.color }}>{item.value}</div>
+                <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>{item.label}</div>
+              </div>
+            ))}
+          </div>
+        </GlassPanel>
 
-        <div
-          className="rounded-3xl p-6"
-          style={{
-            backgroundColor: t.bgCard,
-            border: `1px solid ${t.border}`,
-            boxShadow: `0 4px 24px ${t.glow}`,
-          }}
-        >
-              <div className="mb-4 flex items-center gap-3">
-                <div
-                  className="flex h-10 w-10 items-center justify-center rounded-xl"
-                  style={{ backgroundColor: `${t.green}15` }}
-                >
-                  <FileCheck size={18} style={{ color: t.green }} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold" style={{ color: t.text }}>Order Pipeline</h3>
-                  <p className="text-[11px]" style={{ color: t.textSecondary }}>Live order counters</p>
-                </div>
-              </div>
-              <div className="space-y-4">
-                {[
-                  { label: 'Completed Orders', value: dashboardData.completed, icon: CheckCircle2, color: t.green },
-                  { label: 'In Progress', value: dashboardData.inProgress, icon: RefreshCw, color: t.amber },
-                  { label: 'Pending Intake', value: pendingIntakes.length, icon: Clock, color: t.accent },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <div
-                      key={item.label}
-                      className="flex items-center justify-between rounded-xl border px-3 py-2.5"
-                      style={{ borderColor: t.border }}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className="flex h-7 w-7 items-center justify-center rounded-lg"
-                          style={{ backgroundColor: `${item.color}18` }}
-                        >
-                          <Icon size={14} style={{ color: item.color }} />
-                        </div>
-                        <span className="text-xs font-medium" style={{ color: t.text }}>{item.label}</span>
-                      </div>
-                      <span className="text-lg font-bold" style={{ color: item.color }}>{item.value}</span>
-                    </div>
-                  );
-                })}
-              </div>
+        {/* Pipeline Status */}
+        <GlassPanel animate delay={1}>
+          <div className="mb-4 flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ backgroundColor: `${t.green}12` }}>
+              <CheckCircle2 size={15} style={{ color: t.green }} />
             </div>
+            <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Pipeline</h3>
+          </div>
+          <div className="space-y-2">
+            {[
+              { label: 'Completed', value: dashboardData.completed, color: t.green },
+              { label: 'In Progress', value: dashboardData.inProgress, color: t.amber },
+              { label: 'Pending', value: pendingIntakes.length, color: t.accent },
+            ].map((item) => (
+              <div key={item.label} className="flex items-center justify-between rounded-lg px-3 py-2" style={{ backgroundColor: `${item.color}08` }}>
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
+                  <span className="text-xs font-medium" style={{ color: t.text }}>{item.label}</span>
+                </div>
+                <span className="text-sm font-bold tabular-nums" style={{ color: item.color }}>{item.value}</span>
+              </div>
+            ))}
+          </div>
+        </GlassPanel>
 
-        <div
-          className="rounded-3xl p-6"
-          style={{
-            backgroundColor: t.bgCard,
-            border: `1px solid ${t.border}`,
-            boxShadow: `0 4px 24px ${t.glow}`,
-          }}
-        >
-              <div className="mb-4 flex items-center gap-3">
-                <div
-                  className="flex h-10 w-10 items-center justify-center rounded-xl"
-                  style={{ backgroundColor: `${t.green}15` }}
-                >
-                  <Zap size={18} style={{ color: t.green }} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold" style={{ color: t.text }}>Data Quality</h3>
-                  <p className="text-[11px]" style={{ color: t.textSecondary }}>Live API payload coverage</p>
-                </div>
+        {/* Key Metrics */}
+        <GlassPanel animate delay={2}>
+          <div className="mb-4 flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ backgroundColor: `${t.chartB}12` }}>
+              <Zap size={15} style={{ color: t.chartB }} />
+            </div>
+            <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Metrics</h3>
+          </div>
+          <div className="space-y-2">
+            {[
+              { label: 'Total Companies', value: String(companies.length) },
+              { label: 'Total Orders', value: String(dashboardData.orders.length) },
+              { label: 'Pending Intake', value: String(pendingIntakes.length) },
+              { label: 'Est. Revenue', value: formatMoneyCompact(dashboardData.estimateTotal) },
+            ].map((s) => (
+              <div key={s.label} className="flex items-center justify-between rounded-lg border px-3 py-2" style={{ borderColor: t.border }}>
+                <span className="text-xs" style={{ color: t.textSecondary }}>{s.label}</span>
+                <span className="text-xs font-bold tabular-nums" style={{ color: t.text }}>{s.value}</span>
               </div>
-              <div className="space-y-2">
-                {[
-                  { service: 'Companies Loaded', latency: String(companies.length) },
-                  { service: 'Orders Loaded', latency: String(dashboardData.orders.length) },
-                  { service: 'Pending Intake', latency: String(pendingIntakes.length) },
-                  { service: 'Estimate Total', latency: formatMoneyCompact(dashboardData.estimateTotal) },
-                ].map((service) => (
-                  <div
-                    key={service.service}
-                    className="flex items-center justify-between rounded-xl border px-3 py-2"
-                    style={{ borderColor: t.border }}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="inline-block h-2 w-2 rounded-full"
-                        style={{ backgroundColor: t.green, boxShadow: `0 0 6px ${t.green}` }}
-                      />
-                      <span className="text-xs" style={{ color: t.text }}>{service.service}</span>
-                    </div>
-                    <span className="text-[10px] font-mono" style={{ color: t.textSecondary }}>{service.latency}</span>
-                  </div>
-                ))}
-              </div>
+            ))}
+          </div>
+        </GlassPanel>
+      </div>
+
+      {/* ── Recent Orders ── */}
+      <GlassPanel>
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Recent Orders</h3>
+          <button type="button" className="flex items-center gap-1 text-xs font-semibold hover:opacity-80" style={{ color: t.accent }}>
+            View all <ArrowRight size={13} />
+          </button>
         </div>
-      </div>
-
-      <div className="order-1 grid grid-cols-1 gap-5 lg:grid-cols-1">
-        <div
-          className="rounded-3xl p-6"
-          style={{
-            backgroundColor: t.bgCard,
-            border: `1px solid ${t.border}`,
-            boxShadow: `0 4px 24px ${t.glow}`,
-          }}
-        >
-              <div className="mb-5 flex items-center justify-between">
-                <h3 className="text-sm font-semibold" style={{ color: t.text }}>Recent Orders</h3>
-                <button
-                  type="button"
-                  className="flex items-center gap-1 text-xs font-medium transition-colors hover:opacity-80"
-                  style={{ color: t.accent }}
-                >
-                  View all <ChevronRight size={14} />
-                </button>
-              </div>
-              <div className="space-y-2">
-                {dashboardData.recentOrders.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between rounded-xl border px-3 py-2.5 transition-colors hover:border-opacity-60"
-                    style={{ borderColor: t.border }}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="flex h-9 w-9 items-center justify-center rounded-xl"
-                        style={{ backgroundColor: `${t.accent}12` }}
-                      >
-                        <Building2 size={16} style={{ color: t.accent }} />
+        <div className="table-elevated overflow-hidden rounded-xl">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="table-head-row">
+                <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>Company</th>
+                <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>Order</th>
+                <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>Status</th>
+                <th className="px-4 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {dashboardData.recentOrders.map((item) => (
+                <tr key={item.id}>
+                  <td className="px-4 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-6 w-6 items-center justify-center rounded-md" style={{ backgroundColor: `${t.accent}10` }}>
+                        <Building2 size={12} style={{ color: t.accent }} />
                       </div>
-                      <div>
-                        <div className="text-xs font-semibold" style={{ color: t.text }}>{item.company}</div>
-                        <div className="text-[10px]" style={{ color: t.textSecondary }}>
-                          {item.id} • {item.orders} orders
-                        </div>
-                      </div>
+                      <span className="font-semibold" style={{ color: t.text }}>{item.company}</span>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <StatusBadge status={item.status} t={t} />
-                      <span className="text-[10px]" style={{ color: t.textSecondary }}>{item.time}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-      </div>
-      </div>
+                  </td>
+                  <td className="px-4 py-2.5 font-mono" style={{ color: t.textSecondary }}>{item.id}</td>
+                  <td className="px-4 py-2.5"><StatusBadge status={item.status} t={t} /></td>
+                  <td className="px-4 py-2.5 text-right" style={{ color: t.textSecondary }}>{item.time}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </GlassPanel>
     </>
   );
 }

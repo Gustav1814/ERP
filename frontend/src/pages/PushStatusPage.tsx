@@ -40,9 +40,9 @@ export default function PushStatusPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="CRM side · leads.erp_push_status"
+        eyebrow="Integration · Sync Status"
         title="Push Status"
-        description="State machine tracking how each CRM lead progressed toward its ERP order. null → queued → pushed / failed → queued (retry)."
+        description="Track how each lead progresses from CRM into the ERP system. Monitor queued, pushed, and failed states with retry capability."
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">

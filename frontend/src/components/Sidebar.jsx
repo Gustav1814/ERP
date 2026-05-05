@@ -1,63 +1,62 @@
+import { useState } from 'react';
 import {
-  BarChart3,
-  Building2,
-  GitMerge,
-  Key,
-  LayoutDashboard,
-  ListOrdered,
-  Settings,
-  Shield,
-  Workflow,
+  BarChart3, Building2, ChevronLeft, ChevronRight, GitMerge, Key,
+  LayoutDashboard, ListOrdered, Settings, Shield, Workflow,
 } from 'lucide-react';
 
 const iconMap = {
-  dashboard: LayoutDashboard,
-  companies: Building2,
-  orders: ListOrdered,
-  tokens: Key,
-  idempotency: Shield,
-  push: Workflow,
-  mapping: GitMerge,
-  settings: Settings,
+  dashboard: LayoutDashboard, companies: Building2, orders: ListOrdered,
+  tokens: Key, idempotency: Shield, push: Workflow, mapping: GitMerge, settings: Settings,
 };
 
 export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
+  const [collapsed, setCollapsed] = useState(false);
+
   return (
     <aside
-      className="flex h-full w-64 shrink-0 flex-col"
+      className="relative flex h-full shrink-0 flex-col transition-all duration-300 ease-in-out"
       style={{
-        backgroundColor: t.bgSidebar,
-        borderRight: `1px solid ${t.border}`,
+        width: collapsed ? '72px' : '240px',
+        minWidth: collapsed ? '72px' : '240px',
+        background: `linear-gradient(180deg, ${t.bgSidebar} 0%, color-mix(in srgb, ${t.bgSidebar} 96%, ${t.accent} 4%) 100%)`,
+        borderRight: `1px solid ${t.glassBorder}`,
+        boxShadow: `4px 0 24px ${t.cardShadow}`,
       }}
     >
-      <div className="p-6">
-        <div className="flex items-center gap-3">
+      {/* Brand */}
+      <div className={`px-4 py-6 ${collapsed ? 'flex justify-center' : ''}`}>
+        <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3'}`}>
           <div
-            className="flex h-11 w-11 items-center justify-center rounded-2xl text-lg font-bold shadow-lg"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold"
             style={{
               background: `linear-gradient(135deg, ${t.avatarGradientA}, ${t.avatarGradientB})`,
-              color: t.textOnAccent,
-              boxShadow: `0 8px 24px ${t.glow}`,
+              color: '#fff',
+              boxShadow: `0 4px 12px ${t.glow}`,
             }}
           >
             HB
           </div>
-          <div>
-            <div className="text-[15px] font-semibold tracking-tight" style={{ color: t.sidebarText }}>
-              HB ERP
+          {!collapsed && (
+            <div className="overflow-hidden transition-all duration-300">
+              <div className="text-[14px] font-bold tracking-tight whitespace-nowrap" style={{ color: t.sidebarText }}>
+                HB Group
+              </div>
+              <div className="text-[10px] font-semibold uppercase tracking-[0.12em] whitespace-nowrap" style={{ color: t.sidebarMuted }}>
+                Enterprise
+              </div>
             </div>
-            <div className="text-[11px] font-medium uppercase tracking-widest" style={{ color: t.sidebarMuted, opacity: 0.7 }}>
-              Operations Suite
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto px-4 pb-4">
-        <div className="mb-3 px-3 text-[10px] font-bold uppercase tracking-widest" style={{ color: t.sidebarMuted, opacity: 0.5 }}>
-          Navigation
-        </div>
-        <nav className="space-y-1">
+      {/* Nav */}
+      <div className="flex-1 overflow-auto px-2 pb-4">
+        {!collapsed && (
+          <div className="mb-2 px-3 text-[9px] font-bold uppercase tracking-[0.15em]" style={{ color: t.sidebarMuted }}>
+            Menu
+          </div>
+        )}
+        <nav className="space-y-0.5">
           {navItems.map((item) => {
             const Icon = iconMap[item.id] || BarChart3;
             const active = activeNav === item.id;
@@ -66,30 +65,29 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveNav(item.id)}
-                className="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium transition-all duration-200"
+                title={collapsed ? item.label : undefined}
+                className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
+                  collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+                }`}
                 style={{
                   color: active ? t.sidebarText : t.sidebarMuted,
                   backgroundColor: active ? t.bgSidebarActive : 'transparent',
-                  boxShadow: active ? `0 4px 12px ${t.glow}, inset 0 1px 0 rgba(255,255,255,0.06)` : 'none',
+                  boxShadow: active ? `inset 0 0 0 1px color-mix(in srgb, ${t.accent} 22%, transparent)` : undefined,
                 }}
               >
                 <div
-                  className="flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-200"
-                  style={{
-                    backgroundColor: active ? `${t.accent}22` : 'transparent',
-                  }}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200"
+                  style={{ backgroundColor: active ? `${t.accent}20` : 'transparent' }}
                 >
-                  <Icon size={18} strokeWidth={active ? 2.25 : 1.75} />
+                  <Icon size={16} strokeWidth={active ? 2.2 : 1.75} />
                 </div>
-                <span className="flex-1">{item.label}</span>
-                {active && (
-                  <div
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{
-                      backgroundColor: t.accent,
-                      boxShadow: `0 0 8px ${t.accent}`,
-                    }}
-                  />
+                {!collapsed && (
+                  <>
+                    <span className="flex-1 truncate">{item.label}</span>
+                    {active && (
+                      <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: t.accent }} />
+                    )}
+                  </>
                 )}
               </button>
             );
@@ -97,33 +95,46 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
         </nav>
       </div>
 
-      <div className="p-4">
+      {/* Status */}
+      <div className="px-2 pb-3">
         <div
-          className="rounded-2xl p-4"
+          className={`rounded-xl p-3 ${collapsed ? 'flex justify-center' : ''}`}
           style={{
-            background: `linear-gradient(135deg, ${t.bgSidebarActive}, transparent)`,
-            border: `1px solid ${t.border}`,
+            background: `color-mix(in srgb, ${t.bgSidebarActive} 85%, transparent)`,
+            border: `1px solid ${t.glassBorder}`,
+            boxShadow: `inset 0 1px 0 color-mix(in srgb, ${t.cardShine} 40%, transparent)`,
+            backdropFilter: 'blur(8px)',
           }}
         >
-          <div className="flex items-center gap-2.5">
+          <div className={`flex items-center ${collapsed ? '' : 'gap-2'}`}>
             <div
-              className="h-2.5 w-2.5 rounded-full"
-              style={{
-                backgroundColor: t.green,
-                boxShadow: `0 0 10px ${t.green}`,
-                animation: 'pulse 2s infinite',
-              }}
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: t.green, boxShadow: `0 0 6px ${t.green}`, animation: 'pulse 2s infinite' }}
             />
-            <span className="text-xs font-medium" style={{ color: t.sidebarText }}>
-              All systems operational
-            </span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px]" style={{ color: t.sidebarMuted, opacity: 0.7 }}>
-            <span>API latency</span>
-            <span className="font-mono font-medium" style={{ color: t.sidebarText }}>45ms</span>
+            {!collapsed && (
+              <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: t.sidebarText }}>
+                Systems Online
+              </span>
+            )}
           </div>
         </div>
       </div>
+
+      {/* Collapse toggle */}
+      <button
+        type="button"
+        onClick={() => setCollapsed((v) => !v)}
+        className="absolute -right-3 top-20 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition-all duration-200 hover:scale-110"
+        style={{
+          backgroundColor: t.bgSidebar,
+          borderColor: t.border,
+          color: t.sidebarMuted,
+          boxShadow: `0 2px 8px ${t.cardShadow}`,
+        }}
+        title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      >
+        {collapsed ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
+      </button>
     </aside>
   );
 }

@@ -36,9 +36,9 @@ export default function HandoffTokensPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Signed handoff · JWT (RS256)"
+        eyebrow="Security · Authentication"
         title="Handoff Tokens"
-        description="Signed tokens issued by Sortly SSO and consumed by New ERP on /account-management/import. Nine validation rules run on every token."
+        description="Secure authentication tokens used for system handoffs. Each token is validated against nine security rules before being consumed."
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
