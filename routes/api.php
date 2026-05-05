@@ -29,10 +29,13 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 Route::prefix('v1/auth')->group(function () {
     Route::post('/admin/login', [AdminAuthController::class, 'login']);
 });
-
-Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
+Route::prefix('v1/crm')->group(function () {
     Route::post('/intake', [IntakeController::class, 'store']);
     Route::post('/intake/capture', [IntakeController::class, 'store']);
+
+});
+Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
+   
     Route::get('/intake/pending', [IntakeController::class, 'pending']);
     Route::get('/intake/pending/{id}', [IntakeController::class, 'show']);
     Route::post('/intake/pending/{id}/discard', [IntakeController::class, 'discard']);
