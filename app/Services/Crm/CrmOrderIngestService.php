@@ -31,6 +31,9 @@ class CrmOrderIngestService
             $companyUser = $this->resolveCompanyUser($company, $payload);
             $billing = $this->resolveBillingAddress($company, $payload, $companyMode === 'created');
             $pickup = $this->resolvePickupAddress($company, $payload);
+            if ($companyMode === 'created' && $billing === null && $pickup !== null) {
+                $billing = $this->duplicateAddressAsBilling($pickup);
+            }
             if ($companyUser && $pickup) {
                 $companyUser->pickupAddresses()->syncWithoutDetaching([$pickup->id]);
             }
@@ -316,6 +319,20 @@ class CrmOrderIngestService
                 'country' => (string) ($pickupPayload['country'] ?? 'US'),
             ]
         );
+    }
+
+    private function duplicateAddressAsBilling(CompanyAddress $pickup): CompanyAddress
+    {
+        return CompanyAddress::query()->create([
+            'company_id' => $pickup->company_id,
+            'kind' => 'billing',
+            'line1' => $pickup->line1,
+            'line2' => $pickup->line2,
+            'city' => $pickup->city,
+            'state' => $pickup->state,
+            'zip' => $pickup->zip,
+            'country' => $pickup->country ?: 'US',
+        ]);
     }
 
     private function resolveCompanyUser(Company $company, array $payload): ?CompanyUser

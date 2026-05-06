@@ -75,6 +75,14 @@ function fmtDate(d: string) {
   return date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
 }
 
+/** Completed date is stored as `inventory_detail.delivered_date` on `crm_payload_json` (same as order detail "Completed date"). */
+function completedDateFromPayload(crm: Record<string, unknown> | null | undefined): string {
+  const inv = (crm?.inventory_detail ?? {}) as Record<string, unknown>;
+  const raw = inv?.delivered_date;
+  if (raw == null || raw === '') return '';
+  return String(raw).trim();
+}
+
 function normalizeCrmOrderStatus(rawStatus: unknown, rawQualifyStatus: unknown): ErpOrder['status'] {
   const status = String(rawStatus ?? '').trim().toLowerCase();
   const qualify = String(rawQualifyStatus ?? '').trim().toLowerCase();
@@ -348,11 +356,13 @@ export default function OrdersPage() {
                   {volumeDisplay}
                 </Td>
                 <Td className="w-[170px] align-middle">
-                  <div className="grid grid-cols-[52px_1fr] items-center gap-x-2 text-[12px] text-muted">
-                    <span className="font-medium">Start:</span>
-                    <span className="font-medium text-fg">{fmtDate(r.start_date)}</span>
+                  <div className="grid grid-cols-[72px_1fr] items-center gap-x-2 text-[12px] text-muted">
                     <span className="font-medium">Pickup:</span>
                     <span className="font-medium text-fg">{fmtDate(r.pickup_date)}</span>
+                    <span className="font-medium">Completed:</span>
+                    <span className="font-medium text-fg">
+                      {fmtDate(completedDateFromPayload(r.crm_payload_json))}
+                    </span>
                   </div>
                 </Td>
                 <Td align="right" className="pr-5">

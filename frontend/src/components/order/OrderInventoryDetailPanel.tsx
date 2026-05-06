@@ -256,6 +256,60 @@ export function OrderInventoryDetailPanel({
     hdd_serial_number: String(summary.hdd_serial_number ?? '').trim(),
     next_step: String(summary.next_step ?? '').trim(),
   });
+
+  /**
+   * Save sends one API row per summary line (`inventory_number` 1..n within each device group).
+   * Rebuild the in-memory grouped entries so the inventory snapshot stays aggregated like pre-save.
+   */
+  const regroupPersistedDeviceRows = (devices: any[], sid: string): InventoryDeviceEntry[] => {
+    if (!Array.isArray(devices) || devices.length === 0) return [];
+
+    const entries: InventoryDeviceEntry[] = [];
+    let current: { type: string; summaries: SummaryFormState[]; nextExpected: number } | null = null;
+
+    const flush = () => {
+      if (!current || current.summaries.length === 0) return;
+      entries.push({
+        id: `device-${entries.length + 1}`,
+        inventory_type: current.type,
+        inventory_number: String(current.summaries.length),
+        summaries: current.summaries,
+      });
+    };
+
+    for (const device of devices) {
+      if (!device || typeof device !== 'object') continue;
+      const summaryRaw = (device.summary ?? {}) as Record<string, any>;
+      const fromType = String(device.inventory_type ?? '').trim();
+      const summaryType = String(summaryRaw.device_type ?? '').trim();
+      const inventoryType = fromType || summaryType;
+
+      const rawNum = String(device.inventory_number ?? '').trim();
+      let seq = Number.parseInt(rawNum, 10);
+      if (!Number.isFinite(seq) || seq <= 0) {
+        seq = current ? current.nextExpected : 1;
+      }
+
+      const summary = makeSummaryState(summaryRaw, sid, inventoryType || summaryType);
+      const rowType = (inventoryType || String(summary.device_type ?? '').trim()).trim();
+
+      if (!current || rowType !== current.type || seq !== current.nextExpected) {
+        flush();
+        current = {
+          type: rowType || '—',
+          summaries: [summary],
+          nextExpected: seq + 1,
+        };
+      } else {
+        current.summaries.push(summary);
+        current.nextExpected = seq + 1;
+      }
+    }
+    flush();
+
+    return entries;
+  };
+
   const buildDeviceEntriesFromDetail = (
     detail: Record<string, any>,
     sourceOrderId: string,
@@ -264,15 +318,7 @@ export function OrderInventoryDetailPanel({
     if (simpleRows.length > 0) return [];
     const existing = Array.isArray(detail.devices) ? detail.devices : [];
     if (existing.length > 0) {
-      return existing.map((device: any, idx: number) => {
-        const inventoryType = String(device?.inventory_type ?? device?.summary?.device_type ?? '').trim();
-        return {
-          id: `device-${idx + 1}`,
-          inventory_type: inventoryType || String(device?.summary?.device_type ?? '').trim(),
-          inventory_number: '1',
-          summaries: [makeSummaryState(device?.summary ?? {}, sourceOrderId, inventoryType)],
-        };
-      });
+      return regroupPersistedDeviceRows(existing, sourceOrderId);
     }
     const legacy = (detail.summary ?? {}) as Record<string, any>;
     const legacyType = String(legacy.device_type ?? '').trim();
@@ -299,14 +345,53 @@ export function OrderInventoryDetailPanel({
       null) as unknown,
   );
   const orderUser = getOrderCompanyUser(company, order);
+  const [isEditingContact, setIsEditingContact] = useState(false);
+  const [isSavingContact, setIsSavingContact] = useState(false);
+  const [contactSaveError, setContactSaveError] = useState('');
+  const [contactOverride, setContactOverride] = useState<{ name: string; email: string; phone: string } | null>(null);
+  const contactDisplay = contactOverride ?? orderUser;
+  const [contactName, setContactName] = useState(contactDisplay.name === '—' ? '' : contactDisplay.name);
+  const [contactEmail, setContactEmail] = useState(contactDisplay.email === '—' ? '' : contactDisplay.email);
+  const [contactPhone, setContactPhone] = useState(contactDisplay.phone === '—' ? '' : contactDisplay.phone);
+  const [pickupAddressesLocal, setPickupAddressesLocal] = useState<CompanyAddress[]>(() =>
+    (company.addresses ?? []).filter((a) => a.kind === 'pickup'),
+  );
   const pickupAddress =
     company.addresses.find((address) => address.id === order.pickup_address_id) ??
     company.addresses.find((address) => address.kind === 'billing') ??
     null;
+  const [pickupDate, setPickupDate] = useState<string>(() => {
+    const raw = String(order.pickup_date ?? '').trim();
+    return raw ? raw.slice(0, 10) : '';
+  });
+  const [pickupAddressId, setPickupAddressId] = useState<string>(() =>
+    order.pickup_address_id ? String(order.pickup_address_id) : '',
+  );
+  const pickupAddressOptions = useMemo(() => {
+    const list = pickupAddressesLocal;
+    return list.map((a) => ({ id: String(a.id), label: formatAddressInline(a), address: a }));
+  }, [pickupAddressesLocal]);
+  const pickupAddressResolved =
+    pickupAddressesLocal.find((a) => String(a.id) === String(pickupAddressId)) ?? pickupAddress;
   const [pickupBy, setPickupBy] = useState('HB Team');
   const [pickupByOptions, setPickupByOptions] = useState<string[]>(['HB Team', 'Mubarak', 'JKA']);
   const [deliveredDate, setDeliveredDate] = useState('');
   const [bol, setBol] = useState('');
+  const [isEditingPickupDetails, setIsEditingPickupDetails] = useState(false);
+  const [isSavingPickupDetails, setIsSavingPickupDetails] = useState(false);
+  const [pickupDetailsError, setPickupDetailsError] = useState('');
+  const [addressModalOpen, setAddressModalOpen] = useState(false);
+  const [addressDraft, setAddressDraft] = useState<{
+    id: string;
+    line1: string;
+    line2: string;
+    city: string;
+    state: string;
+    zip: string;
+    country: string;
+  } | null>(null);
+  const [isSavingAddress, setIsSavingAddress] = useState(false);
+  const [addressSaveError, setAddressSaveError] = useState('');
   const [serviceOptions, setServiceOptions] = useState<string[]>([
     'Recycling (Acknowledgement)',
     'Data wipe',
@@ -337,6 +422,61 @@ export function OrderInventoryDetailPanel({
   const [isSavingInventoryDetail, setIsSavingInventoryDetail] = useState(false);
   const [inventorySaveError, setInventorySaveError] = useState('');
   const [inventorySaveOk, setInventorySaveOk] = useState('');
+
+  useEffect(() => {
+    if (isEditingContact) return;
+    setContactName(contactDisplay.name === '—' ? '' : contactDisplay.name);
+    setContactEmail(contactDisplay.email === '—' ? '' : contactDisplay.email);
+    setContactPhone(contactDisplay.phone === '—' ? '' : contactDisplay.phone);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company.id, order.id, contactDisplay.name, contactDisplay.email, contactDisplay.phone, isEditingContact]);
+
+  const startEditContact = () => {
+    setContactSaveError('');
+    setContactName(contactDisplay.name === '—' ? '' : contactDisplay.name);
+    setContactEmail(contactDisplay.email === '—' ? '' : contactDisplay.email);
+    setContactPhone(contactDisplay.phone === '—' ? '' : contactDisplay.phone);
+    setIsEditingContact(true);
+  };
+
+  const cancelEditContact = () => {
+    setContactSaveError('');
+    setIsEditingContact(false);
+    setContactName(contactDisplay.name === '—' ? '' : contactDisplay.name);
+    setContactEmail(contactDisplay.email === '—' ? '' : contactDisplay.email);
+    setContactPhone(contactDisplay.phone === '—' ? '' : contactDisplay.phone);
+  };
+
+  const saveContact = async () => {
+    setIsSavingContact(true);
+    setContactSaveError('');
+    const res = await fetchWithFallback(`/api/v1/crm/companies/${company.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: company.name,
+        primary_contact_name: contactName.trim() || null,
+        primary_email: contactEmail.trim() || null,
+        primary_phone: contactPhone.trim() || null,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setContactSaveError(json?.message || 'Unable to save contact.');
+      setIsSavingContact(false);
+      return;
+    }
+    const updated = json?.data ?? null;
+    if (updated) {
+      setContactOverride({
+        name: String(updated?.primary_contact_name ?? '').trim() || '—',
+        email: String(updated?.primary_email ?? '').trim() || '—',
+        phone: String(updated?.primary_phone ?? '').trim() || '—',
+      });
+    }
+    setIsSavingContact(false);
+    setIsEditingContact(false);
+  };
   const [editingSummaryRowKey, setEditingSummaryRowKey] = useState<string | null>(null);
   const [outsideEditConfirmOpen, setOutsideEditConfirmOpen] = useState(false);
   const [isAddDataModalOpen, setIsAddDataModalOpen] = useState(false);
@@ -992,6 +1132,142 @@ export function OrderInventoryDetailPanel({
   }, [inventoryDetail.delivered_date, inventoryDetail.bol]);
 
   useEffect(() => {
+    const raw = String(order.pickup_date ?? '').trim();
+    setPickupDate(raw ? raw.slice(0, 10) : '');
+    setPickupAddressId(order.pickup_address_id ? String(order.pickup_address_id) : '');
+  }, [order.id, order.pickup_date, order.pickup_address_id]);
+
+  useEffect(() => {
+    setPickupAddressesLocal((company.addresses ?? []).filter((a) => a.kind === 'pickup'));
+  }, [company.id, company.addresses]);
+
+  const openEditPickupDetails = () => {
+    setPickupDetailsError('');
+    setIsEditingPickupDetails(true);
+  };
+
+  const cancelEditPickupDetails = () => {
+    setPickupDetailsError('');
+    setIsEditingPickupDetails(false);
+    const raw = String(order.pickup_date ?? '').trim();
+    setPickupDate(raw ? raw.slice(0, 10) : '');
+    setPickupAddressId(order.pickup_address_id ? String(order.pickup_address_id) : '');
+    setDeliveredDate(String(inventoryDetail.delivered_date ?? '').trim());
+    setBol(String(inventoryDetail.bol ?? '').trim());
+    const preferred = String(inventoryDetail.pickup_by ?? '').trim();
+    if (preferred) setPickupBy(preferred);
+  };
+
+  const savePickupDetails = async () => {
+    setIsSavingPickupDetails(true);
+    setPickupDetailsError('');
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pickup_date: pickupDate || null,
+          pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
+          inventory_detail: {
+            pickup_by: pickupBy,
+            delivered_date: deliveredDate || null,
+            bol: bol.trim() || null,
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to save pickup details.'));
+      }
+      const saved = json?.data as { crm_payload_json?: Record<string, unknown> } | undefined;
+      if (onInventoryDetailSaved && saved?.crm_payload_json !== undefined) {
+        onInventoryDetailSaved(order.id, saved.crm_payload_json);
+      }
+      setIsEditingPickupDetails(false);
+    } catch (e) {
+      setPickupDetailsError(e instanceof Error ? e.message : 'Unable to save pickup details.');
+    } finally {
+      setIsSavingPickupDetails(false);
+    }
+  };
+
+  const openAddressModal = () => {
+    setAddressSaveError('');
+    const id = String(pickupAddressId || '');
+    const selected = pickupAddressesLocal.find((a) => String(a.id) === id) ?? null;
+    if (!selected) {
+      setAddressDraft(null);
+      setAddressModalOpen(true);
+      return;
+    }
+    setAddressDraft({
+      id: String(selected.id),
+      line1: String(selected.line1 ?? ''),
+      line2: String(selected.line2 ?? ''),
+      city: String(selected.city ?? ''),
+      state: String(selected.state ?? ''),
+      zip: String(selected.zip ?? ''),
+      country: String(selected.country ?? 'US'),
+    });
+    setAddressModalOpen(true);
+  };
+
+  const closeAddressModal = () => {
+    setAddressModalOpen(false);
+    setAddressDraft(null);
+    setAddressSaveError('');
+    setIsSavingAddress(false);
+  };
+
+  const savePickupAddress = async () => {
+    if (!addressDraft) return;
+    setIsSavingAddress(true);
+    setAddressSaveError('');
+    try {
+      const nextPickups = pickupAddressesLocal.map((a) => {
+        if (String(a.id) !== String(addressDraft.id)) return a;
+        return {
+          ...a,
+          line1: addressDraft.line1,
+          line2: addressDraft.line2,
+          city: addressDraft.city,
+          state: addressDraft.state,
+          zip: addressDraft.zip,
+          country: addressDraft.country,
+        };
+      });
+
+      const res = await fetchWithFallback(`/api/v1/crm/companies/${company.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: company.name,
+          addresses: {
+            pickups: nextPickups.map((a) => ({
+              id: a.id,
+              line1: a.line1,
+              line2: a.line2 ?? '',
+              city: a.city,
+              state: a.state,
+              zip: a.zip,
+              country: a.country ?? 'US',
+            })),
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to save pickup address.'));
+      }
+      setPickupAddressesLocal(nextPickups);
+      closeAddressModal();
+    } catch (e) {
+      setAddressSaveError(e instanceof Error ? e.message : 'Unable to save pickup address.');
+      setIsSavingAddress(false);
+    }
+  };
+
+  useEffect(() => {
     const run = async () => {
       try {
         const json = await fetchJson('/api/v1/crm/settings/services');
@@ -1187,6 +1463,8 @@ export function OrderInventoryDetailPanel({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             services: selectedServices,
+            pickup_date: pickupDate || null,
+            pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
             inventory_detail: {
               pickup_by: pickupBy,
               delivered_date: deliveredDate || null,
@@ -1276,6 +1554,8 @@ export function OrderInventoryDetailPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           services: selectedServices,
+            pickup_date: pickupDate || null,
+            pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
           inventory_detail: {
             pickup_by: pickupBy,
             delivered_date: deliveredDate || null,
@@ -1382,54 +1662,314 @@ export function OrderInventoryDetailPanel({
       ) : null}
 
       <div className="glass-card p-6">
-        <p className="label-mono">Contact</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="label-mono">Contact</p>
+          {isEditingContact ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={cancelEditContact}
+                disabled={isSavingContact}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs"
+                onClick={() => void saveContact()}
+                disabled={isSavingContact}
+              >
+                {isSavingContact ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={startEditContact}>
+              Edit
+            </button>
+          )}
+        </div>
+        {contactSaveError ? <p className="mt-2 text-sm text-rose">{contactSaveError}</p> : null}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
           <InfoRow icon={Building2} label="HB Order ID" value={order.source_order_id || '—'} />
-          <InfoRow icon={User2} label="Pick up POC" value={orderUser.name || '—'} />
-          <InfoRow icon={Mail} label="Email" value={orderUser.email || '—'} />
-          <InfoRow icon={Phone} label="Phone" value={formatPhone(orderUser.phone || '—')} />
+          {isEditingContact ? (
+            <label className="flex items-center gap-3 rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <User2 size={14} className="text-muted" />
+              <div className="min-w-0 flex-1">
+                <p className="label-mono">Pick up POC</p>
+                <input
+                  value={contactName}
+                  onChange={(e) => setContactName(e.target.value)}
+                  placeholder="Enter name"
+                  className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+                />
+              </div>
+            </label>
+          ) : (
+            <InfoRow icon={User2} label="Pick up POC" value={contactDisplay.name || '—'} />
+          )}
+          {isEditingContact ? (
+            <label className="flex items-center gap-3 rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <Mail size={14} className="text-muted" />
+              <div className="min-w-0 flex-1">
+                <p className="label-mono">Email</p>
+                <input
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  placeholder="Enter email"
+                  className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+                />
+              </div>
+            </label>
+          ) : (
+            <InfoRow icon={Mail} label="Email" value={contactDisplay.email || '—'} />
+          )}
+          {isEditingContact ? (
+            <label className="flex items-center gap-3 rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <Phone size={14} className="text-muted" />
+              <div className="min-w-0 flex-1">
+                <p className="label-mono">Phone</p>
+                <input
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                  placeholder="Enter phone"
+                  className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+                />
+              </div>
+            </label>
+          ) : (
+            <InfoRow icon={Phone} label="Phone" value={formatPhone(contactDisplay.phone || '—')} />
+          )}
         </div>
       </div>
 
       <div className="glass-card p-6">
-        <p className="label-mono">Pickup details</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="label-mono">Pickup details</p>
+          {isEditingPickupDetails ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={cancelEditPickupDetails}
+                disabled={isSavingPickupDetails}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs"
+                onClick={() => void savePickupDetails()}
+                disabled={isSavingPickupDetails}
+              >
+                {isSavingPickupDetails ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={openEditPickupDetails}>
+              Edit
+            </button>
+          )}
+        </div>
+        {pickupDetailsError ? <p className="mt-2 text-sm text-rose">{pickupDetailsError}</p> : null}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-          <InfoRow icon={Calendar} label="Pickup Date" value={order.pickup_date ? formatDate(order.pickup_date) : '—'} />
-          <InfoRow icon={MapPin} label="Pickup Address" value={formatAddressInline(pickupAddress)} />
-          <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
-            <p className="label-mono">Pickup By</p>
-            <select
-              value={pickupBy}
-              onChange={(event) => setPickupBy(event.target.value)}
-              className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
-            >
-              {pickupByOptions.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
-            <p className="label-mono">Delivered Date</p>
-            <input
-              type="date"
-              value={deliveredDate}
-              onChange={(event) => setDeliveredDate(event.target.value)}
-              className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
-            />
-          </label>
-          <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5 md:col-span-2">
-            <p className="label-mono">BOL (Optional)</p>
-            <input
-              value={bol}
-              onChange={(event) => setBol(event.target.value)}
-              placeholder="Enter BOL number"
-              className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
-            />
-          </label>
+          {isEditingPickupDetails ? (
+            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <p className="label-mono">Pickup Date</p>
+              <input
+                type="date"
+                value={pickupDate}
+                onChange={(event) => setPickupDate(event.target.value)}
+                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+              />
+            </label>
+          ) : (
+            <InfoRow icon={Calendar} label="Pickup Date" value={pickupDate ? formatDate(pickupDate) : '—'} />
+          )}
+
+          {isEditingPickupDetails ? (
+            <div className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="label-mono">Pickup Address</p>
+                  <select
+                    value={pickupAddressId}
+                    onChange={(event) => setPickupAddressId(event.target.value)}
+                    className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+                  >
+                    <option value="">—</option>
+                    {pickupAddressOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary mt-5 h-8 px-3 text-xs"
+                  onClick={openAddressModal}
+                  disabled={!pickupAddressId}
+                >
+                  Edit
+                </button>
+              </div>
+            </div>
+          ) : (
+            <InfoRow icon={MapPin} label="Pickup Address" value={formatAddressInline(pickupAddressResolved)} />
+          )}
+
+          {isEditingPickupDetails ? (
+            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <p className="label-mono">Pickup By</p>
+              <select
+                value={pickupBy}
+                onChange={(event) => setPickupBy(event.target.value)}
+                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+              >
+                {pickupByOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <InfoRow icon={User2} label="Pickup By" value={pickupBy || '—'} />
+          )}
+
+          {isEditingPickupDetails ? (
+            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <p className="label-mono">Completed Date</p>
+              <input
+                type="date"
+                value={deliveredDate}
+                onChange={(event) => setDeliveredDate(event.target.value)}
+                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+              />
+            </label>
+          ) : (
+            <InfoRow icon={Calendar} label="Completed Date" value={deliveredDate ? formatDate(deliveredDate) : '—'} />
+          )}
+
+          {isEditingPickupDetails ? (
+            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5 md:col-span-2">
+              <p className="label-mono">BOL (Optional)</p>
+              <input
+                value={bol}
+                onChange={(event) => setBol(event.target.value)}
+                placeholder="Enter BOL number"
+                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+              />
+            </label>
+          ) : (
+            <div className="md:col-span-2">
+              <InfoRow icon={Plus} label="BOL" value={bol.trim() ? bol.trim() : '—'} />
+            </div>
+          )}
         </div>
       </div>
+
+      {addressModalOpen ? (
+        <ModalFrame onBackdropClick={closeAddressModal} panelClassName="max-w-xl p-0">
+          <div className="border-b border-divider px-6 py-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="font-display text-xl font-semibold text-fg">Edit pickup address</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Changes update the company pickup address and any linked orders.
+                </p>
+              </div>
+              <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={closeAddressModal}>
+                Close
+              </button>
+            </div>
+          </div>
+          <div className="px-6 py-5">
+            {addressSaveError ? (
+              <div className="mb-4 rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">
+                {addressSaveError}
+              </div>
+            ) : null}
+            {addressDraft ? (
+              <div className="space-y-4">
+                <div>
+                  <label className="label-mono">Address line 1</label>
+                  <input
+                    value={addressDraft.line1}
+                    onChange={(e) => setAddressDraft((p) => (p ? { ...p, line1: e.target.value } : p))}
+                    className="input-surface mt-1 w-full"
+                  />
+                </div>
+                <div>
+                  <label className="label-mono">Address line 2</label>
+                  <input
+                    value={addressDraft.line2}
+                    onChange={(e) => setAddressDraft((p) => (p ? { ...p, line2: e.target.value } : p))}
+                    className="input-surface mt-1 w-full"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="label-mono">City</label>
+                    <input
+                      value={addressDraft.city}
+                      onChange={(e) => setAddressDraft((p) => (p ? { ...p, city: e.target.value } : p))}
+                      className="input-surface mt-1 w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="label-mono">State</label>
+                    <input
+                      value={addressDraft.state}
+                      onChange={(e) => setAddressDraft((p) => (p ? { ...p, state: e.target.value } : p))}
+                      className="input-surface mt-1 w-full"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="label-mono">ZIP</label>
+                    <input
+                      value={addressDraft.zip}
+                      onChange={(e) => setAddressDraft((p) => (p ? { ...p, zip: e.target.value } : p))}
+                      className="input-surface mt-1 w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="label-mono">Country</label>
+                    <input
+                      value={addressDraft.country}
+                      onChange={(e) => setAddressDraft((p) => (p ? { ...p, country: e.target.value } : p))}
+                      className="input-surface mt-1 w-full"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    className="btn-secondary px-4 py-2 text-sm"
+                    onClick={closeAddressModal}
+                    disabled={isSavingAddress}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary px-4 py-2 text-sm"
+                    onClick={() => void savePickupAddress()}
+                    disabled={isSavingAddress}
+                  >
+                    {isSavingAddress ? 'Saving...' : 'Save address'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <Empty label="No pickup address selected." />
+            )}
+          </div>
+        </ModalFrame>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="glass-card p-6">
@@ -1574,7 +2114,7 @@ export function OrderInventoryDetailPanel({
                   <td className="min-w-0 px-3 py-2.5">
                     {deviceTypeOptions.length > 0 ? (
                       <select
-                        className="input-surface h-9 w-full min-w-0 text-[13px]"
+                        className="input-surface h-10 w-full min-w-0 py-2 pl-3 pr-9 text-[13px] leading-normal"
                         value={line.device_type}
                         onChange={(e) =>
                           setRoughSummaryLines((prev) =>
@@ -1596,7 +2136,7 @@ export function OrderInventoryDetailPanel({
                       </select>
                     ) : (
                       <input
-                        className="input-surface h-9 w-full min-w-0 text-[13px]"
+                        className="input-surface h-10 w-full min-w-0 py-2 px-3 text-[13px] leading-normal"
                         value={line.device_type}
                         placeholder="Type"
                         onChange={(e) =>
@@ -1613,7 +2153,7 @@ export function OrderInventoryDetailPanel({
                     <input
                       type="number"
                       min={1}
-                      className="input-surface h-9 w-full text-right text-[13px] tabular-nums"
+                      className="input-surface h-10 w-full py-2 px-3 text-right text-[13px] leading-normal tabular-nums"
                       value={line.count}
                       onChange={(e) =>
                         setRoughSummaryLines((prev) =>
@@ -1624,7 +2164,7 @@ export function OrderInventoryDetailPanel({
                   </td>
                   <td className="px-1 py-2.5">
                     <div className="flex justify-center">
-                      <div className="flex h-9 w-full max-w-[8rem] gap-1 rounded-lg border border-divider bg-subtle p-1">
+                      <div className="flex h-10 w-full max-w-[8rem] gap-1 rounded-lg border border-divider bg-subtle p-1">
                       <button
                         type="button"
                         title="Weight from Settings (default lbs × count)"
@@ -1672,7 +2212,7 @@ export function OrderInventoryDetailPanel({
                         type="number"
                         min={0}
                         step="0.01"
-                        className="input-surface h-9 w-full text-right text-[13px] tabular-nums"
+                        className="input-surface h-10 w-full py-2 px-3 text-right text-[13px] leading-normal tabular-nums"
                         value={line.weight_lbs}
                         placeholder="lbs"
                         onChange={(e) =>
@@ -1684,7 +2224,7 @@ export function OrderInventoryDetailPanel({
                         }
                       />
                     ) : (
-                      <div className="flex h-9 items-center justify-end tabular-nums text-[13px] font-medium text-fg">
+                      <div className="flex h-10 items-center justify-end tabular-nums text-[13px] font-medium text-fg">
                         {(() => {
                           const c = Number.parseInt(String(line.count ?? '').trim(), 10);
                           if (!Number.isFinite(c) || c <= 0) return '—';

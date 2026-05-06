@@ -22,7 +22,18 @@ import {
   inventoryTypeWeightsFromApiResponse,
 } from '@/src/lib/orderInventoryVolume';
 
-const emptyAddress = () => ({
+/** Pickup row in forms; `id` must be sent on save so the API updates existing rows (orders reference those ids). */
+type PickupAddressFormRow = {
+  id?: number;
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  zip: string;
+  country: string;
+};
+
+const emptyAddress = (): PickupAddressFormRow => ({
   line1: '',
   line2: '',
   city: '',
@@ -30,6 +41,33 @@ const emptyAddress = () => ({
   zip: '',
   country: 'US',
 });
+
+function addressToPickupFormRow(address: CompanyAddress): PickupAddressFormRow {
+  return {
+    id: address.id,
+    line1: address.line1 ?? '',
+    line2: address.line2 ?? '',
+    city: address.city ?? '',
+    state: address.state ?? '',
+    zip: address.zip ?? '',
+    country: address.country ?? 'US',
+  };
+}
+
+function pickupRowToApiPayload(row: PickupAddressFormRow) {
+  const base = {
+    line1: row.line1,
+    line2: row.line2,
+    city: row.city,
+    state: row.state,
+    zip: row.zip,
+    country: normalizeCountryCode(row.country),
+  };
+  if (typeof row.id === 'number' && row.id > 0) {
+    return { id: row.id, ...base };
+  }
+  return base;
+}
 
 function getCompanyOverallVolumeLbs(company: Company, weights: Map<string, number>): number {
   return company.orders.reduce((total, order) => {
@@ -464,14 +502,7 @@ function CompanyDetail({
       country: billingAddress?.country ?? 'US',
     },
     pickups: pickupAddresses.length
-      ? pickupAddresses.map((address) => ({
-          line1: address.line1 ?? '',
-          line2: address.line2 ?? '',
-          city: address.city ?? '',
-          state: address.state ?? '',
-          zip: address.zip ?? '',
-          country: address.country ?? 'US',
-        }))
+      ? pickupAddresses.map(addressToPickupFormRow)
       : [emptyAddress()],
   });
   const [billingForm, setBillingForm] = useState({
@@ -482,17 +513,8 @@ function CompanyDetail({
     zip: billingAddress?.zip ?? '',
     country: billingAddress?.country ?? 'US',
   });
-  const [pickupForm, setPickupForm] = useState(
-    pickupAddresses.length
-      ? pickupAddresses.map((address) => ({
-          line1: address.line1 ?? '',
-          line2: address.line2 ?? '',
-          city: address.city ?? '',
-          state: address.state ?? '',
-          zip: address.zip ?? '',
-          country: address.country ?? 'US',
-        }))
-      : [emptyAddress()],
+  const [pickupForm, setPickupForm] = useState<PickupAddressFormRow[]>(
+    pickupAddresses.length ? pickupAddresses.map(addressToPickupFormRow) : [emptyAddress()],
   );
   const [industryTypeOptions, setIndustryTypeOptions] = useState<string[]>([]);
   const latestPickupDate = getLatestPickupDate(company.orders);
@@ -540,14 +562,7 @@ function CompanyDetail({
         country: billingAddress?.country ?? 'US',
       },
       pickups: pickupAddresses.length
-        ? pickupAddresses.map((address) => ({
-            line1: address.line1 ?? '',
-            line2: address.line2 ?? '',
-            city: address.city ?? '',
-            state: address.state ?? '',
-            zip: address.zip ?? '',
-            country: address.country ?? 'US',
-          }))
+        ? pickupAddresses.map(addressToPickupFormRow)
         : [emptyAddress()],
     });
     setBillingForm({
@@ -559,16 +574,7 @@ function CompanyDetail({
       country: billingAddress?.country ?? 'US',
     });
     setPickupForm(
-      pickupAddresses.length
-        ? pickupAddresses.map((address) => ({
-            line1: address.line1 ?? '',
-            line2: address.line2 ?? '',
-            city: address.city ?? '',
-            state: address.state ?? '',
-            zip: address.zip ?? '',
-            country: address.country ?? 'US',
-          }))
-        : [emptyAddress()],
+      pickupAddresses.length ? pickupAddresses.map(addressToPickupFormRow) : [emptyAddress()],
     );
   }, [company]);
 
@@ -600,10 +606,7 @@ function CompanyDetail({
           },
           pickups: editForm.pickups
             .filter((pickup) => pickup.line1.trim() !== '')
-            .map((pickup) => ({
-              ...pickup,
-              country: normalizeCountryCode(pickup.country),
-            })),
+            .map(pickupRowToApiPayload),
         },
       };
       const body = JSON.stringify(payload);
@@ -720,16 +723,7 @@ function CompanyDetail({
         lead_channel: toNullableString(company.lead_channel),
         hear_about_us: toNullableString(company.hear_about_us),
         addresses: {
-          pickups: pickupForm
-            .filter((pickup) => pickup.line1.trim() !== '')
-            .map((pickup) => ({
-              line1: pickup.line1,
-              line2: pickup.line2,
-              city: pickup.city,
-              state: pickup.state,
-              zip: pickup.zip,
-              country: normalizeCountryCode(pickup.country),
-            })),
+          pickups: pickupForm.filter((pickup) => pickup.line1.trim() !== '').map(pickupRowToApiPayload),
         },
       };
 

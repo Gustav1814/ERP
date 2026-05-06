@@ -52,6 +52,7 @@ class OrderIngestController extends Controller
             'qualify_status' => ['nullable', 'string', 'max:50'],
             'pickup_date' => ['nullable', 'date'],
             'start_date' => ['nullable', 'date'],
+            'pickup_address_id' => ['nullable', 'integer', 'min:1'],
             'summary' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
             'services' => ['nullable', 'array'],
@@ -130,6 +131,19 @@ class OrderIngestController extends Controller
             'inventory_detail.rough_summary.lines.*.weight_lbs' => ['nullable', 'string', 'max:40'],
             'inventory_detail.rough_summary.lines.*.weight_mode' => ['nullable', 'string', 'in:settings,manual'],
         ]);
+
+        if (array_key_exists('pickup_address_id', $data) && (int) ($data['pickup_address_id'] ?? 0) > 0) {
+            $belongs = DB::table('company_addresses')
+                ->where('id', (int) $data['pickup_address_id'])
+                ->where('company_id', $order->company_id)
+                ->exists();
+            if (! $belongs) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Pickup address does not belong to this company.',
+                ], 422);
+            }
+        }
 
         DB::transaction(function () use ($order, $data) {
             $services = collect((array) ($data['services'] ?? []))
@@ -274,6 +288,9 @@ class OrderIngestController extends Controller
                 'qualify_status' => $data['qualify_status'] ?? $order->qualify_status,
                 'pickup_date' => $data['pickup_date'] ?? $order->pickup_date,
                 'start_date' => $data['start_date'] ?? $order->start_date,
+                'pickup_address_id' => array_key_exists('pickup_address_id', $data)
+                    ? ((int) ($data['pickup_address_id'] ?? 0) ?: null)
+                    : $order->pickup_address_id,
                 'message' => $combinedMessage !== '' ? $combinedMessage : $order->message,
                 'crm_payload_json' => array_merge($currentPayload, [
                     'manual' => [

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Crm\Company;
 use App\Models\Crm\CompanyAddress;
 use App\Models\Crm\CompanyUser;
+use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 
 class CompanyLookupController extends Controller
@@ -66,6 +67,13 @@ class CompanyLookupController extends Controller
 
     public function update(Request $request, Company $company)
     {
+        $before = [
+            'primary_contact_name' => (string) ($company->primary_contact_name ?? ''),
+            'primary_email' => (string) ($company->primary_email ?? ''),
+            'primary_phone' => (string) ($company->primary_phone ?? ''),
+            'primary_contact_user_id' => (int) ($company->primary_contact_user_id ?? 0),
+        ];
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'primary_contact_user_id' => ['nullable', 'integer', 'min:1', 'exists:company_users,id'],
@@ -124,12 +132,32 @@ class CompanyLookupController extends Controller
             $data['primary_contact_user_id'] = null;
         }
         $company->update(collect($data)->except('addresses')->all());
-        $this->upsertAddress($company, 'billing', data_get($data, 'addresses.billing'));
+        // Only touch billing when the client explicitly sends addresses.billing so pickup-only
+        // updates never overwrite billing (billing is set at company creation or via billing edit).
+        if ($request->has('addresses.billing')) {
+            $this->upsertAddress($company, 'billing', data_get($data, 'addresses.billing'));
+        }
         $pickupAddressIds = $this->replacePickupAddresses($company, data_get($data, 'addresses.pickups'));
         $this->syncPrimaryUser($company);
         $this->syncUserPickupAssignments($company, data_get($data, 'users', []), $pickupAddressIds);
 
         $freshCompany = $company->fresh(['addresses', 'orders', 'users']);
+
+        ActivityLogger::record(
+            'companies.update',
+            Company::class,
+            (int) $company->id,
+            [
+                'before' => $before,
+                'after' => [
+                    'primary_contact_name' => (string) ($freshCompany->primary_contact_name ?? ''),
+                    'primary_email' => (string) ($freshCompany->primary_email ?? ''),
+                    'primary_phone' => (string) ($freshCompany->primary_phone ?? ''),
+                    'primary_contact_user_id' => (int) ($freshCompany->primary_contact_user_id ?? 0),
+                ],
+            ],
+            $request,
+        );
 
         return response()->json([
             'status' => 'ok',
