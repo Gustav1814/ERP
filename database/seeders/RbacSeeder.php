@@ -60,25 +60,21 @@ class RbacSeeder extends Seeder
             'orders.view',
         ])->get());
 
-        // Ensure at least one super-admin exists for first-time boot.
-        // If you already have users, we promote the first user.
-        $firstUser = User::query()->orderBy('id')->first();
-        if ($firstUser) {
-            if (! $firstUser->hasRole($superAdmin)) {
-                $firstUser->assignRole($superAdmin);
-            }
-            return;
-        }
-
-        $seedEmail = strtolower((string) (env('ERP_SUPERADMIN_EMAIL') ?: 'superadmin@local.test'));
+        // Ensure a super-admin exists for internal ERP usage (no public registration).
+        // Idempotent: create/update the seeded email user and always assign Super Admin.
+        $seedEmail = strtolower((string) (env('ERP_SUPERADMIN_EMAIL') ?: 'shah@mobiwhiz.com'));
         $seedPassword = (string) (env('ERP_SUPERADMIN_PASSWORD') ?: 'ChangeMe123!');
 
-        $user = User::query()->create([
-            'name' => 'Super Admin',
-            'email' => $seedEmail,
-            'password' => Hash::make($seedPassword),
-            'must_change_password' => true,
-        ]);
-        $user->assignRole($superAdmin);
+        $user = User::query()->whereRaw('LOWER(email) = ?', [$seedEmail])->first();
+        if (! $user) {
+            $user = User::query()->create([
+                'name' => 'Super Admin',
+                'email' => $seedEmail,
+                'password' => Hash::make($seedPassword),
+                'must_change_password' => true,
+            ]);
+        }
+
+        $user->syncRoles([$superAdmin]);
     }
 }
