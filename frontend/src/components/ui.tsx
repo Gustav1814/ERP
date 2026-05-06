@@ -237,7 +237,7 @@ export function Th({
 }) {
   return (
     <th
-      className={`text-[11px] font-semibold uppercase tracking-wider text-muted px-5 py-4 ${alignStyles[align]} first:rounded-tl-2xl last:rounded-tr-2xl ${className}`}
+      className={`text-[11px] font-semibold uppercase tracking-wider text-muted px-5 py-3 ${alignStyles[align]} first:rounded-tl-2xl last:rounded-tr-2xl ${className}`}
     >
       {children}
     </th>
@@ -254,7 +254,7 @@ export function Td({
   className?: string;
 }) {
   return (
-    <td className={`px-5 py-4 text-[13px] text-fg ${alignStyles[align]} ${className}`}>{children}</td>
+    <td className={`px-5 py-3 text-[13px] text-fg ${alignStyles[align]} ${className}`}>{children}</td>
   );
 }
 
@@ -264,17 +264,22 @@ export function Td({
  */
 export function TableCellPopover({
   value,
+  previewValue,
   emptyLabel = 'none',
   popoverTitle = 'Details',
   className = '',
+  hoverClassName = 'hover:bg-subtle/60',
   textClassName = '',
   /** 0 = always offer a popup when non-empty; default 44 = popup only for longer text (keeps short IDs plain). */
   minCharsForPopover = 44,
 }: {
   value: string;
+  previewValue?: string;
   emptyLabel?: string;
   popoverTitle?: string;
   className?: string;
+  /** Hover styling for the clickable preview button. */
+  hoverClassName?: string;
   /** Applied to the one-line preview span (e.g. font size). */
   textClassName?: string;
   minCharsForPopover?: number;
@@ -283,8 +288,9 @@ export function TableCellPopover({
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const trimmed = (value ?? '').trim();
+  const previewText = (previewValue ?? trimmed).trim();
   const isEmpty = trimmed.length === 0;
-  const preview = isEmpty ? emptyLabel : trimmed;
+  const preview = previewText.length === 0 ? emptyLabel : previewText;
   const canExpand =
     !isEmpty && (minCharsForPopover === 0 || trimmed.length > minCharsForPopover);
 
@@ -338,7 +344,7 @@ export function TableCellPopover({
             setOpen(true);
           }}
           aria-label={`View full ${popoverTitle}`}
-          className={`w-full max-w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40 cursor-pointer hover:bg-subtle/60 ${className}`}
+          className={`w-full max-w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40 cursor-pointer ${hoverClassName} ${className}`}
         >
           {line}
         </button>

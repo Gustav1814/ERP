@@ -237,8 +237,7 @@ export default function CompaniesPage() {
             Companies
           </h1>
           <p className="mt-2 max-w-xl text-sm text-muted">
-            All ingested companies from CRM handoff. Open any record to view contact details, project manager,
-            billing and pickup addresses, and the full order history.
+            Browse companies and open a record for details.
           </p>
         </div>
 
@@ -263,7 +262,8 @@ export default function CompaniesPage() {
               <col style={{ width: '10%' }} />
               <col style={{ width: '14%' }} />
               <col style={{ width: '12%' }} />
-              <col style={{ width: '13%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '1%' }} />
             </colgroup>
             <thead>
               <tr className="border-b border-divider bg-subtle/60">
@@ -274,12 +274,13 @@ export default function CompaniesPage() {
                 <Th>Latest Pickup</Th>
                 <Th>Volume (lbs)</Th>
                 <Th>Created</Th>
+                <Th className="w-10" align="right" />
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-14 text-center text-sm text-muted">
+                  <td colSpan={8} className="px-6 py-14 text-center text-sm text-muted">
                     No companies match the current search.
                   </td>
                 </tr>
@@ -355,8 +356,10 @@ export default function CompaniesPage() {
                       <Td>
                         <span className="inline-flex items-center gap-2 whitespace-nowrap text-xs text-muted">
                           {formatDate(company.created_at)}
-                          <ChevronRight size={14} className="text-muted/60 transition-colors group-hover:text-accent" />
                         </span>
+                      </Td>
+                      <Td align="right" className="pr-5">
+                        <ChevronRight size={16} className="text-muted/60 transition-colors group-hover:text-accent" />
                       </Td>
                     </tr>
                   );
@@ -448,7 +451,7 @@ function CompanyDetail({
     project_manager: company.project_manager ?? '',
     primary_email: company.primary_email ?? '',
     primary_phone: company.primary_phone ?? '',
-    customer_type: company.customer_type ?? 'commercial',
+    customer_type: company.customer_type ?? '',
     is_new: getCompanyType(company) === 'New',
     lead_channel: company.lead_channel ?? '',
     hear_about_us: company.hear_about_us ?? '',
@@ -491,9 +494,30 @@ function CompanyDetail({
         }))
       : [emptyAddress()],
   );
+  const [industryTypeOptions, setIndustryTypeOptions] = useState<string[]>([]);
   const latestPickupDate = getLatestPickupDate(company.orders);
   const overallVolumeLbs = Math.round(getCompanyOverallVolumeLbs(company, inventoryWeightByType));
-  const industryOptions = getIndustryOptions(company.customer_type);
+  const industryOptions = useMemo(() => {
+    const base = industryTypeOptions.length ? industryTypeOptions : getIndustryOptions(company.customer_type);
+    const current = String(editForm.customer_type ?? company.customer_type ?? '').trim();
+    if (current && !base.some((opt) => opt.toLowerCase() === current.toLowerCase())) {
+      return [current, ...base];
+    }
+    return base;
+  }, [industryTypeOptions, company.customer_type, editForm.customer_type]);
+
+  useEffect(() => {
+    const run = async () => {
+      try {
+        const json = await fetchJson('/api/v1/crm/settings/industry-types');
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        setIndustryTypeOptions(rows.map((r: { name?: string }) => String(r?.name ?? '').trim()).filter(Boolean));
+      } catch {
+        setIndustryTypeOptions([]);
+      }
+    };
+    void run();
+  }, []);
 
   useEffect(() => {
     setEditForm({
@@ -503,7 +527,7 @@ function CompanyDetail({
       project_manager: company.project_manager ?? '',
       primary_email: company.primary_email ?? '',
       primary_phone: company.primary_phone ?? '',
-      customer_type: company.customer_type ?? 'commercial',
+      customer_type: company.customer_type ?? '',
       is_new: getCompanyType(company) === 'New',
       lead_channel: company.lead_channel ?? '',
       hear_about_us: company.hear_about_us ?? '',
@@ -612,7 +636,7 @@ function CompanyDetail({
         primary_contact_name: toNullableString(company.primary_contact_name),
         primary_email: toNullableEmail(company.primary_email),
         primary_phone: toNullableString(company.primary_phone),
-        customer_type: toNullableString(editForm.customer_type) ?? company.customer_type ?? 'commercial',
+        customer_type: toNullableString(editForm.customer_type) ?? toNullableString(company.customer_type),
         lead_channel: toNullableString(company.lead_channel),
         hear_about_us: toNullableString(company.hear_about_us),
       };
@@ -749,7 +773,7 @@ function CompanyDetail({
           </button>
           <div>
             <p className="label-mono">Company #{company.id}</p>
-            <h1 className="font-display mt-1 text-3xl font-bold leading-tight tracking-tight text-fg">
+            <h1 className="font-display mt-1 text-3xl font-bold leading-tight tracking-tight text-fg uppercase">
               {company.name}
             </h1>
             <p className="mt-1 text-sm text-muted">
@@ -759,7 +783,6 @@ function CompanyDetail({
         </div>
 
         <div className="flex items-center gap-2">
-          <Pill tone={getCompanyType(company) === 'New' ? 'amber' : 'emerald'}>{getCompanyType(company)}</Pill>
           <button
             className="btn-secondary px-4 py-2 text-sm"
             onClick={() => {
@@ -1169,14 +1192,14 @@ function CompanyDetail({
           <table className="w-full min-w-[1300px] table-fixed border-collapse text-sm">
             <thead className="bg-subtle/60">
               <tr>
-                <Th className="w-[10%]">Order ID</Th>
-                <Th className="w-[14%]">User</Th>
-                <Th className="w-[18%]">User Email</Th>
-                <Th className="w-[12%]">User Phone</Th>
-                <Th className="w-[16%]">Pickup Address</Th>
-                <Th className="w-[10%]">Pickup Date</Th>
-                <Th className="w-[10%]">Pickup Summary</Th>
-                <Th className="w-[10%]">Inventory Details</Th>
+                <Th className="w-[10%] px-3">Order ID</Th>
+                <Th className="w-[14%] px-3">User</Th>
+                <Th className="w-[18%] px-3">User Email</Th>
+                <Th className="w-[12%] px-3">User Phone</Th>
+                <Th className="w-[16%] px-3">Pickup Address</Th>
+                <Th className="w-[10%] px-3">Pickup Date</Th>
+                <Th className="w-[10%] px-3">Pickup Summary</Th>
+                <Th className="w-[10%] px-3">Inventory Details</Th>
               </tr>
             </thead>
             <tbody>
@@ -1189,28 +1212,38 @@ function CompanyDetail({
               ) : (
                 company.orders.map((order) => {
                   const user = getOrderCompanyUser(company, order);
+                  const pickupAddress = getAddressLabelById(company, order.pickup_address_id);
                   return (
                     <tr key={order.id} className="border-t border-divider hover:bg-subtle">
-                      <Td className="align-middle">
+                      <Td className="align-middle px-3">
                         <div className="truncate font-semibold text-fg" title={order.source_order_id || '—'}>
                           {order.source_order_id || '—'}
                         </div>
                       </Td>
-                      <Td className="align-middle">
+                      <Td className="align-middle px-3">
                         <div className="truncate" title={user.name}>
                           {user.name}
                         </div>
                       </Td>
-                      <Td className="align-middle">
+                      <Td className="align-middle px-3">
                         <div className="truncate" title={user.email}>
                           {user.email}
                         </div>
                       </Td>
-                      <Td className="align-middle whitespace-nowrap">{formatPhone(user.phone)}</Td>
-                      <Td className="align-middle">{getAddressLabelById(company, order.pickup_address_id)}</Td>
-                      <Td className="align-middle whitespace-nowrap">{order.pickup_date ? formatDate(order.pickup_date) : '—'}</Td>
-                      <Td className="align-middle">{getPickupSummary(order)}</Td>
-                      <Td className="align-middle">
+                      <Td className="align-middle whitespace-nowrap px-3">{formatPhone(user.phone)}</Td>
+                      <Td className="align-middle px-3">
+                        <TableCellPopover
+                          value={pickupAddress}
+                          emptyLabel="—"
+                          popoverTitle="Pickup address"
+                          minCharsForPopover={0}
+                          className="w-full"
+                          textClassName="text-[13px]"
+                        />
+                      </Td>
+                      <Td className="align-middle whitespace-nowrap px-3">{order.pickup_date ? formatDate(order.pickup_date) : '—'}</Td>
+                      <Td className="align-middle px-3">{getPickupSummary(order)}</Td>
+                      <Td className="align-middle px-3">
                         <button
                           type="button"
                           className="text-xs font-semibold text-accent hover:underline"

@@ -26,12 +26,19 @@ class AdminAuthController extends Controller
             ], 401);
         }
 
-        $token = $user->createToken('erp-admin-login')->plainTextToken;
+        $token = $user->createToken('erp-login')->plainTextToken;
+
+        $roles = method_exists($user, 'getRoleNames') ? $user->getRoleNames()->values() : collect();
+        $permissions = method_exists($user, 'getAllPermissions')
+            ? $user->getAllPermissions()->pluck('name')->values()
+            : collect();
 
         return response()->json([
             'token' => $token,
             'email' => strtolower((string) $user->email),
-            'role' => 'admin',
+            'roles' => $roles,
+            'permissions' => $permissions,
+            'must_change_password' => (bool) ($user->must_change_password ?? false),
         ]);
     }
 }

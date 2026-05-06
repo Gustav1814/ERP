@@ -3,7 +3,14 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AdminAuthController;
+use App\Http\Controllers\Api\AuthLogoutController;
+use App\Http\Controllers\Api\AuthMeController;
+use App\Http\Controllers\Api\AuthPasswordController;
+use App\Http\Controllers\Api\Admin\RolesController as AdminRolesController;
+use App\Http\Controllers\Api\Admin\UsersController as AdminUsersController;
+use App\Http\Controllers\Api\Admin\ActivityLogsController as AdminActivityLogsController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
+use App\Http\Controllers\Api\Crm\IndustryTypeController;
 use App\Http\Controllers\Api\Crm\InventoryTypeController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
 use App\Http\Controllers\Api\Crm\IntakeController;
@@ -28,6 +35,9 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 
 Route::prefix('v1/auth')->group(function () {
     Route::post('/admin/login', [AdminAuthController::class, 'login']);
+    Route::middleware('auth:sanctum')->get('/me', [AuthMeController::class, 'show']);
+    Route::middleware('auth:sanctum')->post('/logout', [AuthLogoutController::class, 'store']);
+    Route::middleware('auth:sanctum')->post('/change-password', [AuthPasswordController::class, 'change']);
 });
 Route::prefix('v1/crm')->group(function () {
     Route::post('/intake', [IntakeController::class, 'store']);
@@ -35,32 +45,71 @@ Route::prefix('v1/crm')->group(function () {
 
 });
 Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
-   
-    Route::get('/intake/pending', [IntakeController::class, 'pending']);
-    Route::get('/intake/pending/{id}', [IntakeController::class, 'show']);
-    Route::post('/intake/pending/{id}/discard', [IntakeController::class, 'discard']);
-    Route::post('/import/commit', [ImportCommitController::class, 'store']);
-    Route::get('/companies/search', [CompanyLookupController::class, 'search']);
-    Route::get('/companies', [CompanyLookupController::class, 'index']);
-    Route::patch('/companies/{company}', [CompanyLookupController::class, 'update']);
-    Route::post('/orders', [OrderIngestController::class, 'store']);
-    Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
-    Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
-    Route::post('/orders/{order}/certificates', [OrderIngestController::class, 'uploadCertificates']);
-    Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
 
-    Route::get('/settings/services', [ServiceCatalogController::class, 'index']);
-    Route::post('/settings/services', [ServiceCatalogController::class, 'store']);
-    Route::patch('/settings/services/{service}', [ServiceCatalogController::class, 'update']);
-    Route::delete('/settings/services/{service}', [ServiceCatalogController::class, 'destroy']);
+    // Dashboard / intake
+    Route::middleware('permission:dashboard.view,sanctum')->group(function () {
+        Route::get('/intake/pending', [IntakeController::class, 'pending']);
+        Route::get('/intake/pending/{id}', [IntakeController::class, 'show']);
+        Route::post('/intake/pending/{id}/discard', [IntakeController::class, 'discard']);
+        Route::post('/import/commit', [ImportCommitController::class, 'store']);
+    });
 
-    Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
-    Route::post('/settings/inventory-types', [InventoryTypeController::class, 'store']);
-    Route::patch('/settings/inventory-types/{inventoryType}', [InventoryTypeController::class, 'update']);
-    Route::delete('/settings/inventory-types/{inventoryType}', [InventoryTypeController::class, 'destroy']);
+    // Companies
+    Route::middleware('permission:companies.view,sanctum')->group(function () {
+        Route::get('/companies/search', [CompanyLookupController::class, 'search']);
+        Route::get('/companies', [CompanyLookupController::class, 'index']);
+    });
+    Route::middleware('permission:companies.edit,sanctum')->group(function () {
+        Route::patch('/companies/{company}', [CompanyLookupController::class, 'update']);
+    });
 
-    Route::get('/settings/pickup-by', [PickupByOptionController::class, 'index']);
-    Route::post('/settings/pickup-by', [PickupByOptionController::class, 'store']);
-    Route::patch('/settings/pickup-by/{pickupByOption}', [PickupByOptionController::class, 'update']);
-    Route::delete('/settings/pickup-by/{pickupByOption}', [PickupByOptionController::class, 'destroy']);
+    // Orders
+    Route::middleware('permission:orders.view,sanctum')->group(function () {
+        Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
+    });
+    Route::middleware('permission:orders.edit,sanctum')->group(function () {
+        Route::post('/orders', [OrderIngestController::class, 'store']);
+        Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
+    });
+    Route::middleware('permission:orders.upload_certificates,sanctum')->group(function () {
+        Route::post('/orders/{order}/certificates', [OrderIngestController::class, 'uploadCertificates']);
+        Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
+    });
+
+    // Settings (CRM options used in ERP)
+    Route::middleware('permission:settings.view,sanctum')->group(function () {
+        Route::get('/settings/services', [ServiceCatalogController::class, 'index']);
+        Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
+        Route::get('/settings/pickup-by', [PickupByOptionController::class, 'index']);
+        Route::get('/settings/industry-types', [IndustryTypeController::class, 'index']);
+    });
+    Route::middleware('permission:settings.manage,sanctum')->group(function () {
+        Route::post('/settings/services', [ServiceCatalogController::class, 'store']);
+        Route::patch('/settings/services/{service}', [ServiceCatalogController::class, 'update']);
+        Route::delete('/settings/services/{service}', [ServiceCatalogController::class, 'destroy']);
+
+        Route::post('/settings/inventory-types', [InventoryTypeController::class, 'store']);
+        Route::patch('/settings/inventory-types/{inventoryType}', [InventoryTypeController::class, 'update']);
+        Route::delete('/settings/inventory-types/{inventoryType}', [InventoryTypeController::class, 'destroy']);
+
+        Route::post('/settings/pickup-by', [PickupByOptionController::class, 'store']);
+        Route::patch('/settings/pickup-by/{pickupByOption}', [PickupByOptionController::class, 'update']);
+        Route::delete('/settings/pickup-by/{pickupByOption}', [PickupByOptionController::class, 'destroy']);
+
+        Route::post('/settings/industry-types', [IndustryTypeController::class, 'store']);
+        Route::patch('/settings/industry-types/{industryType}', [IndustryTypeController::class, 'update']);
+        Route::delete('/settings/industry-types/{industryType}', [IndustryTypeController::class, 'destroy']);
+    });
+});
+
+Route::middleware(['auth:sanctum', 'super_admin'])->prefix('v1/admin')->group(function () {
+    Route::get('/users', [AdminUsersController::class, 'index']);
+    Route::post('/users', [AdminUsersController::class, 'store']);
+    Route::patch('/users/{user}', [AdminUsersController::class, 'update']);
+
+    Route::get('/roles', [AdminRolesController::class, 'index']);
+    Route::post('/roles', [AdminRolesController::class, 'store']);
+    Route::patch('/roles/{role}', [AdminRolesController::class, 'update']);
+
+    Route::get('/activity-logs', [AdminActivityLogsController::class, 'index']);
 });

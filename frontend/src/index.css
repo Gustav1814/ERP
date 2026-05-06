@@ -229,11 +229,7 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   box-shadow: 0 2px 8px var(--card-shadow), inset 0 1px 0 var(--card-shine);
 }
 [data-erp-theme="dark"] .modal-panel {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg-card) 88%, transparent),
-    color-mix(in srgb, var(--bg-card) 100%, transparent)
-  );
+  background: #0a0c16;
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--accent) 9%, transparent),
     0 28px 56px -12px var(--card-shadow),
@@ -245,7 +241,7 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   box-shadow: inset 0 1px 0 var(--card-shine);
 }
 [data-erp-theme="dark"] .modal-backdrop {
-  background: rgb(0 0 0 / 58%);
+  background: rgb(0 0 0 / 75%);
 }
 
 /* ─── BUTTONS ─── */
@@ -356,25 +352,24 @@ table tbody tr:hover td {
 
 /* ─── MODAL / POPOVER LAYER ─── */
 .modal-backdrop {
-  background: color-mix(in srgb, #000 52%, transparent);
-  backdrop-filter: blur(10px) saturate(1.05);
-  -webkit-backdrop-filter: blur(10px) saturate(1.05);
+  /* Opaque backdrop (no glass/blur). */
+  background: rgb(0 0 0 / 70%);
 }
 .modal-panel {
   border-radius: 1rem;
   border: 1px solid color-mix(in srgb, var(--glass-border) 55%, var(--divider));
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg-card) 96%, transparent),
-    var(--bg-card)
-  );
+  /* Opaque surface (no glass/blur). */
+  background: #ffffff;
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent),
     0 28px 56px -12px var(--card-shadow),
     0 0 80px -20px var(--glow-accent),
     inset 0 1px 0 var(--card-shine);
-  backdrop-filter: blur(24px) saturate(1.2);
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+}
+
+[data-erp-theme="dark"] .modal-panel {
+  /* Opaque dark surface for modal contents. */
+  background: #0a0c16;
 }
 
 @media (prefers-reduced-motion: reduce) {

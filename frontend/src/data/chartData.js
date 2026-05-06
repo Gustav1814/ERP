@@ -2,6 +2,8 @@ export const navItems = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'companies', label: 'Companies' },
   { id: 'orders', label: 'Orders' },
+  { id: 'users', label: 'User Management', superAdminOnly: true },
+  { id: 'activity', label: 'Activity Logs', superAdminOnly: true },
   { id: 'settings', label: 'Settings' },
 ];
 

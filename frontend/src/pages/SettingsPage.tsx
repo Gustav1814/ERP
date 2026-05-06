@@ -27,10 +27,17 @@ type PickupByItem = {
   sort_order: number;
 };
 
+type IndustryTypeItem = {
+  id: number;
+  name: string;
+  sort_order: number;
+};
+
 type DeleteTarget =
   | { kind: 'service'; id: number; name: string }
   | { kind: 'inventory'; id: number; name: string }
-  | { kind: 'pickupBy'; id: number; name: string };
+  | { kind: 'pickupBy'; id: number; name: string }
+  | { kind: 'industryType'; id: number; name: string };
 
 function ModalShell({
   title,
@@ -69,6 +76,7 @@ export default function SettingsPage({
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
   const [pickupByOptions, setPickupByOptions] = useState<PickupByItem[]>([]);
+  const [industryTypes, setIndustryTypes] = useState<IndustryTypeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [crmUnavailable, setCrmUnavailable] = useState(false);
@@ -85,9 +93,12 @@ export default function SettingsPage({
   const [pickupByModalOpen, setPickupByModalOpen] = useState(false);
   const [pickupByEditing, setPickupByEditing] = useState<PickupByItem | null>(null);
   const [pickupByName, setPickupByName] = useState('');
+  const [industryModalOpen, setIndustryModalOpen] = useState(false);
+  const [industryEditing, setIndustryEditing] = useState<IndustryTypeItem | null>(null);
+  const [industryName, setIndustryName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
-  const [activeSection, setActiveSection] = useState<'services' | 'inventory' | 'pickupBy'>('services');
+  const [activeSection, setActiveSection] = useState<'services' | 'inventory' | 'pickupBy' | 'industry'>('services');
 
   const loadSettings = async () => {
     setLoading(true);
@@ -102,6 +113,12 @@ export default function SettingsPage({
       setServices(Array.isArray(servicesJson?.data) ? servicesJson.data : []);
       setInventoryTypes(Array.isArray(inventoryJson?.data) ? inventoryJson.data : []);
       setPickupByOptions(Array.isArray(pickupByJson?.data) ? pickupByJson.data : []);
+      try {
+        const industryJson = await fetchJson('/api/v1/crm/settings/industry-types');
+        setIndustryTypes(Array.isArray(industryJson?.data) ? industryJson.data : []);
+      } catch {
+        setIndustryTypes([]);
+      }
     } catch (e) {
       if (CRM_OPTIONAL_MODE) {
         // Option B mode: keep ERP testable even when CRM APIs are not deployed yet.
@@ -109,6 +126,7 @@ export default function SettingsPage({
         setServices([]);
         setInventoryTypes([]);
         setPickupByOptions([]);
+        setIndustryTypes([]);
       } else {
         setError(e instanceof Error ? e.message : 'Unable to load settings.');
       }
@@ -120,6 +138,56 @@ export default function SettingsPage({
   useEffect(() => {
     void loadSettings();
   }, []);
+
+  const saveIndustryType = async () => {
+    const trimmed = industryName.trim();
+    if (!trimmed) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await fetchWithFallback(
+        industryEditing
+          ? `/api/v1/crm/settings/industry-types/${industryEditing.id}`
+          : '/api/v1/crm/settings/industry-types',
+        {
+          method: industryEditing ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: trimmed, sort_order: industryEditing?.sort_order ?? 0 }),
+        },
+      );
+      if (!res.ok) throw new Error('Unable to save industry type.');
+      const json = await res.json().catch(() => ({}));
+      const nextItem = json?.data ?? null;
+      setIndustryTypes((prev) => {
+        if (!nextItem) return prev;
+        const exists = prev.some((p) => p.id === nextItem.id);
+        const next = exists ? prev.map((p) => (p.id === nextItem.id ? nextItem : p)) : [nextItem, ...prev];
+        return [...next].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name));
+      });
+      setIndustryModalOpen(false);
+      setIndustryEditing(null);
+      setIndustryName('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to save industry type.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteIndustryType = async (target: { id: number; name: string }) => {
+    setSaving(true);
+    setError('');
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/settings/industry-types/${target.id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Unable to delete industry type.');
+      setIndustryTypes((prev) => prev.filter((p) => p.id !== target.id));
+      setDeleteTarget(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to delete industry type.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (loading) return;
@@ -241,6 +309,24 @@ export default function SettingsPage({
     setPickupByName('');
   };
 
+  const openIndustryCreateModal = () => {
+    setIndustryEditing(null);
+    setIndustryName('');
+    setIndustryModalOpen(true);
+  };
+
+  const openIndustryEditModal = (item: IndustryTypeItem) => {
+    setIndustryEditing(item);
+    setIndustryName(item.name);
+    setIndustryModalOpen(true);
+  };
+
+  const closeIndustryModal = () => {
+    setIndustryModalOpen(false);
+    setIndustryEditing(null);
+    setIndustryName('');
+  };
+
   const submitPickupBy = async () => {
     const name = pickupByName.trim();
     if (!name) return;
@@ -269,6 +355,38 @@ export default function SettingsPage({
       return;
     }
     closePickupByModal();
+    await loadSettings();
+    setSaving(false);
+  };
+
+  const submitIndustryType = async () => {
+    const name = industryName.trim();
+    if (!name) return;
+    setSaving(true);
+    setError('');
+    const res = await fetchWithFallback(
+      industryEditing
+        ? `/api/v1/crm/settings/industry-types/${industryEditing.id}`
+        : '/api/v1/crm/settings/industry-types',
+      {
+        method: industryEditing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          sort_order: industryEditing?.sort_order ?? 0,
+        }),
+      },
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setError(
+        json?.message ||
+          (industryEditing ? 'Unable to update industry type.' : 'Unable to create industry type.'),
+      );
+      setSaving(false);
+      return;
+    }
+    closeIndustryModal();
     await loadSettings();
     setSaving(false);
   };
@@ -338,13 +456,23 @@ export default function SettingsPage({
         setSaving(false);
         return;
       }
-    } else {
+    } else if (deleteTarget.kind === 'pickupBy') {
       const res = await fetchWithFallback(`/api/v1/crm/settings/pickup-by/${deleteTarget.id}`, {
         method: 'DELETE',
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         setError(json?.message || 'Unable to delete pickup by option.');
+        setSaving(false);
+        return;
+      }
+    } else {
+      const res = await fetchWithFallback(`/api/v1/crm/settings/industry-types/${deleteTarget.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json?.message || 'Unable to delete industry type.');
         setSaving(false);
         return;
       }
@@ -357,9 +485,7 @@ export default function SettingsPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Configuration"
         title="Settings"
-        description="Control your ERP appearance and the core CRM data options used across orders."
       />
 
       {error ? (
@@ -420,9 +546,9 @@ export default function SettingsPage({
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider pb-3">
             <div>
-              <h2 className="font-display text-xl font-semibold text-fg">CRM Data Model</h2>
+              <h2 className="font-display text-xl font-semibold text-fg">Order & Company Options</h2>
               <p className="mt-1 text-xs text-muted">
-                Configure the options referenced by orders and inventory flows.
+                Manage the lists used across orders and company records.
               </p>
             </div>
             <div className="inline-flex items-center gap-1 rounded-full border border-divider bg-subtle px-2 py-1 text-[11px] text-muted">
@@ -467,6 +593,17 @@ export default function SettingsPage({
               >
                 Pickup by
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection('industry')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  activeSection === 'industry'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                Industry types
+              </button>
             </div>
 
             {activeSection === 'services' ? (
@@ -487,7 +624,7 @@ export default function SettingsPage({
               >
                 Add Inventory
               </button>
-            ) : (
+            ) : activeSection === 'pickupBy' ? (
               <button
                 type="button"
                 className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
@@ -495,6 +632,15 @@ export default function SettingsPage({
                 disabled={crmUnavailable}
               >
                 Add Pickup By
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={openIndustryCreateModal}
+                disabled={crmUnavailable}
+              >
+                Add Industry Type
               </button>
             )}
           </div>
@@ -578,8 +724,50 @@ export default function SettingsPage({
               ) : (
                 <Empty label="No inventory types found." />
               )
-            ) : pickupByOptions.length ? (
-              pickupByOptions.map((item) => (
+            ) : activeSection === 'pickupBy' ? (
+              pickupByOptions.length ? (
+                <>
+                  <div className="rounded-xl border border-divider bg-subtle/40 px-3 py-2 text-xs text-muted">
+                    Used in <span className="font-semibold text-fg">Orders</span> → order details →{' '}
+                    <span className="font-semibold text-fg">Pickup By</span>.
+                    <a href="#/orders" className="ml-2 font-semibold text-accent hover:underline">
+                      Go to Orders
+                    </a>
+                  </div>
+                  {pickupByOptions.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
+                    >
+                      <span className="text-sm text-fg">{item.name}</span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                          onClick={() => openPickupByEditModal(item)}
+                          disabled={crmUnavailable}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="text-xs text-rose hover:underline"
+                          onClick={() =>
+                            setDeleteTarget({ kind: 'pickupBy', id: item.id, name: item.name })
+                          }
+                          disabled={crmUnavailable}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <Empty label="No pickup by options found." />
+              )
+            ) : industryTypes.length ? (
+              industryTypes.map((item) => (
                 <div
                   key={item.id}
                   className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
@@ -589,7 +777,7 @@ export default function SettingsPage({
                     <button
                       type="button"
                       className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
-                      onClick={() => openPickupByEditModal(item)}
+                      onClick={() => openIndustryEditModal(item)}
                       disabled={crmUnavailable}
                     >
                       Edit
@@ -598,7 +786,7 @@ export default function SettingsPage({
                       type="button"
                       className="text-xs text-rose hover:underline"
                       onClick={() =>
-                        setDeleteTarget({ kind: 'pickupBy', id: item.id, name: item.name })
+                        setDeleteTarget({ kind: 'industryType', id: item.id, name: item.name })
                       }
                       disabled={crmUnavailable}
                     >
@@ -608,7 +796,7 @@ export default function SettingsPage({
                 </div>
               ))
             ) : (
-              <Empty label="No pickup by options found." />
+              <Empty label="No industry types found." />
             )}
           </div>
         </Card>
@@ -737,6 +925,39 @@ export default function SettingsPage({
                 disabled={saving}
               >
                 {saving ? 'Saving...' : pickupByEditing ? 'Update Pickup By' : 'Create Pickup By'}
+              </button>
+            </div>
+          </div>
+        </ModalShell>
+      ) : null}
+
+      {industryModalOpen ? (
+        <ModalShell
+          title={industryEditing ? 'Edit industry type' : 'Add industry type'}
+          subtitle="Manage industry types used on company records."
+          onClose={closeIndustryModal}
+        >
+          <div className="space-y-4">
+            <div>
+              <label className="label-mono">Industry Type</label>
+              <input
+                value={industryName}
+                onChange={(e) => setIndustryName(e.target.value)}
+                placeholder="e.g. Technology"
+                className="input-surface mt-1 w-full"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={closeIndustryModal}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void submitIndustryType()}
+                disabled={saving}
+              >
+                {saving ? 'Saving...' : industryEditing ? 'Update Industry Type' : 'Create Industry Type'}
               </button>
             </div>
           </div>

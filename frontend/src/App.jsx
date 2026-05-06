@@ -47,14 +47,19 @@ import PushStatusPage from './pages/PushStatusPage';
 import FieldMappingPage from './pages/FieldMappingPage';
 import SettingsPage from './pages/SettingsPage';
 import LoginPage from './pages/LoginPage';
+import UserManagementPage from './pages/UserManagementPage';
+import ActivityLogsPage from './pages/ActivityLogsPage';
+import ChangePasswordPage from './pages/ChangePasswordPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 
 const AUTH_FLAG_KEY = 'erp_auth_flag';
 const AUTH_EMAIL_KEY = 'erp_auth_email';
 const AUTH_TOKEN_KEY = 'erp_auth_token';
+const AUTH_ME_KEY = 'erp_auth_me';
 const THEME_KEY = 'erp_theme_mode';
 const DEFAULT_NAV = 'dashboard';
 const LOGIN_ROUTE = 'login';
+const CHANGE_PASSWORD_ROUTE = 'change-password';
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
 
 function getHashRoute() {
@@ -65,12 +70,14 @@ function getHashRoute() {
 
 function getActiveNavFromHash() {
   const route = getHashRoute();
-  if (!route || route === LOGIN_ROUTE) return DEFAULT_NAV;
+  if (!route || route === LOGIN_ROUTE || route === CHANGE_PASSWORD_ROUTE) return DEFAULT_NAV;
   const section = route.split('/')[0];
   const validRoutes = new Set([
     'dashboard',
     'companies',
     'orders',
+    'users',
+    'activity',
     'tokens',
     'idempotency',
     'push',
@@ -186,30 +193,19 @@ function KpiCard({ card, t, darkMode, index }) {
   );
 }
 
-function OrderStatusCard({ t, pieData }) {
-  const safePieData = pieData?.length
-    ? pieData
-    : [
-        { name: 'New', value: 0, color: t.amber },
-        { name: 'In Progress', value: 0, color: t.chartB },
-        { name: 'Completed', value: 0, color: t.green },
-      ];
-  const total = safePieData.reduce((sum, d) => sum + d.value, 0);
-  const completedValue = safePieData.find((item) => item.name.toLowerCase().includes('completed'))?.value ?? 0;
-  const completedRate = total > 0 ? Math.round((completedValue / total) * 100) : 0;
+function IndustryTypesCard({ t, items }) {
+  const safeItems = Array.isArray(items) && items.length ? items : [{ name: 'Unassigned', value: 0, color: t.border }];
+  const total = safeItems.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
 
   return (
     <div className="glass-card animate-order-float rounded-2xl p-6">
       <div className="mb-4 flex items-center justify-between">
         <div>
-          <h3 className="mb-1 text-sm font-semibold" style={{ color: t.text }}>Order Status</h3>
-          <p className="text-xs" style={{ color: t.textSecondary }}>Distribution this week</p>
+          <h3 className="mb-1 text-sm font-semibold" style={{ color: t.text }}>Industry types</h3>
+          <p className="text-xs" style={{ color: t.textSecondary }}>Companies by industry</p>
         </div>
-        <div
-          className="rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider"
-          style={{ color: t.green, backgroundColor: `${t.green}18` }}
-        >
-          {completedRate}% complete
+        <div className="text-xs font-semibold tabular-nums" style={{ color: t.textSecondary }}>
+          Total {total}
         </div>
       </div>
       <div className="flex items-center justify-center">
@@ -217,7 +213,7 @@ function OrderStatusCard({ t, pieData }) {
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
-                data={safePieData}
+                data={safeItems}
                 cx="50%"
                 cy="50%"
                 innerRadius={52}
@@ -229,7 +225,7 @@ function OrderStatusCard({ t, pieData }) {
                 stroke={t.bgCard}
                 strokeWidth={3}
               >
-                {safePieData.map((entry) => (
+                {safeItems.map((entry) => (
                   <Cell key={entry.name} fill={entry.color} />
                 ))}
               </Pie>
@@ -256,20 +252,20 @@ function OrderStatusCard({ t, pieData }) {
           </ResponsiveContainer>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <span className="text-3xl font-extrabold" style={{ color: t.text }}>{total}</span>
-            <span className="text-[10px] uppercase tracking-wider" style={{ color: t.textSecondary }}>Total</span>
+            <span className="text-[10px] uppercase tracking-wider" style={{ color: t.textSecondary }}>Companies</span>
           </div>
         </div>
       </div>
       <div className="mt-4 space-y-3">
-        {safePieData.map((item) => (
+        {safeItems.map((item) => (
           <div key={item.name} className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
                 <span style={{ color: t.text }}>{item.name}</span>
               </div>
-              <span className="font-semibold" style={{ color: t.textSecondary }}>
-                {item.value} ({Math.round((item.value / total) * 100)}%)
+              <span className="font-semibold tabular-nums" style={{ color: t.textSecondary }}>
+                {item.value}{total > 0 ? ` (${Math.round((item.value / total) * 100)}%)` : ''}
               </span>
             </div>
             <div className="h-1.5 rounded-full" style={{ backgroundColor: `${t.border}` }}>
@@ -321,6 +317,15 @@ export default function App() {
     if (typeof window === 'undefined') return '';
     return window.localStorage.getItem(AUTH_EMAIL_KEY) ?? '';
   });
+  const [authMe, setAuthMe] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.localStorage.getItem(AUTH_ME_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
   const [accentId, setAccentIdState] = useState(() => {
     if (typeof window === 'undefined') return DEFAULT_ACCENT_ID;
     return normalizeAccentId(window.localStorage.getItem(THEME_ACCENT_KEY));
@@ -362,9 +367,43 @@ export default function App() {
   }, [isAuthenticated, activeNav]);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
+    const hydrate = async () => {
+      try {
+        const json = await fetchJson('/api/v1/auth/me');
+        const data = json?.data ?? null;
+        setAuthMe(data);
+        if (typeof window !== 'undefined') window.localStorage.setItem(AUTH_ME_KEY, JSON.stringify(data ?? null));
+        if (data?.must_change_password) {
+          navigateToRoute(CHANGE_PASSWORD_ROUTE);
+        }
+      } catch {
+        // Token invalid or expired.
+        if (typeof window !== 'undefined') {
+          window.localStorage.removeItem(AUTH_FLAG_KEY);
+          window.localStorage.removeItem(AUTH_EMAIL_KEY);
+          window.localStorage.removeItem(AUTH_TOKEN_KEY);
+          window.localStorage.removeItem(AUTH_ME_KEY);
+        }
+        setIsAuthenticated(false);
+        setUserEmail('');
+        setAuthMe(null);
+      }
+    };
+    void hydrate();
+  }, [isAuthenticated]);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
-  }, [darkMode]);
+    
+    // Apply theme variables globally so that portals (like modals) receive them
+    document.documentElement.setAttribute('data-erp-theme', darkMode ? 'dark' : 'light');
+    Object.entries(cssVars).forEach(([key, value]) => {
+      document.documentElement.style.setProperty(key, value);
+    });
+    document.body.style.backgroundColor = t.bg;
+  }, [darkMode, cssVars, t.bg]);
 
   const handleNavChange = (nextNav) => {
     setActiveNav(nextNav);
@@ -399,9 +438,17 @@ export default function App() {
     }
     setUserEmail(accountEmail);
     setIsAuthenticated(true);
+    const meData = {
+      email: accountEmail,
+      roles: Array.isArray(payload?.roles) ? payload.roles : [],
+      permissions: Array.isArray(payload?.permissions) ? payload.permissions : [],
+      must_change_password: !!payload?.must_change_password,
+    };
+    setAuthMe(meData);
+    if (typeof window !== 'undefined') window.localStorage.setItem(AUTH_ME_KEY, JSON.stringify(meData));
     const nextNav = getActiveNavFromHash();
     setActiveNav(nextNav);
-    navigateToRoute(nextNav);
+    navigateToRoute(meData.must_change_password ? CHANGE_PASSWORD_ROUTE : nextNav);
     return null;
   };
 
@@ -410,11 +457,19 @@ export default function App() {
       window.localStorage.removeItem(AUTH_FLAG_KEY);
       window.localStorage.removeItem(AUTH_EMAIL_KEY);
       window.localStorage.removeItem(AUTH_TOKEN_KEY);
+      window.localStorage.removeItem(AUTH_ME_KEY);
     }
     setIsAuthenticated(false);
     setUserEmail('');
+    setAuthMe(null);
     navigateToRoute(LOGIN_ROUTE);
   };
+
+  const isSuperAdmin = Array.isArray(authMe?.roles) && authMe.roles.includes('Super Admin');
+  const visibleNavItems = useMemo(
+    () => navItems.filter((i) => !i.superAdminOnly || isSuperAdmin),
+    [isSuperAdmin],
+  );
 
   const renderPage = () => {
     switch (activeNav) {
@@ -422,6 +477,10 @@ export default function App() {
         return <CompaniesPage />;
       case 'orders':
         return <OrdersPage />;
+      case 'users':
+        return <UserManagementPage />;
+      case 'activity':
+        return <ActivityLogsPage />;
       case 'tokens':
         return <HandoffTokensPage />;
       case 'idempotency':
@@ -463,14 +522,31 @@ export default function App() {
               ].join(', '),
         }}
       />
-      <Sidebar navItems={navItems} activeNav={activeNav} setActiveNav={handleNavChange} t={t} />
+      <Sidebar navItems={visibleNavItems} activeNav={activeNav} setActiveNav={handleNavChange} t={t} />
 
       <main className="relative z-10 flex flex-1 flex-col overflow-auto">
         <div className="px-6">
           <TopBar darkMode={darkMode} setDarkMode={setDarkMode} t={t} userEmail={userEmail} onLogout={handleLogout} />
         </div>
 
-        <div className="flex-1 overflow-auto px-6 pb-6">{renderPage()}</div>
+        <div className="flex-1 overflow-auto px-6 pb-6">
+          {getHashRoute() === CHANGE_PASSWORD_ROUTE && authMe?.must_change_password ? (
+            <ChangePasswordPage
+              onDone={async () => {
+                try {
+                  const json = await fetchJson('/api/v1/auth/me');
+                  const data = json?.data ?? null;
+                  setAuthMe(data);
+                  if (typeof window !== 'undefined') window.localStorage.setItem(AUTH_ME_KEY, JSON.stringify(data ?? null));
+                } finally {
+                  navigateToRoute(DEFAULT_NAV);
+                }
+              }}
+            />
+          ) : (
+            renderPage()
+          )}
+        </div>
       </main>
     </div>
     )
@@ -519,14 +595,23 @@ function DashboardPage({ t, darkMode }) {
     const orders = companies.flatMap((company) =>
       (Array.isArray(company?.orders) ? company.orders : []).map((order) => ({
         ...order,
+        company_id: order?.company_id ?? company?.id ?? null,
         company_name: company?.name ?? 'Unknown company',
+        company_customer_type: company?.customer_type ?? '',
       })),
     );
 
-    const estimateTotal = orders.reduce((sum, order) => sum + Number(order?.estimate_value ?? 0), 0);
     const inProgress = orders.filter((order) => String(order?.status ?? '') === 'in_progress').length;
     const completed = orders.filter((order) => String(order?.status ?? '') === 'completed').length;
     const newCompanies = companies.filter((company) => company?.is_new === true || company?.is_new === 1).length;
+    const now = Date.now();
+    const newFromCrm24h = orders.filter((order) => {
+      const source = String(order?.source_system ?? '').toLowerCase();
+      if (!source.includes('crm')) return false;
+      const createdMs = new Date(String(order?.created_at ?? '')).getTime();
+      if (!Number.isFinite(createdMs)) return false;
+      return now - createdMs <= 24 * 60 * 60 * 1000;
+    }).length;
 
     const last7Days = Array.from({ length: 7 }, (_, idx) => {
       const d = new Date();
@@ -552,17 +637,28 @@ function DashboardPage({ t, darkMode }) {
       .slice(0, 5)
       .map((order) => ({
         id: order?.source_order_id || `ERP-${order?.id ?? ''}`,
+        orderId: order?.id ?? null,
+        companyId: order?.company_id ?? null,
         company: order?.company_name ?? 'Unknown company',
-        orders: Number(order?.quantity ?? 1) || 1,
-        status: String(order?.status ?? 'pending'),
+        industryType: String((order?.company_customer_type ?? order?.customer_type ?? '') || ''),
         time: relativeTimeFromIso(String(order?.created_at ?? '')),
       }));
 
-    const statusData = [
-      { name: 'New', value: orders.filter((o) => o?.status === 'new').length, color: t.amber },
-      { name: 'In Progress', value: inProgress, color: t.chartB },
-      { name: 'Completed', value: completed, color: t.green },
-    ];
+    const industryCounts = new Map();
+    for (const c of companies) {
+      const raw = String(c?.customer_type ?? '').trim();
+      const label = raw ? raw : 'Unassigned';
+      industryCounts.set(label, (industryCounts.get(label) ?? 0) + 1);
+    }
+    const palette = [t.chartA, t.chartB, t.chartC, t.chartD, t.accent, t.green, t.amber];
+    const sortedIndustries = [...industryCounts.entries()].sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
+    const top = sortedIndustries.slice(0, 6);
+    const rest = sortedIndustries.slice(6);
+    const otherValue = rest.reduce((sum, i) => sum + i.value, 0);
+    const industryData = [...top, ...(otherValue > 0 ? [{ name: 'Other', value: otherValue }] : [])].map((i, idx) => ({
+      ...i,
+      color: palette[idx % palette.length],
+    }));
 
     const kpiCardsLive = [
       {
@@ -582,32 +678,32 @@ function DashboardPage({ t, darkMode }) {
         points: last7Days.map((d) => ({ y: d.committed })),
       },
       {
-        label: 'Pending',
-        value: pendingIntakes.length,
+        label: 'Completed',
+        value: completed,
+        delta: 0,
+        icon: CheckCircle2,
+        color: t.green,
+        points: last7Days.map((d) => ({ y: d.committed })),
+      },
+      {
+        label: 'New (24h)',
+        value: newFromCrm24h,
         delta: 0,
         icon: Clock,
         color: t.amber,
         points: last7Days.map((d) => ({ y: d.crm })),
       },
-      {
-        label: 'Revenue',
-        value: formatMoneyCompact(estimateTotal),
-        delta: 0,
-        icon: Zap,
-        color: t.chartD,
-        points: last7Days.map((d) => ({ y: d.committed })),
-      },
     ];
 
     return {
       orders,
-      estimateTotal,
       inProgress,
       completed,
       newCompanies,
+      newFromCrm24h,
       importFlowData: last7Days.map(({ day, crm, validated, committed }) => ({ day, crm, validated, committed })),
       recentOrders,
-      statusData,
+      industryData,
       kpiCardsLive,
     };
   }, [companies, pendingIntakes, t.amber, t.green, t.chartA, t.chartB, t.chartC, t.chartD]);
@@ -624,9 +720,6 @@ function DashboardPage({ t, darkMode }) {
           <h1 className="font-display text-3xl font-extrabold tracking-tight" style={{ color: t.text }}>
             Dashboard
           </h1>
-          <p className="mt-1 text-sm" style={{ color: t.textSecondary }}>
-            Overview of your business operations and performance.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-medium" style={{ color: t.textSecondary }}>
@@ -702,88 +795,20 @@ function DashboardPage({ t, darkMode }) {
           </div>
         </GlassPanel>
 
-        {/* Donut */}
-        <OrderStatusCard t={t} pieData={dashboardData.statusData} />
-      </div>
-
-      {/* ── Info Cards Row ── */}
-      <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Companies */}
-        <GlassPanel animate delay={0}>
-          <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ backgroundColor: `${t.accent}12` }}>
-              <Building2 size={15} style={{ color: t.accent }} />
-            </div>
-            <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Companies</h3>
-          </div>
-          <div className="flex justify-between border-t pt-4" style={{ borderColor: t.border }}>
-            {[
-              { label: 'Active', value: Math.max(companies.length - dashboardData.newCompanies, 0), color: t.green },
-              { label: 'New', value: dashboardData.newCompanies, color: t.chartA },
-              { label: 'Pending', value: pendingIntakes.length, color: t.amber },
-            ].map((item) => (
-              <div key={item.label} className="text-center">
-                <div className="text-2xl font-extrabold" style={{ color: item.color }}>{item.value}</div>
-                <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>{item.label}</div>
-              </div>
-            ))}
-          </div>
-        </GlassPanel>
-
-        {/* Pipeline Status */}
-        <GlassPanel animate delay={1}>
-          <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ backgroundColor: `${t.green}12` }}>
-              <CheckCircle2 size={15} style={{ color: t.green }} />
-            </div>
-            <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Pipeline</h3>
-          </div>
-          <div className="space-y-2">
-            {[
-              { label: 'Completed', value: dashboardData.completed, color: t.green },
-              { label: 'In Progress', value: dashboardData.inProgress, color: t.amber },
-              { label: 'Pending', value: pendingIntakes.length, color: t.accent },
-            ].map((item) => (
-              <div key={item.label} className="flex items-center justify-between rounded-lg px-3 py-2" style={{ backgroundColor: `${item.color}08` }}>
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
-                  <span className="text-xs font-medium" style={{ color: t.text }}>{item.label}</span>
-                </div>
-                <span className="text-sm font-bold tabular-nums" style={{ color: item.color }}>{item.value}</span>
-              </div>
-            ))}
-          </div>
-        </GlassPanel>
-
-        {/* Key Metrics */}
-        <GlassPanel animate delay={2}>
-          <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ backgroundColor: `${t.chartB}12` }}>
-              <Zap size={15} style={{ color: t.chartB }} />
-            </div>
-            <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Metrics</h3>
-          </div>
-          <div className="space-y-2">
-            {[
-              { label: 'Total Companies', value: String(companies.length) },
-              { label: 'Total Orders', value: String(dashboardData.orders.length) },
-              { label: 'Pending Intake', value: String(pendingIntakes.length) },
-              { label: 'Est. Revenue', value: formatMoneyCompact(dashboardData.estimateTotal) },
-            ].map((s) => (
-              <div key={s.label} className="flex items-center justify-between rounded-lg border px-3 py-2" style={{ borderColor: t.border }}>
-                <span className="text-xs" style={{ color: t.textSecondary }}>{s.label}</span>
-                <span className="text-xs font-bold tabular-nums" style={{ color: t.text }}>{s.value}</span>
-              </div>
-            ))}
-          </div>
-        </GlassPanel>
+        {/* Industry */}
+        <IndustryTypesCard t={t} items={dashboardData.industryData} />
       </div>
 
       {/* ── Recent Orders ── */}
       <GlassPanel>
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Recent Orders</h3>
-          <button type="button" className="flex items-center gap-1 text-xs font-semibold hover:opacity-80" style={{ color: t.accent }}>
+          <button
+            type="button"
+            onClick={() => navigateToRoute('orders')}
+            className="flex items-center gap-1 text-xs font-semibold hover:opacity-80"
+            style={{ color: t.accent }}
+          >
             View all <ArrowRight size={13} />
           </button>
         </div>
@@ -793,7 +818,7 @@ function DashboardPage({ t, darkMode }) {
               <tr className="table-head-row">
                 <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>Company</th>
                 <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>Order</th>
-                <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>Status</th>
+                <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>Industry</th>
                 <th className="px-4 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.textSecondary }}>Time</th>
               </tr>
             </thead>
@@ -801,15 +826,32 @@ function DashboardPage({ t, darkMode }) {
               {dashboardData.recentOrders.map((item) => (
                 <tr key={item.id}>
                   <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="flex items-center gap-2 text-left hover:opacity-90"
+                      onClick={() => item.companyId && navigateToRoute(`companies/${item.companyId}`)}
+                    >
                       <div className="flex h-6 w-6 items-center justify-center rounded-md" style={{ backgroundColor: `${t.accent}10` }}>
                         <Building2 size={12} style={{ color: t.accent }} />
                       </div>
                       <span className="font-semibold" style={{ color: t.text }}>{item.company}</span>
-                    </div>
+                    </button>
                   </td>
-                  <td className="px-4 py-2.5 font-mono" style={{ color: t.textSecondary }}>{item.id}</td>
-                  <td className="px-4 py-2.5"><StatusBadge status={item.status} t={t} /></td>
+                  <td className="px-4 py-2.5">
+                    <button
+                      type="button"
+                      className="font-mono hover:underline"
+                      style={{ color: t.textSecondary }}
+                      onClick={() =>
+                        item.companyId && item.orderId && navigateToRoute(`companies/${item.companyId}/order/${item.orderId}`)
+                      }
+                    >
+                      {item.id}
+                    </button>
+                  </td>
+                  <td className="px-4 py-2.5" style={{ color: t.textSecondary }}>
+                    {item.industryType ? item.industryType : '—'}
+                  </td>
                   <td className="px-4 py-2.5 text-right" style={{ color: t.textSecondary }}>{item.time}</td>
                 </tr>
               ))}

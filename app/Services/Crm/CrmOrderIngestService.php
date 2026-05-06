@@ -181,7 +181,8 @@ class CrmOrderIngestService
             'project_manager' => data_get($payload, 'company.project_manager'),
             'primary_email' => data_get($payload, 'company.primary_email'),
             'primary_phone' => data_get($payload, 'company.primary_phone'),
-            'customer_type' => data_get($payload, 'company.customer_type'),
+            // Industry type is managed in ERP (not imported from CRM).
+            'customer_type' => null,
             'lead_channel' => data_get($payload, 'company.lead_channel'),
             'hear_about_us' => data_get($payload, 'company.hear_about_us'),
             'is_new' => true,

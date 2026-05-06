@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import {
   BarChart3, Building2, ChevronLeft, ChevronRight, GitMerge, Key,
-  LayoutDashboard, ListOrdered, Settings, Shield, Workflow,
+  LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Users, Workflow,
 } from 'lucide-react';
 
 const iconMap = {
   dashboard: LayoutDashboard, companies: Building2, orders: ListOrdered,
   tokens: Key, idempotency: Shield, push: Workflow, mapping: GitMerge, settings: Settings,
+  users: Users, activity: ScrollText,
 };
 
 export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
@@ -93,31 +94,6 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
             );
           })}
         </nav>
-      </div>
-
-      {/* Status */}
-      <div className="px-2 pb-3">
-        <div
-          className={`rounded-xl p-3 ${collapsed ? 'flex justify-center' : ''}`}
-          style={{
-            background: `color-mix(in srgb, ${t.bgSidebarActive} 85%, transparent)`,
-            border: `1px solid ${t.glassBorder}`,
-            boxShadow: `inset 0 1px 0 color-mix(in srgb, ${t.cardShine} 40%, transparent)`,
-            backdropFilter: 'blur(8px)',
-          }}
-        >
-          <div className={`flex items-center ${collapsed ? '' : 'gap-2'}`}>
-            <div
-              className="h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: t.green, boxShadow: `0 0 6px ${t.green}`, animation: 'pulse 2s infinite' }}
-            />
-            {!collapsed && (
-              <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: t.sidebarText }}>
-                Systems Online
-              </span>
-            )}
-          </div>
-        </div>
       </div>
 
       {/* Collapse toggle */}

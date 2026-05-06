@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Filter, Search } from 'lucide-react';
+import { ChevronRight, Download, Filter, Search } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, Pill, TableCellPopover, TableShell, Td, Th } from '../components/ui';
 import { fetchJson } from '../lib/api';
@@ -75,13 +75,24 @@ function fmtDate(d: string) {
   return date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
 }
 
-const STATUS_FILTERS: Array<{ key: 'all' | ErpOrder['status']; label: string }> = [
-  { key: 'all', label: 'All' },
-  { key: 'new', label: 'New' },
-  { key: 'in_progress', label: 'In progress' },
-  { key: 'completed', label: 'Completed' },
-  { key: 'cancelled', label: 'Cancelled' },
-];
+function normalizeCrmOrderStatus(rawStatus: unknown, rawQualifyStatus: unknown): ErpOrder['status'] {
+  const status = String(rawStatus ?? '').trim().toLowerCase();
+  const qualify = String(rawQualifyStatus ?? '').trim().toLowerCase();
+
+  // CRM sometimes surfaces "Scheduled / Completed" in different fields.
+  // Sometimes the CRM may provide combined strings like "scheduled · completed".
+  const hasCompleted = status.includes('completed') || qualify.includes('completed');
+  const hasScheduled = status.includes('scheduled') || qualify.includes('scheduled');
+
+  // Completed should win over scheduled.
+  if (hasCompleted) return 'completed';
+  if (hasScheduled) return 'in_progress';
+
+  if (status === 'in_progress' || status === 'new' || status === 'cancelled') return status;
+  return 'new';
+}
+
+const STATUS_FILTERS: Array<{ key: 'all'; label: string }> = [{ key: 'all', label: 'All' }];
 
 export default function OrdersPage() {
   const [rows, setRows] = useState<OrderRow[]>([]);
@@ -138,7 +149,7 @@ export default function OrdersPage() {
             estimate_value: Number(order?.estimate_value ?? 0),
             pickup_cost: Number(order?.pickup_cost ?? 0),
             pickup_cost_status: String(order?.pickup_cost_status ?? 'pending'),
-            status: String(order?.status ?? 'new'),
+            status: normalizeCrmOrderStatus(order?.status, order?.qualify_status),
             qualify_status: String(order?.qualify_status ?? 'pending'),
             start_date: String(order?.start_date ?? ''),
             pickup_date: String(order?.pickup_date ?? ''),
@@ -163,18 +174,9 @@ export default function OrdersPage() {
     return rows.filter((r) => {
       if (status !== 'all' && r.status !== status) return false;
       if (!q) return true;
-      const title = String(r.title ?? '').toLowerCase();
       const companyName = String(r.company_name ?? '').toLowerCase();
       const sourceOrderId = String(r.source_order_id ?? '').toLowerCase();
-      const equipment = String(r.type_of_equipment ?? '').toLowerCase();
-      const services = normalizeManualServices(r.crm_payload_json).join(' ').toLowerCase();
-      return (
-        title.includes(q) ||
-        companyName.includes(q) ||
-        sourceOrderId.includes(q) ||
-        equipment.includes(q) ||
-        services.includes(q)
-      );
+      return companyName.includes(q) || sourceOrderId.includes(q);
     });
   }, [search, status, rows]);
 
@@ -184,11 +186,18 @@ export default function OrdersPage() {
   );
 
   const totals = useMemo(() => {
+    const now = Date.now();
     const total = rows.length;
-    const active = rows.filter((r) => r.status === 'in_progress').length;
-    const pending = rows.filter((r) => r.qualify_status === 'pending').length;
-    const value = rows.reduce((a, r) => a + r.estimate_value, 0);
-    return { total, active, pending, value };
+    const completed = rows.filter((r) => r.status === 'completed').length;
+    const newFromCrm24h = rows.filter((r) => {
+      const source = String((r as any)?.source_system ?? '').toLowerCase();
+      const isCrm = source.includes('crm');
+      if (!isCrm) return false;
+      const createdMs = new Date(String((r as any)?.created_at ?? '')).getTime();
+      if (!Number.isFinite(createdMs)) return false;
+      return now - createdMs <= 24 * 60 * 60 * 1000;
+    }).length;
+    return { total, completed, newFromCrm24h };
   }, [rows]);
 
   if (selectedOrder) {
@@ -199,7 +208,7 @@ export default function OrdersPage() {
         onBack={() => setSelectedOrderId(null)}
         crossLinks={
           <a
-            href={`#/companies/${selectedOrder.company_id}/order/${selectedOrder.id}`}
+            href={`#/companies/${selectedOrder.company_id}`}
             className="btn-secondary px-3 py-1.5 text-xs"
           >
             Company record
@@ -238,26 +247,14 @@ export default function OrdersPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Order Management"
         title="Orders"
-        description="Track every order across your pipeline — from intake through completion. Filter, search, and drill into details."
-        actions={
-          <>
-            <button className="btn-secondary flex items-center gap-2 text-sm">
-              <Filter size={14} /> Filters
-            </button>
-            <button className="btn-primary flex items-center gap-2 text-sm">
-              <Download size={14} /> Export
-            </button>
-          </>
-        }
+        description="View, search, and manage orders."
       />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <KpiTile label="Total orders" value={String(totals.total)} tone="accent" />
-        <KpiTile label="In progress" value={String(totals.active)} tone="sky" />
-        <KpiTile label="Pending qualify" value={String(totals.pending)} tone="amber" />
-        <KpiTile label="Estimate value" value={money(totals.value)} tone="emerald" />
+        <KpiTile label="Completed" value={String(totals.completed)} tone="emerald" />
+        <KpiTile label="New (24h)" value={String(totals.newFromCrm24h)} tone="amber" />
       </div>
 
       <Card padded={false}>
@@ -267,7 +264,7 @@ export default function OrdersPage() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by order, company, or equipment…"
+              placeholder="Search by order ID or company…"
               className="w-full bg-transparent py-2.5 text-sm text-fg outline-none placeholder:text-muted"
             />
           </div>
@@ -288,45 +285,42 @@ export default function OrdersPage() {
           </div>
         </div>
 
-        <TableShell tableClassName="text-[13px] table-fixed">
+        <TableShell tableClassName="text-[13px] table-fixed font-medium">
           <thead>
             <tr>
               <Th className="w-[160px]">Order</Th>
               <Th className="w-[240px]">Company</Th>
-              <Th className="w-[320px]">Services</Th>
+              <Th className="w-[260px]">Services</Th>
               <Th className="w-[90px]" align="right">Volume</Th>
-              <Th className="w-[190px]">Dates</Th>
-              <Th className="w-[90px]" align="right">Open</Th>
+              <Th className="w-[170px]">Dates</Th>
+              <Th className="w-10" align="right" />
             </tr>
           </thead>
           <tbody>
             {filtered.map((r) => {
               const serviceLabels = stripEquipmentOnlyServiceLabel(
-                sortServiceLabelsByCatalogOrder(
-                  normalizeManualServices(r.crm_payload_json),
-                  serviceCatalogOrder,
-                ),
+                sortServiceLabelsByCatalogOrder(normalizeManualServices(r.crm_payload_json), serviceCatalogOrder),
                 r.type_of_equipment,
               );
               const serviceText = serviceLabels.join(' · ');
-              const fromInv = computeVolumeLbsFromOrderPayload(
-                r.crm_payload_json ?? null,
-                inventoryWeightByType,
-              );
+              const servicePreview =
+                serviceLabels.length > 2
+                  ? `${serviceLabels.slice(0, 2).join(' · ')} + ${serviceLabels.length - 2} more`
+                  : serviceText;
+
+              const fromInv = computeVolumeLbsFromOrderPayload(r.crm_payload_json ?? null, inventoryWeightByType);
               const q = Number(r.quantity);
               const volumeDisplay =
                 fromInv > 0 ? String(Math.round(fromInv)) : Number.isFinite(q) && q > 0 ? String(Math.round(q)) : '—';
               return (
               <tr
                 key={r.id}
-                className="align-middle transition-colors hover:bg-subtle/60"
+                className="align-middle transition-colors hover:bg-subtle/60 cursor-pointer"
+                onClick={() => setSelectedOrderId(r.id)}
               >
                 <Td className="w-[160px] align-middle">
-                  <div className="truncate font-mono text-[13px] font-bold tracking-tight text-fg">
+                  <div className="truncate text-[13px] font-medium text-fg">
                     {r.source_order_id || '—'}
-                  </div>
-                  <div className="mt-1 text-[11px] font-semibold capitalize text-muted">
-                    {r.status.replace('_', ' ')} · {r.qualify_status}
                   </div>
                 </Td>
                 <Td className="w-[240px] align-middle">
@@ -334,42 +328,35 @@ export default function OrdersPage() {
                     value={r.company_name || ''}
                     emptyLabel="—"
                     popoverTitle="Company"
-                    textClassName="font-display font-bold"
+                    textClassName="font-display font-semibold"
                     minCharsForPopover={0}
                   />
-                  <div className="mt-1 truncate text-[11px] font-medium text-muted">
-                    PM {r.project_manager || 'Unassigned'}
-                  </div>
                 </Td>
-                <Td className="w-[320px] align-middle">
+                <Td className="w-[260px] align-middle">
                   <TableCellPopover
                     value={serviceText}
+                    previewValue={servicePreview}
                     emptyLabel="none"
                     popoverTitle="Services"
-                    minCharsForPopover={0}
-                    className="w-full"
+                    hoverClassName=""
+                    className="w-full hover:bg-transparent"
                     textClassName="text-[13px]"
+                    minCharsForPopover={serviceLabels.length > 2 ? 0 : 44}
                   />
                 </Td>
-                <Td align="right" className="w-[90px] tabular-nums text-[13px] font-bold text-fg">
+                <Td align="right" className="w-[90px] tabular-nums text-[13px] font-medium text-fg">
                   {volumeDisplay}
                 </Td>
-                <Td className="w-[190px] text-[12px]">
-                  <div className="text-muted">
-                    <span className="font-semibold">Start:</span> {fmtDate(r.start_date)}
-                  </div>
-                  <div className="text-muted">
-                    <span className="font-semibold">Pickup:</span> {fmtDate(r.pickup_date)}
+                <Td className="w-[170px] align-middle">
+                  <div className="grid grid-cols-[52px_1fr] items-center gap-x-2 text-[12px] text-muted">
+                    <span className="font-medium">Start:</span>
+                    <span className="font-medium text-fg">{fmtDate(r.start_date)}</span>
+                    <span className="font-medium">Pickup:</span>
+                    <span className="font-medium text-fg">{fmtDate(r.pickup_date)}</span>
                   </div>
                 </Td>
-                <Td align="right">
-                  <button
-                    type="button"
-                    className="text-[12px] font-bold text-accent hover:underline"
-                    onClick={() => setSelectedOrderId(r.id)}
-                  >
-                    View details
-                  </button>
+                <Td align="right" className="pr-5">
+                  <ChevronRight size={16} className="text-muted/60 transition-colors group-hover:text-accent" />
                 </Td>
               </tr>
             );

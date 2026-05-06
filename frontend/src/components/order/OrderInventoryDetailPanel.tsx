@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Building2,
   Calendar,
+  Check,
+  X,
   Mail,
   MapPin,
   Phone,
@@ -1380,7 +1382,7 @@ export function OrderInventoryDetailPanel({
       ) : null}
 
       <div className="glass-card p-6">
-        <p className="label-mono">1st box</p>
+        <p className="label-mono">Contact</p>
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
           <InfoRow icon={Building2} label="HB Order ID" value={order.source_order_id || '—'} />
           <InfoRow icon={User2} label="Pick up POC" value={orderUser.name || '—'} />
@@ -1390,7 +1392,7 @@ export function OrderInventoryDetailPanel({
       </div>
 
       <div className="glass-card p-6">
-        <p className="label-mono">2nd box</p>
+        <p className="label-mono">Pickup details</p>
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
           <InfoRow icon={Calendar} label="Pickup Date" value={order.pickup_date ? formatDate(order.pickup_date) : '—'} />
           <InfoRow icon={MapPin} label="Pickup Address" value={formatAddressInline(pickupAddress)} />
@@ -1431,36 +1433,48 @@ export function OrderInventoryDetailPanel({
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="glass-card p-6">
-          <p className="label-mono">3rd box</p>
-          <p className="mt-2 text-sm text-muted">Services</p>
-          <div className="mt-3 space-y-2">
+          <p className="label-mono">Services</p>
+          <div className="mt-4 flex flex-wrap gap-2">
             {serviceOptions.map((service) => {
               const checked = selectedServices.includes(service);
               return (
-                <label key={service} className="flex items-center gap-2 text-sm text-fg">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(event) => {
-                      const nextChecked = event.target.checked;
-                      setSelectedServices((prev) => {
-                        if (nextChecked) {
-                          return prev.includes(service) ? prev : [...prev, service];
-                        }
-                        return prev.filter((item) => item !== service);
-                      });
-                    }}
-                  />
-                  {service}
-                </label>
+                <button
+                  key={service}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={checked}
+                  onClick={() => {
+                    setSelectedServices((prev) => {
+                      if (prev.includes(service)) return prev.filter((item) => item !== service);
+                      return [...prev, service];
+                    });
+                  }}
+                  className={cn(
+                    'inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition-colors',
+                    checked
+                      ? 'border-accent/35 bg-accent/10 text-fg'
+                      : 'border-divider bg-subtle text-muted hover:text-fg',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
+                      checked ? 'border-accent bg-accent text-white' : 'border-divider bg-transparent text-transparent',
+                    )}
+                    aria-hidden
+                  >
+                    <Check size={14} strokeWidth={3} />
+                  </span>
+                  <span className="whitespace-nowrap">{service}</span>
+                </button>
               );
             })}
           </div>
         </div>
 
         <div className="glass-card p-6">
-          <p className="label-mono">4th box</p>
-          <p className="mt-2 text-sm text-muted">Certificates - Multiple upload and download</p>
+          <p className="label-mono">Certificates</p>
+          <p className="mt-2 text-sm text-muted">Upload and download certificates.</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <label className="btn-secondary cursor-pointer px-3 py-1.5 text-xs">
               Upload Certificates
@@ -1523,21 +1537,16 @@ export function OrderInventoryDetailPanel({
       <div className="glass-card p-5 sm:p-6">
         <div className="min-w-0">
           <p className="label-mono">Rough weight estimate</p>
-          <p className="mt-1 max-w-xl text-[12px] leading-snug text-muted">
-            Optional scratchpad — separate from the formal summary table. Each row: device type + count, then choose{' '}
-            <span className="font-medium text-fg">Auto</span> (default lbs × count from Settings) or{' '}
-            <span className="font-medium text-fg">Manual</span> (type lbs yourself). Mix both in one table.
-          </p>
         </div>
 
-        <div className="mt-4 overflow-hidden rounded-lg border border-divider">
+        <div className="mt-4 overflow-hidden rounded-xl border border-divider bg-subtle/20">
           <table className="w-full table-fixed border-collapse text-[13px]">
             <colgroup>
               <col />
-              <col className="w-[4.25rem]" />
-              <col className="w-[7.25rem]" />
-              <col className="w-[6.5rem]" />
-              <col className="w-[3.75rem]" />
+              <col className="w-[5rem]" />
+              <col className="w-[8.5rem]" />
+              <col className="w-[6rem]" />
+              <col className="w-[3rem]" />
             </colgroup>
             <thead>
               <tr className="border-b border-divider bg-subtle/60">
@@ -1553,18 +1562,19 @@ export function OrderInventoryDetailPanel({
                 <th className="whitespace-nowrap px-2 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted">
                   Lbs
                 </th>
-                <th className="whitespace-nowrap px-2 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted">
-                  Remove
-                </th>
+                <th className="whitespace-nowrap px-2 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider text-muted" />
               </tr>
             </thead>
             <tbody>
               {roughSummaryLines.map((line) => (
-                <tr key={line.id} className="border-b border-divider/80 last:border-b-0">
-                  <td className="min-w-0 px-3 py-2">
+                <tr
+                  key={line.id}
+                  className="border-b border-divider/80 bg-transparent last:border-b-0 hover:bg-subtle/40"
+                >
+                  <td className="min-w-0 px-3 py-2.5">
                     {deviceTypeOptions.length > 0 ? (
                       <select
-                        className="input-surface w-full min-w-0 text-[13px]"
+                        className="input-surface h-9 w-full min-w-0 text-[13px]"
                         value={line.device_type}
                         onChange={(e) =>
                           setRoughSummaryLines((prev) =>
@@ -1586,7 +1596,7 @@ export function OrderInventoryDetailPanel({
                       </select>
                     ) : (
                       <input
-                        className="input-surface w-full min-w-0 text-[13px]"
+                        className="input-surface h-9 w-full min-w-0 text-[13px]"
                         value={line.device_type}
                         placeholder="Type"
                         onChange={(e) =>
@@ -1599,11 +1609,11 @@ export function OrderInventoryDetailPanel({
                       />
                     )}
                   </td>
-                  <td className="px-2 py-2">
+                  <td className="px-2 py-2.5">
                     <input
                       type="number"
                       min={1}
-                      className="input-surface w-full text-right text-[13px] tabular-nums"
+                      className="input-surface h-9 w-full text-right text-[13px] tabular-nums"
                       value={line.count}
                       onChange={(e) =>
                         setRoughSummaryLines((prev) =>
@@ -1612,13 +1622,14 @@ export function OrderInventoryDetailPanel({
                       }
                     />
                   </td>
-                  <td className="px-1 py-2">
-                    <div className="flex gap-0.5 rounded-md border border-divider bg-subtle p-0.5">
+                  <td className="px-1 py-2.5">
+                    <div className="flex justify-center">
+                      <div className="flex h-9 w-full max-w-[8rem] gap-1 rounded-lg border border-divider bg-subtle p-1">
                       <button
                         type="button"
                         title="Weight from Settings (default lbs × count)"
                         className={cn(
-                          'min-w-0 flex-1 rounded px-1 py-1 text-[10px] font-bold uppercase leading-tight tracking-wide transition-colors',
+                          'min-w-0 flex-1 rounded-md px-1.5 py-1 text-[11px] font-bold uppercase leading-tight transition-colors',
                           line.weight_mode === 'settings'
                             ? 'bg-accent text-white shadow-sm'
                             : 'text-muted hover:text-fg',
@@ -1637,7 +1648,7 @@ export function OrderInventoryDetailPanel({
                         type="button"
                         title="Enter lbs manually for this row"
                         className={cn(
-                          'min-w-0 flex-1 rounded px-1 py-1 text-[10px] font-bold uppercase leading-tight tracking-wide transition-colors',
+                          'min-w-0 flex-1 rounded-md px-1.5 py-1 text-[11px] font-bold uppercase leading-tight transition-colors',
                           line.weight_mode === 'manual'
                             ? 'bg-accent text-white shadow-sm'
                             : 'text-muted hover:text-fg',
@@ -1652,15 +1663,16 @@ export function OrderInventoryDetailPanel({
                       >
                         Manual
                       </button>
+                      </div>
                     </div>
                   </td>
-                  <td className="px-2 py-2 text-right">
+                  <td className="px-2 py-2.5 text-right">
                     {line.weight_mode === 'manual' ? (
                       <input
                         type="number"
                         min={0}
                         step="0.01"
-                        className="input-surface w-full text-right text-[13px] tabular-nums"
+                        className="input-surface h-9 w-full text-right text-[13px] tabular-nums"
                         value={line.weight_lbs}
                         placeholder="lbs"
                         onChange={(e) =>
@@ -1672,7 +1684,7 @@ export function OrderInventoryDetailPanel({
                         }
                       />
                     ) : (
-                      <span className="tabular-nums text-[13px] font-medium text-fg">
+                      <div className="flex h-9 items-center justify-end tabular-nums text-[13px] font-medium text-fg">
                         {(() => {
                           const c = Number.parseInt(String(line.count ?? '').trim(), 10);
                           if (!Number.isFinite(c) || c <= 0) return '—';
@@ -1682,20 +1694,21 @@ export function OrderInventoryDetailPanel({
                           if (!prof) return '—';
                           return (Math.round(c * prof.weightLbs * 100) / 100).toLocaleString();
                         })()}
-                      </span>
+                      </div>
                     )}
                   </td>
-                  <td className="px-2 py-2 text-right">
+                  <td className="px-2 py-2.5 text-right">
                     <button
                       type="button"
-                      className="text-xs font-semibold text-rose hover:underline"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-rose/10 hover:text-rose"
                       onClick={() =>
                         setRoughSummaryLines((prev) =>
                           prev.length <= 1 ? [makeRoughLine()] : prev.filter((l) => l.id !== line.id),
                         )
                       }
+                      aria-label="Remove row"
                     >
-                      Remove
+                      <X size={16} aria-hidden />
                     </button>
                   </td>
                 </tr>
