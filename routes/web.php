@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::get('/', function () {
-    $spa = public_path('index.html');
+    $spa = public_path('build/index.html');
     if (file_exists($spa)) {
         return response()->file($spa);
     }
@@ -23,7 +23,7 @@ Route::get('/', function () {
 });
 
 Route::get('/{any}', function () {
-    $spa = public_path('index.html');
+    $spa = public_path('build/index.html');
     if (file_exists($spa)) {
         return response()->file($spa);
     }

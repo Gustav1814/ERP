@@ -7,6 +7,7 @@ export default defineConfig(({mode}) => {
   // Load .env from Laravel project root (parent of /frontend) so VITE_* matches php artisan + .env
   const env = loadEnv(mode, path.resolve(__dirname, '..'), '');
   return {
+    base: '/build/',
     plugins: [react(), tailwindcss()],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
@@ -17,9 +18,9 @@ export default defineConfig(({mode}) => {
       },
     },
     build: {
-      outDir: path.resolve(__dirname, '../public'),
+      outDir: path.resolve(__dirname, '../public/build'),
       assetsDir: 'assets',
-      emptyOutDir: false,
+      emptyOutDir: true,
       rollupOptions: {
         output: {
           entryFileNames: 'assets/[name].[hash].js',

@@ -3,10 +3,11 @@
     "type": "module",
     "scripts": {
         "dev": "vite",
-        "build": "vite build",
+        "build": "npm --prefix frontend run build",
         "frontend:build": "npm --prefix frontend run build",
+        "frontend:dev": "npm --prefix frontend run dev",
         "backend:serve": "php artisan serve",
-        "serve": "npm run frontend:build && php artisan serve"
+        "serve": "npm run build && php artisan serve"
     },
     "devDependencies": {
         "axios": "^1.6.4",

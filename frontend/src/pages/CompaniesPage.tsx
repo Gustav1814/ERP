@@ -1202,7 +1202,22 @@ function CompanyDetail({
                         />
                       </Td>
                       <Td className="align-middle whitespace-nowrap px-3">{order.pickup_date ? formatDate(order.pickup_date) : '—'}</Td>
-                      <Td className="align-middle px-3">{getPickupSummary(order)}</Td>
+                      <Td className="align-middle px-3">
+                        {(() => {
+                          const summary = getPickupSummary(order);
+                          return (
+                            <TableCellPopover
+                              value={summary.full}
+                              previewValue={summary.preview}
+                              emptyLabel="—"
+                              popoverTitle="Pickup Summary"
+                              minCharsForPopover={0}
+                              className="w-full"
+                              textClassName="text-[13px]"
+                            />
+                          );
+                        })()}
+                      </Td>
                       <Td className="align-middle px-3">
                         <button
                           type="button"
@@ -1570,11 +1585,37 @@ function getAddressLabelById(company: Company, addressId: number | null | undefi
   return formatAddressInline(address);
 }
 
-function getPickupSummary(order: ErpOrder) {
-  const equipment = order.type_of_equipment || 'Equipment';
-  const quantity = order.quantity ? `${order.quantity} units` : 'Quantity n/a';
-  const stage = order.status.replace('_', ' ');
-  return `${equipment} · ${quantity} · ${stage}`;
+function getPickupSummary(order: ErpOrder): { preview: string; full: string } {
+  const payload = (order as any).crm_payload_json;
+  const detail = payload?.inventory_detail ?? payload;
+  const rs = detail?.rough_summary;
+  const lines: Array<{ device_type: string; count: string; weight_lbs?: string }> = Array.isArray(rs?.lines) ? rs.lines : [];
+
+  // Build device list from rough summary if available
+  const devices = lines
+    .filter((l: any) => l.device_type)
+    .map((l: any) => {
+      const ct = l.count ? `×${l.count}` : '';
+      return `${l.device_type}${ct}`;
+    });
+
+  // Fallback to type_of_equipment
+  const equipmentLabel = devices.length > 0 ? devices.join(', ') : (order.type_of_equipment || '—');
+
+  // Total weight
+  let totalLbs = 0;
+  for (const l of lines) {
+    const w = Number(l.weight_lbs ?? 0);
+    if (Number.isFinite(w)) totalLbs += w;
+  }
+  const weightStr = totalLbs > 0 ? `${totalLbs} lbs` : '';
+
+  const preview = equipmentLabel.length > 40
+    ? equipmentLabel.slice(0, 38) + '…'
+    : equipmentLabel;
+
+  const parts = [equipmentLabel, weightStr].filter(Boolean);
+  return { preview, full: parts.join(' · ') };
 }
 
 function getOrderCompanyUser(company: Company, order: ErpOrder) {
