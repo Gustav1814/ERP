@@ -74,6 +74,8 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
     });
     Route::middleware('permission:orders.edit|orders.upload_certificates,sanctum')->group(function () {
+        Route::post('/orders/{order}/certificates/presign', [OrderIngestController::class, 'presignCertificateUploads']);
+        Route::post('/orders/{order}/certificates/register', [OrderIngestController::class, 'registerCertificates']);
         Route::post('/orders/{order}/certificates', [OrderIngestController::class, 'uploadCertificates']);
     });
 

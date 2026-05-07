@@ -58,6 +58,9 @@ return [
 
         /*
         | ERP certificate PDFs (path prefix inside the bucket, see AWS_CERTIFICATES_PREFIX).
+        | For fast uploads the SPA may PUT directly to S3 using presigned URLs; set bucket CORS to allow
+        | PUT/GET/HEAD from your app origin (e.g. https://your-erp-host) or the browser will fall back to
+        | posting files through Laravel (slower but still works).
         */
         // S3 object keys must use "/". Windows-style prefixes (hb-erp\certificates) become %5C in presigned URLs.
         'erp_certificates' => [

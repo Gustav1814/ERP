@@ -362,21 +362,136 @@ class OrderIngestController extends Controller
 
         $validatedFiles = $validator->validated()['certificates'];
 
-        return DB::transaction(function () use ($order, $validatedFiles) {
-            $newRows = $this->certificateService->storeUploadedFiles($order, $validatedFiles);
-            $payload = (array) ($order->crm_payload_json ?? []);
-            $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
-            $existingRaw = (array) ($inventoryDetail['certificates'] ?? []);
-            $merged = $this->certificateService->mergeAppendedRows($existingRaw, $newRows);
-            data_set($payload, 'inventory_detail.certificates', $merged);
-            $order->update(['crm_payload_json' => $payload]);
+        $newRows = $this->certificateService->storeUploadedFiles($order, $validatedFiles);
+
+        $result = $this->certificateService->persistNewCertificateRows($order, $newRows);
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $result['order'],
+        ], 201);
+    }
+
+    public function presignCertificateUploads(Request $request, ErpOrder $order)
+    {
+        if (! $this->certificateService->supportsDirectUpload()) {
+            return response()->json([
+                'status' => 'error',
+                'code' => 'direct_upload_unavailable',
+                'message' => 'Certificate storage is not configured for direct S3 upload.',
+            ], 409);
+        }
+
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'files' => ['required', 'array', 'min:1', 'max:25'],
+                'files.*.name' => ['required', 'string', 'max:255'],
+                'files.*.size' => ['required', 'integer', 'min:1', 'max:10485760'],
+            ],
+            [
+                'files.max' => 'Upload at most 25 PDFs per request.',
+                'files.*.size.max' => 'Each PDF must be 10 MB or smaller.',
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $filesMeta = $validator->validated()['files'];
+        foreach ($filesMeta as $row) {
+            $name = (string) ($row['name'] ?? '');
+            if ($name === '' || ! preg_match('/\.pdf$/i', $name)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Certificate filenames must end with .pdf.',
+                ], 422);
+            }
+        }
+
+        try {
+            $uploads = $this->certificateService->presignCertificateUploads($order, $filesMeta);
+        } catch (\Throwable $e) {
+            report($e);
 
             return response()->json([
-                'status' => 'ok',
-                'data' => $merged,
-                'order' => $order->fresh(['company', 'detailRows']),
-            ], 201);
-        });
+                'status' => 'error',
+                'message' => 'Unable to create upload URLs.',
+            ], 500);
+        }
+
+        if ($uploads === []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'No upload URLs were generated.',
+            ], 422);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => ['uploads' => $uploads],
+        ]);
+    }
+
+    public function registerCertificates(Request $request, ErpOrder $order)
+    {
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'rows' => ['required', 'array', 'min:1', 'max:25'],
+                'rows.*.path' => ['required', 'string', 'max:512'],
+                'rows.*.name' => ['required', 'string', 'max:255'],
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $rowsIn = $validator->validated()['rows'];
+        $prefix = 'orders/'.$order->id.'/';
+
+        $newRows = [];
+        foreach ($rowsIn as $row) {
+            $path = $this->certificateService->normalizeCertificateObjectPath((string) $row['path']);
+            if ($path === '' || ! str_starts_with($path, $prefix)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Invalid certificate path for this order.',
+                ], 422);
+            }
+
+            if (! $this->certificateService->certificateExists($path)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Upload did not arrive in storage yet (check S3 CORS or retry).',
+                ], 422);
+            }
+
+            $newRows[] = [
+                'name' => (string) $row['name'],
+                'path' => $path,
+                'url' => null,
+            ];
+        }
+
+        $result = $this->certificateService->persistNewCertificateRows($order, $newRows);
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $result['order'],
+        ], 201);
     }
 
     public function certificateLink(Request $request, ErpOrder $order, int $certificateIndex)

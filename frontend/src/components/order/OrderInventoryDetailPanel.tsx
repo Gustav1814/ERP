@@ -14,7 +14,7 @@ import {
 import { cn } from '@/src/lib/utils';
 import { Empty, ModalFrame, ModalFrameSplit } from '@/src/components/ui';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
-import { fetchWithFallback, postFormDataExpectJson } from '@/src/lib/api';
+import { fetchWithFallback, postFormDataExpectJson, putBlobToPresignedUrl, type FormDataPostResult } from '@/src/lib/api';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { orderPatchFromApiData, type OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
@@ -440,6 +440,7 @@ export function OrderInventoryDetailPanel({
   const [isSavingInventoryDetail, setIsSavingInventoryDetail] = useState(false);
   const [inventorySaveError, setInventorySaveError] = useState('');
   const [inventorySaveOk, setInventorySaveOk] = useState('');
+  const [isUploadingCertificates, setIsUploadingCertificates] = useState(false);
 
   useEffect(() => {
     if (isEditingContact) return;
@@ -1392,15 +1393,81 @@ export function OrderInventoryDetailPanel({
       files.push(file);
     }
     if (!files.length) return;
+    setIsUploadingCertificates(true);
     setInventorySaveError('');
     setInventorySaveOk('');
     try {
-      const formData = new FormData();
-      for (const file of files) {
-        formData.append('certificates[]', file);
+      const presignPath = `/api/v1/crm/orders/${order.id}/certificates/presign`;
+      const presignRes = await fetchWithFallback(presignPath, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          files: files.map((f) => ({ name: f.name, size: f.size })),
+        }),
+      });
+
+      const presignJson = (await presignRes.json().catch(() => ({}))) as Record<string, unknown>;
+
+      if (!presignRes.ok && presignRes.status !== 409) {
+        throw new Error(
+          extractApiErrorMessage(presignJson, 'Unable to prepare certificate upload.'),
+        );
       }
 
-      const result = await postFormDataExpectJson(`/api/v1/crm/orders/${order.id}/certificates`, formData);
+      let result: FormDataPostResult | null = null;
+
+      if (presignRes.ok) {
+        const uploadsUnknown = (presignJson?.data as Record<string, unknown> | undefined)?.uploads;
+        const uploads = Array.isArray(uploadsUnknown) ? uploadsUnknown : [];
+        const slotsOk =
+          uploads.length === files.length &&
+          uploads.every(
+            (u) =>
+              u &&
+              typeof u === 'object' &&
+              typeof (u as { url?: string }).url === 'string' &&
+              typeof (u as { path?: string }).path === 'string',
+          );
+
+        if (slotsOk) {
+          const slots = uploads as Array<{ path: string; url: string; headers?: Record<string, string> }>;
+          try {
+            await Promise.all(
+              slots.map((slot, i) => putBlobToPresignedUrl(slot.url, files[i], slot.headers ?? {})),
+            );
+            const registerPath = `/api/v1/crm/orders/${order.id}/certificates/register`;
+            const registerRes = await fetchWithFallback(registerPath, {
+              method: 'POST',
+              headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+              },
+              body: JSON.stringify({
+                rows: slots.map((slot, i) => ({ path: slot.path, name: files[i].name })),
+              }),
+            });
+            const registerJson = (await registerRes.json().catch(() => ({}))) as Record<string, unknown>;
+            if (registerRes.ok) {
+              result = { ok: true, status: registerRes.status, json: registerJson };
+            }
+          } catch {
+            result = null;
+          }
+        }
+      }
+
+      if (!result) {
+        const formData = new FormData();
+        for (const file of files) {
+          formData.append('certificates[]', file);
+        }
+        result = await postFormDataExpectJson(`/api/v1/crm/orders/${order.id}/certificates`, formData);
+      }
 
       if (!result.ok) {
         if (result.status === 401) {
@@ -1412,7 +1479,6 @@ export function OrderInventoryDetailPanel({
       }
 
       const json = result.json;
-      // Server returns the full merged certificate list (existing + newly stored files).
       const mergedFromServer = Array.isArray(json?.data) ? json.data : [];
       const normalized = normalizeCertificateItems(mergedFromServer);
 
@@ -1437,6 +1503,7 @@ export function OrderInventoryDetailPanel({
     } catch (error) {
       setInventorySaveError(error instanceof Error ? error.message : 'Unable to upload certificates.');
     } finally {
+      setIsUploadingCertificates(false);
       input.value = '';
     }
   };
@@ -2142,15 +2209,17 @@ export function OrderInventoryDetailPanel({
               accept="application/pdf,.pdf"
               className="sr-only"
               tabIndex={-1}
+              disabled={isUploadingCertificates}
               onChange={handleCertificatesUpload}
             />
             <button
               type="button"
               aria-label="Upload certificates"
-              className="btn-secondary cursor-pointer px-3 py-1.5 text-xs"
+              className="btn-secondary cursor-pointer px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={isUploadingCertificates}
               onClick={() => certificateFileInputRef.current?.click()}
             >
-              Upload Certificates
+              {isUploadingCertificates ? 'Uploading…' : 'Upload Certificates'}
             </button>
             {certificates.length > 0 ? (
               <button

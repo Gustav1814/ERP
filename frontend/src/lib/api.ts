@@ -221,6 +221,30 @@ export async function postFormDataExpectJson(path: string, formData: FormData): 
   };
 }
 
+/**
+ * PUT a blob to a presigned S3 URL (browser → storage). No ERP `Authorization` header; auth is in the URL query string.
+ */
+export async function putBlobToPresignedUrl(
+  url: string,
+  body: Blob,
+  headers: Record<string, string>,
+): Promise<void> {
+  const res = await fetch(url, {
+    method: 'PUT',
+    body,
+    headers,
+    mode: 'cors',
+    credentials: 'omit',
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(
+      text.trim() ||
+        `Direct upload failed (${String(res.status)} ${res.statusText})`.trim(),
+    );
+  }
+}
+
 function withAuthHeader(init?: RequestInit): RequestInit {
   const headers: Record<string, string> = {};
 

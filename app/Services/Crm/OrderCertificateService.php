@@ -5,6 +5,7 @@ namespace App\Services\Crm;
 use App\Models\Crm\ErpOrder;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -35,6 +36,99 @@ class OrderCertificateService
     public function certificateDisk(): string
     {
         return 'erp_certificates';
+    }
+
+    /**
+     * Direct browser → S3 uploads use presigned PUT URLs (see {@see presignCertificateUploads}).
+     */
+    public function supportsDirectUpload(): bool
+    {
+        return config('filesystems.disks.'.$this->certificateDisk().'.driver') === 's3';
+    }
+
+    /**
+     * @param  array<int, array{name: string, size: int}>  $filesMeta
+     * @return array<int, array{path: string, url: string, headers: array<string, string>}>
+     */
+    public function presignCertificateUploads(ErpOrder $order, array $filesMeta): array
+    {
+        if (! $this->supportsDirectUpload()) {
+            throw new RuntimeException('Direct certificate upload requires the erp_certificates S3 disk.');
+        }
+
+        /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
+        $disk = Storage::disk($this->certificateDisk());
+        $expiration = now()->addMinutes(max(5, (int) env('AWS_CERTIFICATES_PRESIGN_UPLOAD_MINUTES', 15)));
+
+        $uploads = [];
+        foreach ($filesMeta as $meta) {
+            $originalName = trim((string) ($meta['name'] ?? ''));
+            if ($originalName === '') {
+                continue;
+            }
+
+            $safeName = Str::random(8).'-'.preg_replace('/[^A-Za-z0-9._-]/', '_', basename($originalName));
+            $relativePath = 'orders/'.$order->id.'/'.$safeName;
+
+            $signed = $disk->temporaryUploadUrl($relativePath, $expiration, [
+                'ContentType' => 'application/pdf',
+            ]);
+
+            $headers = $this->flattenPresignedPutHeaders(is_array($signed['headers'] ?? null) ? $signed['headers'] : []);
+
+            $uploads[] = [
+                'path' => $this->normalizeCertificateObjectPath($relativePath),
+                'url' => (string) ($signed['url'] ?? ''),
+                'headers' => $headers,
+            ];
+        }
+
+        return $uploads;
+    }
+
+    /**
+     * @param  array<string|int, mixed>  $raw
+     * @return array<string, string>
+     */
+    private function flattenPresignedPutHeaders(array $raw): array
+    {
+        $out = [];
+        foreach ($raw as $name => $values) {
+            $lower = strtolower((string) $name);
+            if (in_array($lower, ['host', 'content-length'], true)) {
+                continue;
+            }
+            $val = is_array($values) ? ($values[0] ?? '') : (string) $values;
+            $val = trim((string) $val);
+            if ($val === '') {
+                continue;
+            }
+            $out[(string) $name] = $val;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Merge new certificate rows into the order CRM payload (single DB transaction).
+     *
+     * @param  array<int, array{name: string, path: string, url: ?string}>  $newRows
+     * @return array{merged: array<int, array{name: string, path: ?string, url: ?string}>, order: ErpOrder}
+     */
+    public function persistNewCertificateRows(ErpOrder $order, array $newRows): array
+    {
+        return DB::transaction(function () use ($order, $newRows) {
+            $order->refresh();
+            $payload = (array) ($order->crm_payload_json ?? []);
+            $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+            $existingRaw = (array) ($inventoryDetail['certificates'] ?? []);
+            $merged = $this->mergeAppendedRows($existingRaw, $newRows);
+            data_set($payload, 'inventory_detail.certificates', $merged);
+            $order->update(['crm_payload_json' => $payload]);
+            $order->refresh();
+
+            return ['merged' => $merged, 'order' => $order];
+        });
     }
 
     public function certificateExists(string $path): bool
@@ -126,20 +220,16 @@ class OrderCertificateService
     {
         $disk = $this->certificateDisk();
         $uploaded = [];
-        $seenHashes = [];
+        /** @var array<string, true> Skip duplicate picks in the same request without reading file bytes (SHA256 was a full extra disk pass per PDF). */
+        $seenBatchKeys = [];
         foreach ($files as $file) {
-            $realPath = $file->getRealPath();
-            if ($realPath !== false && is_readable($realPath)) {
-                $hash = hash_file('sha256', $realPath);
-                if ($hash !== false && $hash !== '') {
-                    if (isset($seenHashes[$hash])) {
-                        continue;
-                    }
-                    $seenHashes[$hash] = true;
-                }
-            }
-
             $originalName = (string) $file->getClientOriginalName();
+            $batchKey = strtolower($originalName).'|'.$file->getSize();
+            if (isset($seenBatchKeys[$batchKey])) {
+                continue;
+            }
+            $seenBatchKeys[$batchKey] = true;
+
             $safeName = Str::random(8).'-'.preg_replace('/[^A-Za-z0-9._-]/', '_', $originalName);
             $path = $file->storeAs('orders/'.$order->id, $safeName, $disk);
             $path = $this->normalizeCertificateObjectPath($path);
