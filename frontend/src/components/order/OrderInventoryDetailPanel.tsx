@@ -661,6 +661,7 @@ export function OrderInventoryDetailPanel({
       setSimpleSummaryRows([]);
       setDeviceEntries(nextEntries);
       setInventorySaveOk('CSV imported. Review and click Save Changes.');
+      setIsAddDataModalOpen(false);
     } catch (error) {
       setInventorySaveError(error instanceof Error ? error.message : 'Unable to import CSV.');
     }
@@ -3066,33 +3067,33 @@ export function OrderInventoryDetailPanel({
         </ModalFrameSplit>
       ) : null}
       {isAddDataModalOpen ? (
-        <ModalFrame panelClassName="max-w-lg p-6">
+        <ModalFrame
+          panelClassName="max-w-lg p-6"
+          onBackdropClick={() => setIsAddDataModalOpen(false)}
+        >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <p className="label-mono">Add Data</p>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  className="btn-secondary px-3 py-1.5 text-xs"
+                  className="btn-secondary px-2.5 py-1 text-[11px] leading-tight"
                   onClick={handleDownloadCsvTemplate}
                 >
                   Download CSV Template
                 </button>
-                <label className="btn-secondary cursor-pointer px-3 py-1.5 text-xs">
+                <label className="btn-secondary cursor-pointer px-2.5 py-1 text-[11px] leading-tight">
                   Upload CSV
                   <input type="file" accept=".csv,text/csv" className="hidden" onChange={handleCsvUpload} />
                 </label>
                 <button
                   type="button"
-                  className="btn-secondary px-3 py-1.5 text-xs"
+                  className="btn-secondary px-2.5 py-1 text-[11px] leading-tight"
                   onClick={() => setIsAddDataModalOpen(false)}
                 >
                   Cancel
                 </button>
               </div>
             </div>
-            <p className="mt-2 text-xs text-muted">
-              CSV import loads the full per-unit table and clears a short summary line, if present.
-            </p>
             <div className="mt-5 space-y-4">
               <label className="block">
                 <span className="label-mono">Device / inventory type</span>
@@ -3131,11 +3132,19 @@ export function OrderInventoryDetailPanel({
               </label>
             </div>
             <div className="mt-6 flex flex-col gap-2">
-              <button type="button" className="btn-primary w-full px-4 py-2.5 text-sm" onClick={handleAddSimpleSummaryRowFromModal}>
-                Short summary — one row (order #, type, count, total weight lbs). That total is what Volume shows on the orders list.
+              <button
+                type="button"
+                className="btn-primary w-full px-3 py-2 text-center text-[11px] leading-snug"
+                onClick={handleAddSimpleSummaryRowFromModal}
+              >
+                Short summary
               </button>
-              <button type="button" className="btn-secondary w-full px-4 py-2.5 text-sm" onClick={handleAddDetailedTableFromModal}>
-                Full per-unit table — count = rows; volume from Settings weights (same as before)
+              <button
+                type="button"
+                className="btn-secondary w-full px-3 py-2 text-center text-[11px] leading-snug"
+                onClick={handleAddDetailedTableFromModal}
+              >
+                Full per-unit table
               </button>
             </div>
         </ModalFrame>

@@ -20,6 +20,19 @@ function cn(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(' ');
 }
 
+/** Never surface this role name in the UI (table, dropdowns, profile)—even for your own account. */
+const HIDDEN_ROLE_LABEL = 'Super Admin';
+
+function isHiddenUiRole(role: string | undefined): boolean {
+  return role === HIDDEN_ROLE_LABEL;
+}
+
+/** Display label for a user's role in lists and modals (hidden roles show as em dash). */
+function formatRoleForUi(role: string | undefined): string {
+  if (!role || isHiddenUiRole(role)) return '—';
+  return role;
+}
+
 const AUTH_ME_STORAGE_KEY = 'erp_auth_me';
 
 async function refreshAuthMeInStorage() {
@@ -153,11 +166,16 @@ export default function UserManagementPage() {
 
   const roleOptions = useMemo(() => rolesIndex.roles.map((r) => r.name), [rolesIndex.roles]);
 
-  const assignableRoleOptions = useMemo(() => {
-    if (!sessionAccess) return roleOptions.filter((r) => r !== 'Super Admin');
-    if (sessionAccess.roles.includes('Super Admin')) return roleOptions;
-    return roleOptions.filter((r) => r !== 'Super Admin');
-  }, [roleOptions, sessionAccess]);
+  /** Super Admin is never assignable or listed in the UI (API/seed still manage it). */
+  const assignableRoleOptions = useMemo(
+    () => roleOptions.filter((r) => r !== HIDDEN_ROLE_LABEL),
+    [roleOptions],
+  );
+
+  const visibleRolesForGrid = useMemo(
+    () => rolesIndex.roles.filter((r) => r.name !== HIDDEN_ROLE_LABEL),
+    [rolesIndex.roles],
+  );
 
   const editingSelf =
     editingUser != null &&
@@ -300,7 +318,7 @@ export default function UserManagementPage() {
       <div className="space-y-6">
         <PageHeader title="User Management" description="Create users, assign roles, and control access across ERP." />
         <div className="rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
-          You do not have permission to manage users or roles. Ask a Super Admin to grant{' '}
+          You do not have permission to manage users or roles. Ask an administrator to grant{' '}
           <span className="font-mono">users.manage</span> and/or <span className="font-mono">roles.manage</span>.
         </div>
       </div>
@@ -404,7 +422,7 @@ export default function UserManagementPage() {
                         <td className="px-4 py-3 text-muted">{u.email}</td>
                         <td className="px-4 py-3">
                           <span className="inline-flex items-center rounded-full border border-divider bg-subtle px-2.5 py-1 text-xs font-semibold text-fg">
-                            {u.roles?.[0] ?? '—'}
+                            {formatRoleForUi(u.roles?.[0])}
                           </span>
                         </td>
                         <td className="px-4 py-3">
@@ -419,8 +437,8 @@ export default function UserManagementPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {u.roles?.[0] === 'Super Admin' && sessionAccess && !sessionAccess.roles.includes('Super Admin') ? (
-                            <span className="text-xs text-muted" title="Only Super Admin can modify Super Admin accounts">
+                          {isHiddenUiRole(u.roles?.[0]) && sessionAccess && !sessionAccess.roles.includes(HIDDEN_ROLE_LABEL) ? (
+                            <span className="text-xs text-muted" title="You cannot modify this account">
                               Locked
                             </span>
                           ) : (
@@ -438,9 +456,9 @@ export default function UserManagementPage() {
               <Empty label="No users found." />
             )
           ) : tab === 'roles' && canManageRoles ? (
-            rolesIndex.roles.length ? (
+            visibleRolesForGrid.length ? (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-              {rolesIndex.roles.map((r) => (
+              {visibleRolesForGrid.map((r) => (
                 <div key={r.id} className="rounded-2xl border border-divider bg-subtle/30 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -449,11 +467,7 @@ export default function UserManagementPage() {
                         {r.permissions.length} permission{r.permissions.length === 1 ? '' : 's'}
                       </div>
                     </div>
-                    {r.name === 'Super Admin' && sessionAccess && !sessionAccess.roles.includes('Super Admin') ? (
-                      <span className="text-xs text-muted" title="Only Super Admin can modify this role">
-                        Locked
-                      </span>
-                    ) : sessionAccess?.roles?.includes(r.name) ? (
+                    {sessionAccess?.roles?.includes(r.name) ? (
                       <span className="text-xs text-muted" title="You cannot edit permissions for a role assigned to your account">
                         Locked
                       </span>
@@ -509,10 +523,19 @@ export default function UserManagementPage() {
                 <label className="label-mono">Role</label>
                 {editingSelf ? (
                   <>
-                    <div className="input-surface mt-1 flex min-h-10 items-center px-3 py-2 text-sm text-fg">{formRole}</div>
+                    <div className="input-surface mt-1 flex min-h-10 items-center px-3 py-2 text-sm text-fg">
+                      {formatRoleForUi(formRole)}
+                    </div>
                     <p className="mt-2 text-xs text-muted">
                       You cannot change your own role. Ask another administrator.
                     </p>
+                  </>
+                ) : editingUser && isHiddenUiRole(editingUser.roles?.[0]) ? (
+                  <>
+                    <div className="input-surface mt-1 flex min-h-10 items-center px-3 py-2 text-sm text-muted">
+                      {formatRoleForUi(formRole)}
+                    </div>
+                    <p className="mt-2 text-xs text-muted">This role is not displayed or assigned from this screen.</p>
                   </>
                 ) : (
                   <select value={formRole} onChange={(e) => setFormRole(e.target.value)} className="input-surface mt-1 w-full">
