@@ -1,6 +1,9 @@
 const ENV_BASE = (import.meta.env.VITE_ERP_API_BASE_URL ?? '').replace(/\/+$/, '');
 const AUTH_TOKEN_KEY = 'erp_auth_token';
 
+/** Which candidate URL index worked last (same ordering as {@link buildCandidateUrlList}). Speeds up all later requests. */
+const CANDIDATE_IX_SESSION_KEY = 'erp_api_working_candidate_ix';
+
 function inferBasePath() {
   if (typeof window === 'undefined') return '';
   const parts = window.location.pathname.split('/').filter(Boolean);
@@ -10,7 +13,8 @@ function inferBasePath() {
   return dirParts.length ? `/${dirParts.join('/')}` : '';
 }
 
-function candidateUrls(path: string): string[] {
+/** Canonical ordered list of API base URLs to try for this path (not session-reordered). */
+function buildCandidateUrlList(path: string): string[] {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const basePath = inferBasePath();
@@ -22,13 +26,7 @@ function candidateUrls(path: string): string[] {
     ordered.push(u);
   };
 
-  if (ENV_BASE) {
-    push(`${ENV_BASE}${normalizedPath}`);
-    push(`${ENV_BASE}/index.php${normalizedPath}`);
-  }
-
   if (origin) {
-    // Subfolder installs (e.g. XAMPP /ERP/public/): same-origin + basePath before bare /api/…
     if (basePath) {
       push(`${origin}${basePath}${normalizedPath}`);
       push(`${origin}${basePath}/index.php${normalizedPath}`);
@@ -37,7 +35,48 @@ function candidateUrls(path: string): string[] {
     push(`${origin}/index.php${normalizedPath}`);
   }
 
+  if (ENV_BASE) {
+    push(`${ENV_BASE}${normalizedPath}`);
+    push(`${ENV_BASE}/index.php${normalizedPath}`);
+  }
+
   return ordered;
+}
+
+function prioritizeCandidateUrls(raw: string[]): string[] {
+  if (typeof sessionStorage === 'undefined') return raw;
+  const stored = sessionStorage.getItem(CANDIDATE_IX_SESSION_KEY);
+  if (stored == null) return raw;
+  const ix = Number.parseInt(stored, 10);
+  if (!Number.isFinite(ix) || ix < 0 || ix >= raw.length) return raw;
+  const winner = raw[ix];
+  return [winner, ...raw.filter((_, i) => i !== ix)];
+}
+
+function rememberCandidateIndexFromUrl(raw: string[], urlThatWorked: string) {
+  if (typeof sessionStorage === 'undefined') return;
+  const ix = raw.indexOf(urlThatWorked);
+  if (ix >= 0) {
+    sessionStorage.setItem(CANDIDATE_IX_SESSION_KEY, String(ix));
+  }
+}
+
+/** Same-origin / ENV candidates for this path, with last-known-good candidate tried first. */
+export function candidateUrls(path: string): string[] {
+  return prioritizeCandidateUrls(buildCandidateUrlList(path));
+}
+
+/** Resolved URL for an API path (subfolder apps + optional `VITE_ERP_API_BASE_URL`). */
+export function resolveApiUrl(apiPath: string): string {
+  const path = apiPath.startsWith('/') ? apiPath : `/${apiPath}`;
+  const urls = candidateUrls(path);
+  if (urls.length > 0) {
+    return urls[0];
+  }
+  if (typeof window !== 'undefined') {
+    return `${window.location.origin}${path}`;
+  }
+  return path;
 }
 
 /** Treat typical JSON API responses as JSON (includes `+json` vendor types). */
@@ -58,7 +97,8 @@ function looksLikeLaravelApiJson(payload: unknown): boolean {
 }
 
 export async function fetchJson(path: string, init?: RequestInit) {
-  const urls = candidateUrls(path);
+  const raw = buildCandidateUrlList(path);
+  const urls = prioritizeCandidateUrls(raw);
   let lastError: Error | null = null;
 
   for (const url of urls) {
@@ -69,6 +109,7 @@ export async function fetchJson(path: string, init?: RequestInit) {
         if (!isLikelyJsonResponse(contentType)) {
           continue;
         }
+        rememberCandidateIndexFromUrl(raw, url);
         return await res.json();
       }
       if (res.status === 404) continue;
@@ -82,7 +123,8 @@ export async function fetchJson(path: string, init?: RequestInit) {
 }
 
 export async function fetchWithFallback(path: string, init?: RequestInit) {
-  const urls = candidateUrls(path);
+  const raw = buildCandidateUrlList(path);
+  const urls = prioritizeCandidateUrls(raw);
   let lastRes: Response | null = null;
 
   for (const url of urls) {
@@ -90,10 +132,14 @@ export async function fetchWithFallback(path: string, init?: RequestInit) {
     lastRes = res;
     if (res.ok) {
       if (init?.body instanceof FormData) {
+        rememberCandidateIndexFromUrl(raw, url);
         return res;
       }
       const contentType = res.headers.get('content-type')?.toLowerCase() ?? '';
-      if (isLikelyJsonResponse(contentType)) return res;
+      if (isLikelyJsonResponse(contentType)) {
+        rememberCandidateIndexFromUrl(raw, url);
+        return res;
+      }
       continue;
     }
     if (res.status !== 404) return res;
@@ -111,9 +157,13 @@ export type FormDataPostResult = {
 
 /**
  * POST multipart FormData to the API and return the first response that looks like our Laravel JSON.
+ *
+ * Only retries on 404 or network failure. If a URL returns 2xx but non-JSON (e.g. SPA HTML), we stop —
+ * retrying would POST again and could hit Laravel multiple times, duplicating uploads.
  */
 export async function postFormDataExpectJson(path: string, formData: FormData): Promise<FormDataPostResult> {
-  const urls = candidateUrls(path);
+  const raw = buildCandidateUrlList(path);
+  const urls = prioritizeCandidateUrls(raw);
 
   for (const url of urls) {
     let res: Response;
@@ -147,8 +197,18 @@ export async function postFormDataExpectJson(path: string, formData: FormData): 
 
     const ct = res.headers.get('content-type')?.toLowerCase() ?? '';
     if (parsed && (isLikelyJsonResponse(ct) || looksLikeLaravelApiJson(parsed))) {
+      rememberCandidateIndexFromUrl(raw, url);
       return { ok: true, status: res.status, json: parsed };
     }
+
+    return {
+      ok: false,
+      status: res.status,
+      json: {
+        message:
+          'The server returned a non-JSON response for this upload. If the app runs in a subfolder (e.g. /ERP/public), set VITE_ERP_API_BASE_URL in .env to your Laravel public URL and rebuild the frontend.',
+      },
+    };
   }
 
   return {

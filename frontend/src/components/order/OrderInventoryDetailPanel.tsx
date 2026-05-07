@@ -14,8 +14,9 @@ import {
 import { cn } from '@/src/lib/utils';
 import { ModalFrame, ModalFrameSplit } from '@/src/components/ui';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
-import { fetchJson, fetchWithFallback, postFormDataExpectJson } from '@/src/lib/api';
+import { fetchWithFallback, postFormDataExpectJson } from '@/src/lib/api';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
+import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { orderPatchFromApiData, type OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import {
@@ -119,6 +120,11 @@ function makeRoughLine(): RoughSummaryLine {
   return { id: newRoughLineId(), device_type: '', count: '', weight_lbs: '', weight_mode: 'settings' };
 }
 
+/** Integer count only, max 5 digits; strips signs/letters/symbols (allows 0). */
+function sanitizeRoughCountInput(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, 5);
+}
+
 function parseRoughSummaryLines(detail: Record<string, unknown>): RoughSummaryLine[] {
   const rs = detail?.rough_summary as Record<string, unknown> | undefined;
   const rawGlobal = String(rs?.weight_mode ?? '').toLowerCase();
@@ -161,6 +167,7 @@ export function OrderInventoryDetailPanel({
   /** Called after company PATCH (e.g. new pickup address) so parent can refresh `company.addresses`. */
   onCompanyUpdated?: (company: Company) => void;
 }) {
+  const crm = useCrmSharedData();
   const cosmeticGradeOptions = [
     'A+',
     'A',
@@ -496,6 +503,7 @@ export function OrderInventoryDetailPanel({
   outsideEditConfirmOpenRef.current = outsideEditConfirmOpen;
   const outsideSimpleEditConfirmRef = useRef<HTMLDivElement | null>(null);
   const outsideSimpleEditConfirmOpenRef = useRef(false);
+  const certificateFileInputRef = useRef<HTMLInputElement | null>(null);
   outsideSimpleEditConfirmOpenRef.current = outsideSimpleEditConfirmOpen;
 
   const [roughSummaryLines, setRoughSummaryLines] = useState<RoughSummaryLine[]>(() =>
@@ -1101,29 +1109,48 @@ export function OrderInventoryDetailPanel({
   }, [order.id, inventoryDetailSig]);
 
   useEffect(() => {
-    const run = async () => {
-      try {
-        const json = await fetchJson('/api/v1/crm/settings/pickup-by');
-        const options = Array.isArray(json?.data)
-          ? json.data
-              .map((item: any) => String(item?.name ?? '').trim())
-              .filter((name: string) => name !== '')
-          : [];
-        if (options.length > 0) {
-          setPickupByOptions(options);
-          const preferred = String(inventoryDetail.pickup_by ?? '').trim();
-          if (preferred && options.includes(preferred)) {
-            setPickupBy(preferred);
-          } else {
-            setPickupBy((prev) => (options.includes(prev) ? prev : options[0]));
-          }
-        }
-      } catch {
-        // Keep default static options as fallback.
-      }
-    };
-    void run();
-  }, [inventoryDetail.pickup_by]);
+    if (!crm.loaded || crm.pickupByNames.length === 0) return;
+    const options = crm.pickupByNames;
+    setPickupByOptions(options);
+    const preferred = String(inventoryDetail.pickup_by ?? '').trim();
+    if (preferred && options.includes(preferred)) {
+      setPickupBy(preferred);
+    } else {
+      setPickupBy((prev) => (options.includes(prev) ? prev : options[0]));
+    }
+  }, [crm.loaded, crm.pickupByNames, inventoryDetail.pickup_by]);
+
+  useEffect(() => {
+    if (!crm.loaded || crm.serviceNames.length === 0) return;
+    setServiceOptions(crm.serviceNames);
+  }, [crm.loaded, crm.serviceNames]);
+
+  useEffect(() => {
+    if (!crm.loaded || !crm.inventoryTypesJson) return;
+    const json = crm.inventoryTypesJson;
+    setInventoryProfiles(inventoryTypeProfilesFromApiResponse(json));
+    const options = Array.isArray((json as { data?: unknown }).data)
+      ? ((json as { data: unknown[] }).data as Record<string, unknown>[])
+          .map((item) => String(item?.name ?? '').trim())
+          .filter((name: string) => name !== '')
+      : [];
+    if (options.length > 0) {
+      setDeviceTypeOptions(options);
+      setDeviceEntries((prev) =>
+        prev.map((entry, idx) => {
+          if (idx !== 0 || entry.inventory_type) return entry;
+          return {
+            ...entry,
+            inventory_type: options[0],
+            summaries: entry.summaries.map((summary) => ({
+              ...summary,
+              device_type: summary.device_type || options[0],
+            })),
+          };
+        }),
+      );
+    }
+  }, [crm.loaded, crm.inventoryTypesJson]);
 
   useEffect(() => {
     const savedDeliveredDate = String(inventoryDetail.delivered_date ?? '').trim();
@@ -1314,59 +1341,6 @@ export function OrderInventoryDetailPanel({
   };
 
   useEffect(() => {
-    const run = async () => {
-      try {
-        const json = await fetchJson('/api/v1/crm/settings/services');
-        const options = Array.isArray(json?.data)
-          ? json.data
-              .map((item: any) => String(item?.name ?? '').trim())
-              .filter((name: string) => name !== '')
-          : [];
-        if (options.length > 0) {
-          setServiceOptions(options);
-        }
-      } catch {
-        // Keep fallback service options.
-      }
-    };
-    void run();
-  }, []);
-
-  useEffect(() => {
-    const run = async () => {
-      try {
-        const json = await fetchJson('/api/v1/crm/settings/inventory-types');
-        setInventoryProfiles(inventoryTypeProfilesFromApiResponse(json));
-        const options = Array.isArray(json?.data)
-          ? json.data
-              .map((item: any) => String(item?.name ?? '').trim())
-              .filter((name: string) => name !== '')
-          : [];
-        if (options.length > 0) {
-          setDeviceTypeOptions(options);
-          setDeviceEntries((prev) =>
-            prev.map((entry, idx) => {
-              if (idx !== 0 || entry.inventory_type) return entry;
-              return {
-                ...entry,
-                inventory_type: options[0],
-                summaries: entry.summaries.map((summary) => ({
-                  ...summary,
-                  device_type: summary.device_type || options[0],
-                })),
-              };
-            }),
-          );
-        }
-      } catch {
-        setInventoryProfiles(new Map());
-        // Keep text input fallback when settings are unavailable.
-      }
-    };
-    void run();
-  }, []);
-
-  useEffect(() => {
     return () => {
       certificates.forEach((file) => {
         if (file.url && file.url.startsWith('blob:')) {
@@ -1377,17 +1351,25 @@ export function OrderInventoryDetailPanel({
   }, [certificates]);
 
   const handleCertificatesUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const list = event.target.files;
-    event.target.value = '';
+    const input = event.currentTarget;
+    const list = input.files;
     if (!list?.length) return;
-    const files: File[] = Array.from(list);
+    const seen = new Set<string>();
+    const files: File[] = [];
+    for (const file of Array.from(list)) {
+      const key = `${file.name}:${file.size}:${file.lastModified}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      files.push(file);
+    }
+    if (!files.length) return;
     setInventorySaveError('');
     setInventorySaveOk('');
     try {
       const formData = new FormData();
-      files.forEach((file, index) => {
-        formData.append(`certificates[${index}]`, file);
-      });
+      for (const file of files) {
+        formData.append('certificates[]', file);
+      }
 
       const result = await postFormDataExpectJson(`/api/v1/crm/orders/${order.id}/certificates`, formData);
 
@@ -1401,9 +1383,10 @@ export function OrderInventoryDetailPanel({
       }
 
       const json = result.json;
-      const uploaded = Array.isArray(json?.data) ? json.data : [];
-      const normalized = normalizeCertificateItems(uploaded);
-      
+      // Server returns the full merged certificate list (existing + newly stored files).
+      const mergedFromServer = Array.isArray(json?.data) ? json.data : [];
+      const normalized = normalizeCertificateItems(mergedFromServer);
+
       if (normalized.length === 0) {
         setInventorySaveError(
           String(json?.message ?? '').trim() ||
@@ -1411,10 +1394,10 @@ export function OrderInventoryDetailPanel({
         );
         return;
       }
-      
+
       setCertificates(normalized);
       setInventorySaveOk('Certificates uploaded.');
-      
+
       const syncOrder = json?.order as Record<string, unknown> | undefined;
       if (syncOrder && onInventoryDetailSaved) {
         const patch = orderPatchFromApiData(syncOrder);
@@ -1424,6 +1407,54 @@ export function OrderInventoryDetailPanel({
       }
     } catch (error) {
       setInventorySaveError(error instanceof Error ? error.message : 'Unable to upload certificates.');
+    } finally {
+      input.value = '';
+    }
+  };
+
+  const openCertificate = async (certIndex: number, download: boolean) => {
+    const qs = download ? '?download=1' : '';
+    const apiPath = `/api/v1/crm/orders/${order.id}/certificates/${certIndex}/link${qs}`;
+    setInventorySaveError('');
+    try {
+      const res = await fetchWithFallback(apiPath, {
+        headers: { Accept: 'application/json' },
+      });
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        if (res.status === 401) {
+          setInventorySaveError(
+            'Not signed in for this site URL. Use the same host as login (do not mix localhost and 127.0.0.1), or sign in again.',
+          );
+          return;
+        }
+        setInventorySaveError(extractApiErrorMessage(json, 'Unable to get certificate link.'));
+        return;
+      }
+      const data = json?.data as Record<string, unknown> | undefined;
+      const url = String(data?.url ?? '').trim();
+      if (!url) {
+        setInventorySaveError('No file link returned.');
+        return;
+      }
+      const safeName = String(certificates[certIndex]?.name ?? '').trim() || 'certificate.pdf';
+      if (download) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = safeName;
+        a.rel = 'noopener';
+        a.target = '_blank';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        const w = window.open(url, '_blank', 'noopener,noreferrer');
+        if (!w) {
+          setInventorySaveError('Popup blocked. Allow popups for this site or use Download.');
+        }
+      }
+    } catch (error) {
+      setInventorySaveError(error instanceof Error ? error.message : 'Could not open certificate.');
     }
   };
 
@@ -1450,7 +1481,7 @@ export function OrderInventoryDetailPanel({
       const w = String(l.weight_lbs ?? '').trim();
       if (!d && !c && !w) return false;
       const cn = Number.parseInt(c, 10);
-      if (!d || !Number.isFinite(cn) || cn <= 0) return true;
+      if (!d || c === '' || !Number.isFinite(cn) || cn < 0) return true;
       if (l.weight_mode === 'manual') {
         const wt = Number.parseFloat(w);
         if (!Number.isFinite(wt) || wt <= 0) return true;
@@ -1459,7 +1490,7 @@ export function OrderInventoryDetailPanel({
     });
     if (roughPartialInvalid) {
       setInventorySaveError(
-        'Rough summary: finish each started line (device type + positive count). For rows on Manual lbs, enter weight; for Auto (settings), use a type that exists in Settings.',
+        'Rough summary: finish each started line (device type and count 0–99999). For rows on Manual lbs, enter weight; for Auto (settings), use a type that exists in Settings.',
       );
       setInventorySaveOk('');
       return;
@@ -1475,7 +1506,7 @@ export function OrderInventoryDetailPanel({
         }))
         .filter((l) => {
           const n = Number.parseInt(l.count, 10);
-          if (!l.device_type || !Number.isFinite(n) || n <= 0) return false;
+          if (!l.device_type || !Number.isFinite(n) || n < 0) return false;
           if (l.weight_mode === 'manual') {
             const wt = Number.parseFloat(l.weight_lbs);
             return Number.isFinite(wt) && wt > 0;
@@ -2084,10 +2115,23 @@ export function OrderInventoryDetailPanel({
           <p className="label-mono">Certificates</p>
           <p className="mt-2 text-sm text-muted">Upload and download certificates.</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <label className="btn-secondary cursor-pointer px-3 py-1.5 text-xs">
+            <input
+              ref={certificateFileInputRef}
+              type="file"
+              multiple
+              accept="application/pdf,.pdf"
+              className="sr-only"
+              tabIndex={-1}
+              onChange={handleCertificatesUpload}
+            />
+            <button
+              type="button"
+              aria-label="Upload certificates"
+              className="btn-secondary cursor-pointer px-3 py-1.5 text-xs"
+              onClick={() => certificateFileInputRef.current?.click()}
+            >
               Upload Certificates
-              <input type="file" multiple onChange={handleCertificatesUpload} className="hidden" />
-            </label>
+            </button>
             {certificates.length > 0 ? (
               <button
                 type="button"
@@ -2107,23 +2151,26 @@ export function OrderInventoryDetailPanel({
                   key={`${file.name}-${file.url ?? idx}`}
                   className="flex items-center justify-between rounded-lg border border-divider bg-subtle px-3 py-2"
                 >
-                    {(file.url || file.path) ? (
-                    <a
-                        href={getCertificateUrl(order.id, idx, false)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="truncate text-sm text-accent hover:underline"
-                    >
-                      {file.name}
-                    </a>
-                  ) : (
-                    <span className="truncate text-sm text-fg">{file.name}</span>
-                  )}
+                    {file.url || file.path ? (
+                      <button
+                        type="button"
+                        onClick={() => void openCertificate(idx, false)}
+                        className="truncate text-left text-sm text-accent hover:underline"
+                      >
+                        {file.name}
+                      </button>
+                    ) : (
+                      <span className="truncate text-sm text-fg">{file.name}</span>
+                    )}
                   <div className="ml-3 flex items-center gap-2">
-                    {(file.url || file.path) ? (
-                      <a href={getCertificateUrl(order.id, idx, true)} className="text-xs font-semibold text-accent hover:underline">
+                    {file.url || file.path ? (
+                      <button
+                        type="button"
+                        className="text-xs font-semibold text-accent hover:underline"
+                        onClick={() => void openCertificate(idx, true)}
+                      >
                         Download
-                      </a>
+                      </button>
                     ) : null}
                     <button
                       type="button"
@@ -2151,7 +2198,7 @@ export function OrderInventoryDetailPanel({
           <table className="w-full table-fixed border-collapse text-[13px]">
             <colgroup>
               <col />
-              <col className="w-[5rem]" />
+              <col className="w-[6.5rem]" />
               <col className="w-[8.5rem]" />
               <col className="w-[6rem]" />
               <col className="w-[3rem]" />
@@ -2182,7 +2229,7 @@ export function OrderInventoryDetailPanel({
                   <td className="min-w-0 px-3 py-2.5">
                     {deviceTypeOptions.length > 0 ? (
                       <select
-                        className="input-surface h-10 w-full min-w-0 py-2 pl-3 pr-9 text-[13px] leading-normal"
+                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 pl-3 pr-9 text-[13px] leading-normal"
                         value={line.device_type}
                         onChange={(e) =>
                           setRoughSummaryLines((prev) =>
@@ -2204,7 +2251,7 @@ export function OrderInventoryDetailPanel({
                       </select>
                     ) : (
                       <input
-                        className="input-surface h-10 w-full min-w-0 py-2 px-3 text-[13px] leading-normal"
+                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 px-3 text-[13px] leading-normal"
                         value={line.device_type}
                         placeholder="Type"
                         onChange={(e) =>
@@ -2217,18 +2264,25 @@ export function OrderInventoryDetailPanel({
                       />
                     )}
                   </td>
-                  <td className="px-2 py-2.5">
-                    <input
-                      type="number"
-                      min={1}
-                      className="input-surface h-10 w-full py-2 px-3 text-right text-[13px] leading-normal tabular-nums"
-                      value={line.count}
-                      onChange={(e) =>
-                        setRoughSummaryLines((prev) =>
-                          prev.map((l) => (l.id === line.id ? { ...l, count: e.target.value } : l)),
-                        )
-                      }
-                    />
+                  <td className="whitespace-nowrap px-2 py-2.5 text-right align-middle">
+                    <div className="flex justify-end">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        spellCheck={false}
+                        maxLength={5}
+                        aria-label="Count"
+                        className="input-surface box-border h-10 w-[5.75rem] min-w-[5.75rem] max-w-[5.75rem] shrink-0 py-2 px-2 text-right text-[13px] leading-normal tabular-nums"
+                        value={line.count}
+                        onChange={(e) => {
+                          const next = sanitizeRoughCountInput(e.target.value);
+                          setRoughSummaryLines((prev) =>
+                            prev.map((l) => (l.id === line.id ? { ...l, count: next } : l)),
+                          );
+                        }}
+                      />
+                    </div>
                   </td>
                   <td className="px-1 py-2.5">
                     <div className="flex justify-center">
@@ -3129,50 +3183,50 @@ function normalizeCertificateItems(
 ): Array<{ name: string; url?: string; path?: string | null }> {
   const map = new Map<string, { name: string; url?: string; path?: string | null }>();
 
-  for (const item of items) {
+  items.forEach((item, idx) => {
     let next: { name: string; url?: string; path?: string | null } | null = null;
     if (typeof item === 'string') {
       const name = item.trim();
-      if (!name) continue;
+      if (!name) return;
       next = { name };
     } else if (item && typeof item === 'object') {
       const name = String(item.name ?? '').trim();
       const url = String(item.url ?? '').trim();
       const path = String(item.path ?? '').trim();
-      if (!name && !url && !path) continue;
+      if (!name && !url && !path) return;
       next = {
         name: name || (path ? path.split('/').pop() || 'certificate.pdf' : 'certificate.pdf'),
         url: url || undefined,
         path: path || null,
       };
     }
-    if (!next) continue;
-    const key = next.name.trim().toLowerCase();
-    if (!key) continue;
-    const existing = map.get(key);
+    if (!next) return;
+    const pathKey = String(next.path ?? '').trim();
+    const urlKey = String(next.url ?? '').trim();
+    const dedupeKey = pathKey
+      ? `path:${pathKey}`
+      : urlKey
+        ? `url:${urlKey}`
+        : `legacy:${idx}:${next.name.trim().toLowerCase()}`;
+    const existing = map.get(dedupeKey);
     if (!existing) {
-      map.set(key, next);
-      continue;
+      map.set(dedupeKey, next);
+      return;
     }
     const existingHasUrl = Boolean(existing.url);
     const nextHasUrl = Boolean(next.url);
     if (!existingHasUrl && nextHasUrl) {
-      map.set(key, next);
-      continue;
+      map.set(dedupeKey, next);
+      return;
     }
     const existingHasPath = Boolean(existing.path);
     const nextHasPath = Boolean(next.path);
     if (!existingHasPath && nextHasPath) {
-      map.set(key, next);
+      map.set(dedupeKey, next);
     }
-  }
+  });
 
   return Array.from(map.values());
-}
-
-function getCertificateUrl(orderId: number, certificateIndex: number, download: boolean) {
-  const base = `/api/v1/crm/orders/${orderId}/certificates/${certificateIndex}`;
-  return download ? `${base}?download=1` : base;
 }
 
 function extractApiErrorMessage(errorData: any, fallback: string) {

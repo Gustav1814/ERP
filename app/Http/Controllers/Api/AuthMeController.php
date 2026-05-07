@@ -32,4 +32,3 @@ class AuthMeController extends Controller
         ]);
     }
 }
-

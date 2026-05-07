@@ -14,13 +14,14 @@ import {
 import { cn } from '@/src/lib/utils';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
+import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
+import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import { ModalFrame, Pill, TableCellPopover } from '@/src/components/ui';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
   computeVolumeLbsFromOrderPayload,
-  inventoryTypeWeightsFromApiResponse,
 } from '@/src/lib/orderInventoryVolume';
 
 /** Pickup row in forms; `id` must be sent on save so the API updates existing rows (orders reference those ids). */
@@ -85,6 +86,8 @@ function getCompanyOverallVolumeLbs(company: Company, weights: Map<string, numbe
 export default function CompaniesPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  const { companies: companiesData, companiesLoaded, setCompanies: setCompaniesData } = useCompaniesSync();
+  const { inventoryWeightByType } = useCrmSharedData();
   useEffect(() => {
     const syncFromHash = () => {
       if (typeof window === 'undefined') return;
@@ -117,41 +120,10 @@ export default function CompaniesPage() {
   };
 
   const [query, setQuery] = useState('');
-  const [companiesData, setCompaniesData] = useState<Company[]>([]);
-  const [companiesLoaded, setCompaniesLoaded] = useState(false);
   const [addressPreview, setAddressPreview] = useState<{
     companyName: string;
     address: CompanyAddress | null;
   } | null>(null);
-  const [inventoryWeightByType, setInventoryWeightByType] = useState(() => new Map<string, number>());
-
-  useEffect(() => {
-    const run = async () => {
-      try {
-        const json = await fetchJson('/api/v1/crm/settings/inventory-types');
-        setInventoryWeightByType(inventoryTypeWeightsFromApiResponse(json));
-      } catch {
-        setInventoryWeightByType(new Map());
-      }
-    };
-    void run();
-  }, []);
-
-  useEffect(() => {
-    const run = async () => {
-      setCompaniesLoaded(false);
-      try {
-        const json = await fetchJson('/api/v1/crm/companies?per_page=100');
-        const rawCompanies = Array.isArray(json?.data) ? json.data : [];
-        setCompaniesData(rawCompanies.map(hydrateCompany));
-      } catch {
-        setCompaniesData([]);
-      } finally {
-        setCompaniesLoaded(true);
-      }
-    };
-    void run();
-  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -263,7 +235,6 @@ export default function CompaniesPage() {
     return (
       <CompanyDetail
         company={selected}
-        inventoryWeightByType={inventoryWeightByType}
         onBack={() => navigateCompaniesRoute(null, null)}
         onCompanyUpdated={handleCompanyUpdated}
         onOpenOrder={(orderId) => navigateCompaniesRoute(selected.id, orderId)}
@@ -456,17 +427,16 @@ export default function CompaniesPage() {
 
 function CompanyDetail({
   company,
-  inventoryWeightByType,
   onBack,
   onCompanyUpdated,
   onOpenOrder,
 }: {
   company: Company;
-  inventoryWeightByType: Map<string, number>;
   onBack: () => void;
   onCompanyUpdated: (company: Company) => void;
   onOpenOrder: (orderId: number) => void;
 }) {
+  const { inventoryWeightByType, industryTypeNames } = useCrmSharedData();
   const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
   const billingAddresses = billingAddress ? [billingAddress] : [];
   const pickupAddresses = company.addresses.filter((address) => address.kind === 'pickup');
@@ -526,30 +496,16 @@ function CompanyDetail({
   const [pickupForm, setPickupForm] = useState<PickupAddressFormRow[]>(
     pickupAddresses.length ? pickupAddresses.map(addressToPickupFormRow) : [emptyAddress()],
   );
-  const [industryTypeOptions, setIndustryTypeOptions] = useState<string[]>([]);
   const latestPickupDate = getLatestPickupDate(company.orders);
   const overallVolumeLbs = Math.round(getCompanyOverallVolumeLbs(company, inventoryWeightByType));
   const industryOptions = useMemo(() => {
-    const base = industryTypeOptions.length ? industryTypeOptions : getIndustryOptions(company.customer_type);
+    const base = industryTypeNames.length ? industryTypeNames : getIndustryOptions(company.customer_type);
     const current = String(editForm.customer_type ?? company.customer_type ?? '').trim();
     if (current && !base.some((opt) => opt.toLowerCase() === current.toLowerCase())) {
       return [current, ...base];
     }
     return base;
-  }, [industryTypeOptions, company.customer_type, editForm.customer_type]);
-
-  useEffect(() => {
-    const run = async () => {
-      try {
-        const json = await fetchJson('/api/v1/crm/settings/industry-types');
-        const rows = Array.isArray(json?.data) ? json.data : [];
-        setIndustryTypeOptions(rows.map((r: { name?: string }) => String(r?.name ?? '').trim()).filter(Boolean));
-      } catch {
-        setIndustryTypeOptions([]);
-      }
-    };
-    void run();
-  }, []);
+  }, [industryTypeNames, company.customer_type, editForm.customer_type]);
 
   useEffect(() => {
     setEditForm({
@@ -1682,11 +1638,6 @@ function normalizeCertificateItems(
   }
 
   return Array.from(map.values());
-}
-
-function getCertificateUrl(orderId: number, certificateIndex: number, download: boolean) {
-  const base = `/api/v1/crm/orders/${orderId}/certificates/${certificateIndex}`;
-  return download ? `${base}?download=1` : base;
 }
 
 function formatPhone(phone: string) {

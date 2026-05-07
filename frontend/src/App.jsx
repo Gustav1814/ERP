@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -51,6 +51,8 @@ import UserManagementPage from './pages/UserManagementPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
+import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
+import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 
 const AUTH_FLAG_KEY = 'erp_auth_flag';
 const AUTH_EMAIL_KEY = 'erp_auth_email';
@@ -61,6 +63,16 @@ const DEFAULT_NAV = 'dashboard';
 const LOGIN_ROUTE = 'login';
 const CHANGE_PASSWORD_ROUTE = 'change-password';
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
+
+/** Session backup when `window.location.hash` is empty after reload (some hosts strip it briefly). */
+const ERP_LAST_HASH_KEY = 'erp_last_app_hash';
+
+function normalizeStoredHash(raw) {
+  if (raw == null || raw === '' || raw === '#' || raw === '#/') return null;
+  const s = String(raw).trim();
+  if (s.startsWith('#')) return s;
+  return `#/${s.replace(/^\//, '')}`;
+}
 
 function getHashRoute() {
   if (typeof window === 'undefined') return '';
@@ -356,15 +368,40 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const persistHash = () => {
+      const route = getHashRoute();
+      if (!route || route === LOGIN_ROUTE) return;
+      const h = window.location.hash;
+      if (h && h.length > 1) {
+        sessionStorage.setItem(ERP_LAST_HASH_KEY, h);
+      }
+    };
+    persistHash();
+    window.addEventListener('hashchange', persistHash);
+    return () => window.removeEventListener('hashchange', persistHash);
+  }, [isAuthenticated]);
+
+  useLayoutEffect(() => {
     if (!isAuthenticated) {
       navigateToRoute(LOGIN_ROUTE);
       return;
     }
-    const current = getHashRoute();
-    if (!current || current === LOGIN_ROUTE) {
-      navigateToRoute(activeNav);
+    const route = getHashRoute();
+    if (!route) {
+      const restored = normalizeStoredHash(sessionStorage.getItem(ERP_LAST_HASH_KEY));
+      if (restored) {
+        window.location.hash = restored;
+        return;
+      }
+      navigateToRoute(DEFAULT_NAV);
+      return;
     }
-  }, [isAuthenticated, activeNav]);
+    if (route === LOGIN_ROUTE) {
+      navigateToRoute(DEFAULT_NAV);
+      return;
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -458,6 +495,7 @@ export default function App() {
       window.localStorage.removeItem(AUTH_EMAIL_KEY);
       window.localStorage.removeItem(AUTH_TOKEN_KEY);
       window.localStorage.removeItem(AUTH_ME_KEY);
+      sessionStorage.removeItem(ERP_LAST_HASH_KEY);
     }
     setIsAuthenticated(false);
     setUserEmail('');
@@ -500,6 +538,8 @@ export default function App() {
     !isAuthenticated ? (
       <LoginPage darkMode={darkMode} accentId={accentId} onLogin={handleLogin} />
     ) : (
+    <CompaniesSyncProvider enabled>
+    <CrmSharedDataProvider enabled>
     <div
       className="relative flex h-screen w-screen overflow-hidden"
       data-erp-theme={darkMode ? 'dark' : 'light'}
@@ -549,47 +589,66 @@ export default function App() {
         </div>
       </main>
     </div>
+    </CrmSharedDataProvider>
+    </CompaniesSyncProvider>
     )
   );
 }
 
 function DashboardPage({ t, darkMode }) {
-  const [companies, setCompanies] = useState([]);
+  const { companies, companiesLoaded, refreshCompanies } = useCompaniesSync();
   const [pendingIntakes, setPendingIntakes] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [intakeLoading, setIntakeLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const loadDashboard = async () => {
-    setLoading(true);
-    setLoadError('');
+
+  const loadIntake = async () => {
     try {
-      const [companiesRes, intakeRes] = await Promise.all([
-        CRM_OPTIONAL_MODE
-          ? fetchJson('/api/v1/crm/companies?per_page=200').catch(() => ({ data: [] }))
-          : fetchJson('/api/v1/crm/companies?per_page=200'),
-        CRM_OPTIONAL_MODE
-          ? fetchJson('/api/v1/crm/intake/pending').catch(() => ({ data: [] }))
-          : fetchJson('/api/v1/crm/intake/pending'),
-      ]);
-      setCompanies(Array.isArray(companiesRes?.data) ? companiesRes.data : []);
-      // Supports both { data: [] } and { items: [] } payload styles.
+      const intakeRes = CRM_OPTIONAL_MODE
+        ? await fetchJson('/api/v1/crm/intake/pending').catch(() => ({ data: [] }))
+        : await fetchJson('/api/v1/crm/intake/pending');
       const pendingData = Array.isArray(intakeRes?.data)
         ? intakeRes.data
         : Array.isArray(intakeRes?.items)
           ? intakeRes.items
           : [];
       setPendingIntakes(pendingData);
+      setLoadError('');
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : 'Unable to load dashboard.');
-      setCompanies([]);
+      setLoadError(error instanceof Error ? error.message : 'Unable to load intake queue.');
       setPendingIntakes([]);
-    } finally {
-      setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadDashboard();
+    let cancelled = false;
+    (async () => {
+      setIntakeLoading(true);
+      try {
+        await loadIntake();
+      } finally {
+        if (!cancelled) setIntakeLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const loading = !companiesLoaded || intakeLoading;
+
+  const loadDashboard = async () => {
+    setLoadError('');
+    setIntakeLoading(true);
+    try {
+      await refreshCompanies({ silent: false });
+      await loadIntake();
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load dashboard.');
+      setPendingIntakes([]);
+    } finally {
+      setIntakeLoading(false);
+    }
+  };
 
   const dashboardData = useMemo(() => {
     const orders = companies.flatMap((company) =>

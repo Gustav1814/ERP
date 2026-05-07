@@ -1,22 +1,22 @@
 <?php
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\Admin\ActivityLogsController as AdminActivityLogsController;
+use App\Http\Controllers\Api\Admin\RolesController as AdminRolesController;
+use App\Http\Controllers\Api\Admin\UsersController as AdminUsersController;
 use App\Http\Controllers\Api\AdminAuthController;
 use App\Http\Controllers\Api\AuthLogoutController;
 use App\Http\Controllers\Api\AuthMeController;
 use App\Http\Controllers\Api\AuthPasswordController;
-use App\Http\Controllers\Api\Admin\RolesController as AdminRolesController;
-use App\Http\Controllers\Api\Admin\UsersController as AdminUsersController;
-use App\Http\Controllers\Api\Admin\ActivityLogsController as AdminActivityLogsController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
-use App\Http\Controllers\Api\Crm\IndustryTypeController;
-use App\Http\Controllers\Api\Crm\InventoryTypeController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
+use App\Http\Controllers\Api\Crm\IndustryTypeController;
 use App\Http\Controllers\Api\Crm\IntakeController;
+use App\Http\Controllers\Api\Crm\InventoryTypeController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
 use App\Http\Controllers\Api\Crm\PickupByOptionController;
 use App\Http\Controllers\Api\Crm\ServiceCatalogController;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
@@ -66,6 +66,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     // Orders
     Route::middleware('permission:orders.view,sanctum')->group(function () {
         Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
+        Route::get('/orders/{order}/certificates/{certificateIndex}/link', [OrderIngestController::class, 'certificateLink']);
         Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
     });
     Route::middleware('permission:orders.edit,sanctum')->group(function () {

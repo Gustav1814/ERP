@@ -7,20 +7,17 @@ use App\Http\Requests\Api\Crm\IngestOrderRequest;
 use App\Models\Crm\ErpOrder;
 use App\Models\Crm\ErpOrderDetail;
 use App\Services\Crm\CrmOrderIngestService;
+use App\Services\Crm\OrderCertificateService;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 
 class OrderIngestController extends Controller
 {
-    public function __construct(private readonly CrmOrderIngestService $ingestService)
-    {
-    }
+    public function __construct(
+        private readonly CrmOrderIngestService $ingestService,
+        private readonly OrderCertificateService $certificateService,
+    ) {}
 
     public function store(IngestOrderRequest $request)
     {
@@ -263,7 +260,7 @@ class OrderIngestController extends Controller
                 'bol' => array_key_exists('bol', $incomingInventoryDetail)
                     ? trim((string) ($incomingInventoryDetail['bol'] ?? ''))
                     : ($existingInventoryDetail['bol'] ?? ''),
-                'certificates' => $this->normalizeCertificates(
+                'certificates' => $this->certificateService->normalizeCertificates(
                     (array) ($incomingInventoryDetail['certificates'] ?? ($existingInventoryDetail['certificates'] ?? []))
                 ),
                 'devices' => $normalizedDevices,
@@ -339,18 +336,18 @@ class OrderIngestController extends Controller
 
     public function uploadCertificates(Request $request, ErpOrder $order)
     {
-        $files = $this->collectUploadedCertificateFiles($request);
+        $files = $this->certificateService->collectUploadedFiles($request);
 
         $validator = Validator::make(
             ['certificates' => $files],
             [
                 'certificates' => ['required', 'array', 'min:1'],
-                'certificates.*' => ['required', Rule::file()->extensions(['pdf'])->max(10240)],
+                'certificates.*' => ['required', 'file', 'mimes:pdf', 'max:10240'],
             ],
             [
                 'certificates.required' => 'No PDF files were received. Use PDF format under 10 MB.',
                 'certificates.min' => 'Upload at least one PDF.',
-                'certificates.*.extensions' => 'Certificates must be PDF files (.pdf).',
+                'certificates.*.mimes' => 'Certificates must be PDF files (.pdf).',
                 'certificates.*.max' => 'Each PDF must be 10 MB or smaller.',
             ],
         );
@@ -363,161 +360,122 @@ class OrderIngestController extends Controller
             ], 422);
         }
 
-        /** @var array<int, UploadedFile> $validatedFiles */
         $validatedFiles = $validator->validated()['certificates'];
 
-        $uploaded = [];
-        foreach ($validatedFiles as $file) {
-            $originalName = (string) $file->getClientOriginalName();
-            $safeName = Str::random(8).'-'.preg_replace('/[^A-Za-z0-9._-]/', '_', $originalName);
-            $path = $file->storeAs('certificates/orders/'.$order->id, $safeName, 'public');
+        return DB::transaction(function () use ($order, $validatedFiles) {
+            $newRows = $this->certificateService->storeUploadedFiles($order, $validatedFiles);
+            $payload = (array) ($order->crm_payload_json ?? []);
+            $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+            $existingRaw = (array) ($inventoryDetail['certificates'] ?? []);
+            $merged = $this->certificateService->mergeAppendedRows($existingRaw, $newRows);
+            data_set($payload, 'inventory_detail.certificates', $merged);
+            $order->update(['crm_payload_json' => $payload]);
 
-            $uploaded[] = [
-                'name' => $originalName !== '' ? $originalName : basename($path),
-                'path' => $path,
-                'url' => Storage::disk('public')->url($path),
-            ];
+            return response()->json([
+                'status' => 'ok',
+                'data' => $merged,
+                'order' => $order->fresh(['company', 'detailRows']),
+            ], 201);
+        });
+    }
+
+    public function certificateLink(Request $request, ErpOrder $order, int $certificateIndex)
+    {
+        $resolved = $this->resolveCertificateRow($order, $certificateIndex);
+        if ($resolved === null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $this->certificateMissingMessage($order, $certificateIndex),
+            ], 404);
         }
 
-        $payload = (array) ($order->crm_payload_json ?? []);
-        $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
-        $existing = $this->normalizeCertificates((array) ($inventoryDetail['certificates'] ?? []));
-        $merged = array_values(array_merge($existing, $uploaded));
-        data_set($payload, 'inventory_detail.certificates', $merged);
+        ['certificate' => $certificate, 'path' => $path] = $resolved;
+        $displayName = trim((string) ($certificate['name'] ?? 'certificate.pdf'));
+        $download = (string) $request->query('download', '') === '1';
 
-        $order->update(['crm_payload_json' => $payload]);
+        try {
+            $url = $this->certificateService->accessibleUrl($path, $displayName, $download);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to generate file link.',
+            ], 500);
+        }
 
         return response()->json([
             'status' => 'ok',
-            'data' => $merged,
-            'order' => $order->fresh(['company', 'detailRows']),
-        ], 201);
+            'data' => [
+                'url' => $url,
+            ],
+        ]);
     }
 
     /**
-     * Normalize multipart file keys from browsers (`certificates`, `certificates[]`, `certificates[0]`, …).
-     *
-     * @return array<int, UploadedFile>
+     * Redirect to a presigned S3 URL (auth required on this endpoint to obtain the link).
      */
-    private function collectUploadedCertificateFiles(Request $request): array
+    public function certificate(Request $request, ErpOrder $order, int $certificateIndex)
     {
-        $direct = $request->file('certificates');
-        if ($direct !== null) {
-            return is_array($direct) ? array_values(array_filter($direct)) : [$direct];
+        $resolved = $this->resolveCertificateRow($order, $certificateIndex);
+        if ($resolved === null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $this->certificateMissingMessage($order, $certificateIndex),
+            ], 404);
         }
 
-        $out = [];
-        foreach ($request->allFiles() as $key => $file) {
-            if (! is_string($key) || ! str_starts_with($key, 'certificates')) {
-                continue;
-            }
-            if ($file instanceof UploadedFile) {
-                $out[] = $file;
-            } elseif (is_array($file)) {
-                foreach ($file as $nested) {
-                    if ($nested instanceof UploadedFile) {
-                        $out[] = $nested;
-                    }
-                }
-            }
+        ['certificate' => $certificate, 'path' => $path] = $resolved;
+        $displayName = trim((string) ($certificate['name'] ?? 'certificate.pdf'));
+        $download = (string) $request->query('download', '') === '1';
+
+        try {
+            $url = $this->certificateService->accessibleUrl($path, $displayName, $download);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to generate file link.',
+            ], 500);
         }
 
-        return array_values(array_filter($out));
+        return redirect()->away($url);
     }
 
-    public function certificate(Request $request, ErpOrder $order, int $certificateIndex)
+    /**
+     * @return array{certificate: array<string, mixed>, path: string}|null
+     */
+    private function resolveCertificateRow(ErpOrder $order, int $certificateIndex): ?array
     {
         $payload = (array) ($order->crm_payload_json ?? []);
         $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
-        $certificates = $this->normalizeCertificates((array) ($inventoryDetail['certificates'] ?? []));
+        $certificates = $this->certificateService->normalizeCertificates((array) ($inventoryDetail['certificates'] ?? []));
 
         if (! array_key_exists($certificateIndex, $certificates)) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Certificate not found.',
-            ], 404);
+            return null;
         }
 
         $certificate = (array) $certificates[$certificateIndex];
         $path = trim((string) ($certificate['path'] ?? ''));
-        if ($path === '' || ! Storage::disk('public')->exists($path)) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Certificate file is missing.',
-            ], 404);
+        if ($path === '' || ! $this->certificateService->certificateExists($path)) {
+            return null;
         }
 
-        $absolutePath = Storage::disk('public')->path($path);
-        $displayName = trim((string) ($certificate['name'] ?? 'certificate.pdf'));
-        $download = (string) $request->query('download', '') === '1';
-        if ($download) {
-            return response()->download($absolutePath, $displayName);
-        }
-
-        return response()->file($absolutePath, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="'.$displayName.'"',
-        ]);
+        return ['certificate' => $certificate, 'path' => $path];
     }
 
-    private function normalizeCertificates(array $items): array
+    private function certificateMissingMessage(ErpOrder $order, int $certificateIndex): string
     {
-        $deduped = [];
-        foreach ($items as $item) {
-            $entry = null;
-            if (is_array($item)) {
-                $name = trim((string) ($item['name'] ?? ''));
-                $path = trim((string) ($item['path'] ?? ''));
-                $url = trim((string) ($item['url'] ?? ''));
-                if ($name === '' && $path === '' && $url === '') {
-                    continue;
-                }
-                if ($name === '' && $path !== '') {
-                    $name = basename($path);
-                }
-                $entry = [
-                    'name' => $name !== '' ? $name : 'certificate.pdf',
-                    'path' => $path !== '' ? $path : null,
-                    'url' => $url !== '' ? $url : ($path !== '' ? Storage::disk('public')->url($path) : null),
-                ];
-            } else {
-                $name = trim((string) $item);
-                if ($name === '') {
-                    continue;
-                }
-                $entry = [
-                    'name' => $name,
-                    'path' => null,
-                    'url' => null,
-                ];
-            }
+        $payload = (array) ($order->crm_payload_json ?? []);
+        $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+        $certificates = $this->certificateService->normalizeCertificates((array) ($inventoryDetail['certificates'] ?? []));
 
-            $key = strtolower(trim((string) ($entry['name'] ?? '')));
-            if ($key === '') {
-                continue;
-            }
-
-            $existing = $deduped[$key] ?? null;
-            if (! $existing) {
-                $deduped[$key] = $entry;
-                continue;
-            }
-
-            $existingHasUrl = ! empty($existing['url']);
-            $entryHasUrl = ! empty($entry['url']);
-            if (! $existingHasUrl && $entryHasUrl) {
-                $deduped[$key] = $entry;
-                continue;
-            }
-
-            $existingHasPath = ! empty($existing['path']);
-            $entryHasPath = ! empty($entry['path']);
-            if (! $existingHasPath && $entryHasPath) {
-                $deduped[$key] = $entry;
-            }
+        if (! array_key_exists($certificateIndex, $certificates)) {
+            return 'Certificate not found.';
         }
 
-        return array_values($deduped);
+        return 'Certificate file is missing.';
     }
 
     /**

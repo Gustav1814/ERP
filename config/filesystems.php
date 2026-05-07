@@ -56,6 +56,23 @@ return [
             'throw' => false,
         ],
 
+        /*
+        | ERP certificate PDFs (path prefix inside the bucket, see AWS_CERTIFICATES_PREFIX).
+        */
+        // S3 object keys must use "/". Windows-style prefixes (hb-erp\certificates) become %5C in presigned URLs.
+        'erp_certificates' => [
+            'driver' => 's3',
+            'key' => env('AWS_ACCESS_KEY_ID'),
+            'secret' => env('AWS_SECRET_ACCESS_KEY'),
+            'region' => env('AWS_DEFAULT_REGION'),
+            'bucket' => env('AWS_BUCKET'),
+            'url' => env('AWS_URL'),
+            'endpoint' => env('AWS_ENDPOINT'),
+            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'root' => str_replace('\\', '/', env('AWS_CERTIFICATES_PREFIX', 'hb-erp/certificates')),
+            'throw' => false,
+        ],
+
     ],
 
     /*
