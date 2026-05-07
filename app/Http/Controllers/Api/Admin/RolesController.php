@@ -120,6 +120,7 @@ class RolesController extends Controller
             Role::class,
             (int) $role->id,
             [
+                'name' => (string) $role->name,
                 'before' => $before,
                 'after' => $after,
             ],

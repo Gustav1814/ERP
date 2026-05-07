@@ -68,10 +68,16 @@ class CompanyLookupController extends Controller
     public function update(Request $request, Company $company)
     {
         $before = [
+            'name' => (string) ($company->name ?? ''),
             'primary_contact_name' => (string) ($company->primary_contact_name ?? ''),
             'primary_email' => (string) ($company->primary_email ?? ''),
             'primary_phone' => (string) ($company->primary_phone ?? ''),
             'primary_contact_user_id' => (int) ($company->primary_contact_user_id ?? 0),
+            'project_manager' => (string) ($company->project_manager ?? ''),
+            'customer_type' => (string) ($company->customer_type ?? ''),
+            'lead_channel' => (string) ($company->lead_channel ?? ''),
+            'hear_about_us' => (string) ($company->hear_about_us ?? ''),
+            'is_new' => (bool) ($company->is_new ?? false),
         ];
 
         $data = $request->validate([
@@ -148,12 +154,19 @@ class CompanyLookupController extends Controller
             Company::class,
             (int) $company->id,
             [
+                'name' => (string) $company->name,
                 'before' => $before,
                 'after' => [
+                    'name' => (string) ($freshCompany->name ?? ''),
                     'primary_contact_name' => (string) ($freshCompany->primary_contact_name ?? ''),
                     'primary_email' => (string) ($freshCompany->primary_email ?? ''),
                     'primary_phone' => (string) ($freshCompany->primary_phone ?? ''),
                     'primary_contact_user_id' => (int) ($freshCompany->primary_contact_user_id ?? 0),
+                    'project_manager' => (string) ($freshCompany->project_manager ?? ''),
+                    'customer_type' => (string) ($freshCompany->customer_type ?? ''),
+                    'lead_channel' => (string) ($freshCompany->lead_channel ?? ''),
+                    'hear_about_us' => (string) ($freshCompany->hear_about_us ?? ''),
+                    'is_new' => (bool) ($freshCompany->is_new ?? false),
                 ],
             ],
             $request,

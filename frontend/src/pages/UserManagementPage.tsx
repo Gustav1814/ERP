@@ -400,57 +400,71 @@ export default function UserManagementPage() {
           {loading ? (
             <div className="text-sm text-muted">Loading…</div>
           ) : tab === 'users' && canManageUsers ? (
-            users.length ? (
-              <div className="overflow-hidden rounded-xl border border-divider">
-                <table className="w-full text-sm">
-                  <thead className="bg-subtle/40">
-                    <tr>
-                      <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">Name</th>
-                      <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">Email</th>
-                      <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">Role</th>
-                      <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">Status</th>
-                      <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider text-muted">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.map((u) => (
-                      <tr key={u.id} className="border-t border-divider/60 hover:bg-subtle/40">
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-fg">{u.name}</div>
-                          <div className="text-xs text-muted">ID {u.id}</div>
-                        </td>
-                        <td className="px-4 py-3 text-muted">{u.email}</td>
-                        <td className="px-4 py-3">
-                          <span className="inline-flex items-center rounded-full border border-divider bg-subtle px-2.5 py-1 text-xs font-semibold text-fg">
-                            {formatRoleForUi(u.roles?.[0])}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          {u.must_change_password ? (
-                            <span className="inline-flex items-center rounded-full border border-amber/30 bg-amber/10 px-2.5 py-1 text-xs font-semibold text-amber">
-                              Password reset required
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center rounded-full border border-emerald/30 bg-emerald/10 px-2.5 py-1 text-xs font-semibold text-emerald">
-                              Active
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {isHiddenUiRole(u.roles?.[0]) && sessionAccess && !sessionAccess.roles.includes(HIDDEN_ROLE_LABEL) ? (
-                            <span className="text-xs text-muted" title="You cannot modify this account">
-                              Locked
-                            </span>
-                          ) : (
-                            <button type="button" className="text-xs font-semibold text-accent hover:underline" onClick={() => openEditUser(u)}>
-                              Edit
-                            </button>
-                          )}
-                        </td>
+            users.filter((u) => !u.roles?.some((r) => isHiddenUiRole(r))).length ? (
+              <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:overflow-visible">
+                <div className="min-w-[680px] sm:min-w-0 overflow-hidden rounded-2xl bg-white/80 shadow-[0_1px_3px_rgba(0,0,0,0.04),0_8px_30px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.04] backdrop-blur sm:w-full">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-black/[0.06]">
+                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Name</th>
+                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Email</th>
+                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Role</th>
+                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Status</th>
+                        <th className="px-4 sm:px-5 py-3.5 text-right text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {users.filter((u) => !u.roles?.some((r) => isHiddenUiRole(r))).map((u, i) => (
+                        <tr key={u.id} className={cn('group transition-colors duration-150 hover:bg-accent/[0.03]', i > 0 && 'border-t border-black/[0.04]')}>
+                          <td className="px-4 sm:px-5 py-4">
+                            <div className="flex items-center gap-3">
+                              <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-gradient-to-br from-accent/20 to-accent/5 text-xs sm:text-sm font-bold text-accent shrink-0">
+                                {u.name.trim().charAt(0).toUpperCase() || 'U'}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-fg leading-snug truncate">{u.name}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 sm:px-5 py-4">
+                            <span className="text-muted transition-colors group-hover:text-fg text-xs sm:text-sm truncate block max-w-[140px] sm:max-w-none">{u.email}</span>
+                          </td>
+                          <td className="px-4 sm:px-5 py-4">
+                            <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-fg">
+                              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                              {formatRoleForUi(u.roles?.[0])}
+                            </span>
+                          </td>
+                          <td className="px-4 sm:px-5 py-4">
+                            {u.must_change_password ? (
+                              <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-amber">
+                                <span className="h-1.5 w-1.5 rounded-full bg-amber" />
+                                <span className="hidden sm:inline">Pending Reset</span>
+                                <span className="sm:hidden">Reset</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-emerald">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+                                Active
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 sm:px-5 py-4 text-right">
+                            {isHiddenUiRole(u.roles?.[0]) && sessionAccess && !sessionAccess.roles.includes(HIDDEN_ROLE_LABEL) ? (
+                              <span className="text-xs text-muted" title="You cannot modify this account">
+                                Locked
+                              </span>
+                            ) : (
+                              <button type="button" className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent transition-all hover:bg-accent/[0.06]" onClick={() => openEditUser(u)}>
+                                Edit
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ) : (
               <Empty label="No users found." />
@@ -550,7 +564,18 @@ export default function UserManagementPage() {
             </div>
             <div>
               <label className="label-mono">Email</label>
-              <input value={formEmail} onChange={(e) => setFormEmail(e.target.value)} className="input-surface mt-1 w-full" />
+              {editingSelf ? (
+                <>
+                  <div className="input-surface mt-1 flex min-h-10 items-center px-3 py-2 text-sm text-fg">
+                    {formEmail}
+                  </div>
+                  <p className="mt-2 text-xs text-muted">
+                    You cannot change your own email. Ask another administrator.
+                  </p>
+                </>
+              ) : (
+                <input value={formEmail} onChange={(e) => setFormEmail(e.target.value)} className="input-surface mt-1 w-full" />
+              )}
             </div>
 
             {editingUser ? (

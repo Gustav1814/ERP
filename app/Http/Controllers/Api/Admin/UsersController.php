@@ -157,6 +157,7 @@ class UsersController extends Controller
             User::class,
             (int) $user->id,
             [
+                'name' => (string) $user->name,
                 'before' => $before,
                 'after' => $after,
             ],

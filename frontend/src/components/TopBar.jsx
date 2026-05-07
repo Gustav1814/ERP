@@ -1,26 +1,10 @@
-import { Bell, LogOut, Moon, Search, Sun } from 'lucide-react';
+import { LogOut, Moon, Sun } from 'lucide-react';
 
 export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }) {
   return (
     <header className="flex items-center justify-between gap-4 py-4">
-      {/* Search */}
-      <div
-        className="flex max-w-md flex-1 items-center gap-3 rounded-xl border px-4 py-2.5 transition-all duration-300 ease-out"
-        style={{
-          background: `linear-gradient(135deg, color-mix(in srgb, ${t.inputBg} 88%, transparent), ${t.inputBg})`,
-          borderColor: t.glassBorder,
-          boxShadow: `0 2px 12px ${t.cardShadow}, inset 0 1px 0 ${t.cardShine}`,
-          backdropFilter: 'blur(14px)',
-          WebkitBackdropFilter: 'blur(14px)',
-        }}
-      >
-        <Search size={16} style={{ color: t.textSecondary }} />
-        <input
-          placeholder="Search..."
-          className="flex-1 bg-transparent text-[13px] font-medium outline-none"
-          style={{ color: t.text }}
-        />
-      </div>
+      {/* Spacer (search bar hidden — not in use) */}
+      <div className="flex-1" />
 
       <div className="flex items-center gap-2">
         {/* Theme Toggle */}
@@ -40,21 +24,6 @@ export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }
           {darkMode ? <Sun size={16} /> : <Moon size={16} />}
         </button>
 
-        {/* Notifications */}
-        <button
-          type="button"
-          className="relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 hover:scale-105"
-          style={{
-            borderColor: t.glassBorder,
-            color: t.textSecondary,
-            background: t.inputBg,
-            boxShadow: `inset 0 1px 0 ${t.cardShine}`,
-            backdropFilter: 'blur(10px)',
-          }}
-        >
-          <Bell size={16} />
-          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full" style={{ backgroundColor: t.accent }} />
-        </button>
 
         {/* Profile */}
         <div

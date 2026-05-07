@@ -9,8 +9,8 @@ type LoginPageProps = {
 };
 
 export default function LoginPage({ darkMode, accentId, onLogin }: LoginPageProps) {
-  const [email, setEmail] = useState('admin@hb-erp.local');
-  const [password, setPassword] = useState('password');
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');

@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   BarChart3, Building2, ChevronLeft, ChevronRight, GitMerge, Key,
-  LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Users, Workflow,
+  LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Users, Workflow, X,
 } from 'lucide-react';
 
 const iconMap = {
@@ -25,7 +25,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
       }}
     >
       {/* Brand */}
-      <div className={`px-4 py-6 ${collapsed ? 'flex justify-center' : ''}`}>
+      <div className={`px-4 py-6 ${collapsed ? 'flex justify-center' : 'flex items-center justify-between'}`}>
         <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3'}`}>
           <div
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold"
@@ -48,6 +48,17 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
             </div>
           )}
         </div>
+        {/* Mobile Close Button */}
+        {!collapsed && (
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('closeMobileSidebar'))}
+            className="flex h-8 w-8 items-center justify-center rounded-lg lg:hidden"
+            style={{ color: t.sidebarMuted }}
+          >
+            <X size={18} />
+          </button>
+        )}
       </div>
 
       {/* Nav */}

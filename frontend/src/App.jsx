@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Menu, X } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -342,6 +343,7 @@ export default function App() {
     if (typeof window === 'undefined') return DEFAULT_ACCENT_ID;
     return normalizeAccentId(window.localStorage.getItem(THEME_ACCENT_KEY));
   });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const setAccentId = (next) => {
     const id = normalizeAccentId(next);
     setAccentIdState(id);
@@ -381,6 +383,13 @@ export default function App() {
     window.addEventListener('hashchange', persistHash);
     return () => window.removeEventListener('hashchange', persistHash);
   }, [isAuthenticated]);
+
+  // Listen for mobile sidebar close event
+  useEffect(() => {
+    const handleCloseSidebar = () => setMobileSidebarOpen(false);
+    window.addEventListener('closeMobileSidebar', handleCloseSidebar);
+    return () => window.removeEventListener('closeMobileSidebar', handleCloseSidebar);
+  }, []);
 
   useLayoutEffect(() => {
     if (!isAuthenticated) {
@@ -583,14 +592,66 @@ export default function App() {
               ].join(', '),
         }}
       />
-      <Sidebar navItems={visibleNavItems} activeNav={activeNav} setActiveNav={handleNavChange} t={t} />
+      {/* Desktop Sidebar - hidden on mobile */}
+      <div className="hidden lg:block">
+        <Sidebar navItems={visibleNavItems} activeNav={activeNav} setActiveNav={handleNavChange} t={t} />
+      </div>
 
-      <main className="relative z-10 flex flex-1 flex-col overflow-auto">
-        <div className="px-6">
+      {/* Mobile Sidebar Overlay */}
+      {mobileSidebarOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+          <div className="fixed left-0 top-0 z-50 h-full lg:hidden">
+            <Sidebar
+              navItems={visibleNavItems}
+              activeNav={activeNav}
+              setActiveNav={(id) => {
+                handleNavChange(id);
+                setMobileSidebarOpen(false);
+              }}
+              t={t}
+            />
+          </div>
+        </>
+      )}
+
+      <main className="relative z-10 flex flex-1 flex-col overflow-auto min-w-0">
+        {/* Mobile Header with menu toggle */}
+        <div className="flex items-center justify-between gap-4 px-4 py-3 lg:px-6 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border transition-all"
+            style={{
+              borderColor: t.glassBorder,
+              color: t.textSecondary,
+              background: t.inputBg,
+            }}
+          >
+            <Menu size={18} />
+          </button>
+          <div className="flex items-center gap-2">
+            <div
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold"
+              style={{
+                background: `linear-gradient(135deg, ${t.avatarGradientA}, ${t.avatarGradientB})`,
+                color: '#fff',
+              }}
+            >
+              {userEmail?.split('@')[0]?.slice(0, 2).toUpperCase() || 'HB'}
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop TopBar */}
+        <div className="hidden lg:block px-6">
           <TopBar darkMode={darkMode} setDarkMode={setDarkMode} t={t} userEmail={userEmail} onLogout={handleLogout} />
         </div>
 
-        <div className="flex-1 overflow-auto px-6 pb-6">
+        <div className="flex-1 overflow-auto px-4 pb-4 lg:px-6 lg:pb-6">
           {getHashRoute() === CHANGE_PASSWORD_ROUTE && authMe?.must_change_password ? (
             <ChangePasswordPage
               onDone={async () => {

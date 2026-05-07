@@ -30,6 +30,58 @@ code, pre, .font-mono, kbd {
   letter-spacing: -0.025em;
 }
 
+/* ─── RESPONSIVE SCALING ─── */
+/* Base scaling variables */
+:root {
+  --scale-factor: 1;
+  --spacing-scale: 1;
+}
+
+/* Large screens (27" monitors - 1440p and above) */
+@media (min-width: 1920px) {
+  :root {
+    --scale-factor: 1.15;
+    --spacing-scale: 1.2;
+  }
+  html { font-size: 17px; }
+}
+
+/* Extra large screens (4K+) */
+@media (min-width: 2560px) {
+  :root {
+    --scale-factor: 1.35;
+    --spacing-scale: 1.4;
+  }
+  html { font-size: 19px; }
+}
+
+/* Ultra-wide screens */
+@media (min-width: 3440px) {
+  :root {
+    --scale-factor: 1.5;
+    --spacing-scale: 1.6;
+  }
+  html { font-size: 21px; }
+}
+
+/* Mobile optimization */
+@media (max-width: 768px) {
+  :root {
+    --scale-factor: 0.95;
+    --spacing-scale: 0.85;
+  }
+  html { font-size: 14px; }
+}
+
+/* Small mobile */
+@media (max-width: 480px) {
+  :root {
+    --scale-factor: 0.9;
+    --spacing-scale: 0.75;
+  }
+  html { font-size: 13px; }
+}
+
 /* ─── ANIMATIONS ─── */
 @keyframes float-gentle {
   0%, 100% { transform: translateY(0); }
