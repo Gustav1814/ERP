@@ -14,7 +14,7 @@ import {
 import { cn } from '@/src/lib/utils';
 import { ModalFrame, ModalFrameSplit } from '@/src/components/ui';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
-import { fetchJson, fetchWithFallback } from '@/src/lib/api';
+import { fetchJson, fetchWithFallback, postFormDataExpectJson } from '@/src/lib/api';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { orderPatchFromApiData, type OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
@@ -1385,23 +1385,42 @@ export function OrderInventoryDetailPanel({
     setInventorySaveOk('');
     try {
       const formData = new FormData();
-      for (const file of files) {
-        formData.append('certificates[]', file);
-      }
-      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}/certificates`, {
-        method: 'POST',
-        body: formData,
+      files.forEach((file, index) => {
+        formData.append(`certificates[${index}]`, file);
       });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error(extractApiErrorMessage(json, 'Unable to upload certificates.'));
+
+      const result = await postFormDataExpectJson(`/api/v1/crm/orders/${order.id}/certificates`, formData);
+
+      if (!result.ok) {
+        if (result.status === 401) {
+          throw new Error(
+            'Not signed in for this exact site URL (session is per-origin). Use the same host you used at login—e.g. do not mix localhost and 127.0.0.1—or sign in again.',
+          );
+        }
+        throw new Error(extractApiErrorMessage(result.json, 'Unable to upload certificates.'));
       }
-      const json = await res.json().catch(() => ({}));
+
+      const json = result.json;
       const uploaded = Array.isArray(json?.data) ? json.data : [];
       const normalized = normalizeCertificateItems(uploaded);
-      if (normalized.length > 0) {
-        setCertificates(normalized);
-        setInventorySaveOk('Certificates uploaded.');
+      
+      if (normalized.length === 0) {
+        setInventorySaveError(
+          String(json?.message ?? '').trim() ||
+            'Upload finished but no certificate list was returned. Check API response and storage permissions.',
+        );
+        return;
+      }
+      
+      setCertificates(normalized);
+      setInventorySaveOk('Certificates uploaded.');
+      
+      const syncOrder = json?.order as Record<string, unknown> | undefined;
+      if (syncOrder && onInventoryDetailSaved) {
+        const patch = orderPatchFromApiData(syncOrder);
+        if (Object.keys(patch).length > 0) {
+          onInventoryDetailSaved(order.id, patch);
+        }
       }
     } catch (error) {
       setInventorySaveError(error instanceof Error ? error.message : 'Unable to upload certificates.');

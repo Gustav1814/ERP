@@ -66,14 +66,14 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     // Orders
     Route::middleware('permission:orders.view,sanctum')->group(function () {
         Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
+        Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
     });
     Route::middleware('permission:orders.edit,sanctum')->group(function () {
         Route::post('/orders', [OrderIngestController::class, 'store']);
         Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
     });
-    Route::middleware('permission:orders.upload_certificates,sanctum')->group(function () {
+    Route::middleware('permission:orders.edit|orders.upload_certificates,sanctum')->group(function () {
         Route::post('/orders/{order}/certificates', [OrderIngestController::class, 'uploadCertificates']);
-        Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
     });
 
     // Settings (CRM options used in ERP)

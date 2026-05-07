@@ -2,7 +2,9 @@
 
 namespace App\Exceptions;
 
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Support\Facades\Route;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -26,5 +28,28 @@ class Handler extends ExceptionHandler
         $this->reportable(function (Throwable $e) {
             //
         });
+    }
+
+    /**
+     * API-first app: never fall back to route('login') when that route is absent (would 500).
+     */
+    protected function unauthenticated($request, AuthenticationException $exception)
+    {
+        if ($request->expectsJson() || $request->is('api/*')) {
+            return response()->json([
+                'message' => $exception->getMessage() ?: 'Unauthenticated.',
+            ], 401);
+        }
+
+        $redirect = $exception->redirectTo();
+        if ($redirect !== null) {
+            return redirect()->guest($redirect);
+        }
+
+        return Route::has('login')
+            ? redirect()->guest(route('login'))
+            : response()->json([
+                'message' => $exception->getMessage() ?: 'Unauthenticated.',
+            ], 401);
     }
 }

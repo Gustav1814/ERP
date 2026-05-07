@@ -9,9 +9,12 @@ use App\Models\Crm\ErpOrderDetail;
 use App\Services\Crm\CrmOrderIngestService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class OrderIngestController extends Controller
 {
@@ -336,13 +339,35 @@ class OrderIngestController extends Controller
 
     public function uploadCertificates(Request $request, ErpOrder $order)
     {
-        $data = $request->validate([
-            'certificates' => ['required', 'array', 'min:1'],
-            'certificates.*' => ['file', 'mimes:pdf', 'max:10240'],
-        ]);
+        $files = $this->collectUploadedCertificateFiles($request);
+
+        $validator = Validator::make(
+            ['certificates' => $files],
+            [
+                'certificates' => ['required', 'array', 'min:1'],
+                'certificates.*' => ['required', Rule::file()->extensions(['pdf'])->max(10240)],
+            ],
+            [
+                'certificates.required' => 'No PDF files were received. Use PDF format under 10 MB.',
+                'certificates.min' => 'Upload at least one PDF.',
+                'certificates.*.extensions' => 'Certificates must be PDF files (.pdf).',
+                'certificates.*.max' => 'Each PDF must be 10 MB or smaller.',
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        /** @var array<int, UploadedFile> $validatedFiles */
+        $validatedFiles = $validator->validated()['certificates'];
 
         $uploaded = [];
-        foreach ((array) ($data['certificates'] ?? []) as $file) {
+        foreach ($validatedFiles as $file) {
             $originalName = (string) $file->getClientOriginalName();
             $safeName = Str::random(8).'-'.preg_replace('/[^A-Za-z0-9._-]/', '_', $originalName);
             $path = $file->storeAs('certificates/orders/'.$order->id, $safeName, 'public');
@@ -365,7 +390,39 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $merged,
+            'order' => $order->fresh(['company', 'detailRows']),
         ], 201);
+    }
+
+    /**
+     * Normalize multipart file keys from browsers (`certificates`, `certificates[]`, `certificates[0]`, …).
+     *
+     * @return array<int, UploadedFile>
+     */
+    private function collectUploadedCertificateFiles(Request $request): array
+    {
+        $direct = $request->file('certificates');
+        if ($direct !== null) {
+            return is_array($direct) ? array_values(array_filter($direct)) : [$direct];
+        }
+
+        $out = [];
+        foreach ($request->allFiles() as $key => $file) {
+            if (! is_string($key) || ! str_starts_with($key, 'certificates')) {
+                continue;
+            }
+            if ($file instanceof UploadedFile) {
+                $out[] = $file;
+            } elseif (is_array($file)) {
+                foreach ($file as $nested) {
+                    if ($nested instanceof UploadedFile) {
+                        $out[] = $nested;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_filter($out));
     }
 
     public function certificate(Request $request, ErpOrder $order, int $certificateIndex)
