@@ -12,7 +12,7 @@ import {
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
-import { ModalFrame, ModalFrameSplit } from '@/src/components/ui';
+import { Empty, ModalFrame, ModalFrameSplit } from '@/src/components/ui';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import { fetchWithFallback, postFormDataExpectJson } from '@/src/lib/api';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
@@ -237,12 +237,22 @@ export function OrderInventoryDetailPanel({
 
   const parseInitialSimpleRows = (detail: Record<string, any>, fallbackOrderId: string): SimpleSummaryRow[] => {
     const raw = Array.isArray(detail?.simple_summary) ? detail.simple_summary : [];
-    return raw.map((r: any, i: number) => ({
-      id: `simple-${i}`,
+    const mapped = raw.map((r: any) => ({
       order_number: String(r.order_number ?? fallbackOrderId ?? ''),
       device_type: String(r.device_type ?? '').trim(),
       count: String(r.count ?? '1'),
       weight_lbs: String(r.weight_lbs ?? ''),
+    }));
+    /** Drop CRM/legacy junk rows (empty device, no weight, default count). */
+    const meaningful = mapped.filter((row) => {
+      if (row.device_type !== '') return true;
+      if (row.weight_lbs.trim() !== '') return true;
+      const c = Number.parseInt(String(row.count).trim(), 10);
+      return Number.isFinite(c) && c > 1;
+    });
+    return meaningful.map((row, i) => ({
+      id: `simple-${i}`,
+      ...row,
     }));
   };
 
@@ -379,10 +389,6 @@ export function OrderInventoryDetailPanel({
   const [pickupAddressId, setPickupAddressId] = useState<string>(() =>
     order.pickup_address_id ? String(order.pickup_address_id) : '',
   );
-  const pickupAddressOptions = useMemo(() => {
-    const list = pickupAddressesLocal;
-    return list.map((a) => ({ id: String(a.id), label: formatAddressInline(a), address: a }));
-  }, [pickupAddressesLocal]);
   const pickupAddressResolved =
     pickupAddressesLocal.find((a) => String(a.id) === String(pickupAddressId)) ?? pickupAddress;
   const [pickupBy, setPickupBy] = useState('HB Team');
@@ -1318,11 +1324,14 @@ export function OrderInventoryDetailPanel({
       if (!res.ok) {
         throw new Error(extractApiErrorMessage(json, 'Unable to save pickup address.'));
       }
+      const freshCompany = json?.data;
       if (freshCompany && onCompanyUpdated) {
         onCompanyUpdated(hydrateCompany(freshCompany));
       }
       const nextPickups = (freshCompany?.addresses ?? []).filter((a) => a.kind === 'pickup');
       setPickupAddressesLocal(nextPickups);
+
+      let linkedPickupId: number | null = null;
       if (isNew && nextPickups.length > 0) {
         const match = nextPickups.find(
           (a) =>
@@ -1331,11 +1340,31 @@ export function OrderInventoryDetailPanel({
             String(a.zip ?? '').trim() === String(addressDraft.zip).trim(),
         );
         const created = match ?? nextPickups[nextPickups.length - 1];
-        if (created) setPickupAddressId(String(created.id));
+        if (created) {
+          linkedPickupId = created.id;
+          setPickupAddressId(String(created.id));
+        }
+      } else if (!isNew && String(addressDraft.id).trim() !== '') {
+        const idNum = Number(addressDraft.id);
+        linkedPickupId = Number.isFinite(idNum) && idNum > 0 ? idNum : null;
       }
+
+      if (linkedPickupId != null && onInventoryDetailSaved) {
+        const orderRes = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pickup_address_id: linkedPickupId }),
+        });
+        const orderJson = await orderRes.json().catch(() => ({}));
+        if (orderRes.ok) {
+          onInventoryDetailSaved(order.id, orderPatchFromApiData(orderJson?.data));
+        }
+      }
+
       closeAddressModal();
     } catch (e) {
       setAddressSaveError(e instanceof Error ? e.message : 'Unable to save pickup address.');
+    } finally {
       setIsSavingAddress(false);
     }
   };
@@ -1356,7 +1385,7 @@ export function OrderInventoryDetailPanel({
     if (!list?.length) return;
     const seen = new Set<string>();
     const files: File[] = [];
-    for (const file of Array.from(list)) {
+    for (const file of Array.from(list) as File[]) {
       const key = `${file.name}:${file.size}:${file.lastModified}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1884,37 +1913,6 @@ export function OrderInventoryDetailPanel({
           )}
 
           {isEditingPickupDetails ? (
-            <div className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="label-mono">Pickup Address</p>
-                  <select
-                    value={pickupAddressId}
-                    onChange={(event) => setPickupAddressId(event.target.value)}
-                    className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
-                  >
-                    <option value="">—</option>
-                    {pickupAddressOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  className="btn-secondary mt-5 h-8 px-3 text-xs"
-                  onClick={openAddressModal}
-                >
-                  {pickupAddressId ? 'Edit' : 'Add'}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <InfoRow icon={MapPin} label="Pickup Address" value={formatAddressInline(pickupAddressResolved)} />
-          )}
-
-          {isEditingPickupDetails ? (
             <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Pickup By</p>
               <select
@@ -1933,6 +1931,30 @@ export function OrderInventoryDetailPanel({
             <InfoRow icon={User2} label="Pickup By" value={pickupBy || '—'} />
           )}
 
+          <div
+            className="rounded-xl border border-divider bg-subtle px-3 py-2.5 md:col-span-2"
+            title="Updates the company pickup address and this order without reloading."
+          >
+            <div className="flex items-start gap-3">
+              <MapPin size={14} className="mt-0.5 shrink-0 text-muted" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <p className="label-mono">Pickup address</p>
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-accent hover:underline"
+                    onClick={openAddressModal}
+                  >
+                    Change address
+                  </button>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-snug text-fg">
+                  {pickupAddressResolved ? formatAddressInline(pickupAddressResolved) : '—'}
+                </p>
+              </div>
+            </div>
+          </div>
+
           {isEditingPickupDetails ? (
             <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Completed Date</p>
@@ -1948,7 +1970,7 @@ export function OrderInventoryDetailPanel({
           )}
 
           {isEditingPickupDetails ? (
-            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5 md:col-span-2">
+            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">BOL (Optional)</p>
               <input
                 value={bol}
@@ -1958,9 +1980,7 @@ export function OrderInventoryDetailPanel({
               />
             </label>
           ) : (
-            <div className="md:col-span-2">
-              <InfoRow icon={Plus} label="BOL" value={bol.trim() ? bol.trim() : '—'} />
-            </div>
+            <InfoRow icon={Plus} label="BOL" value={bol.trim() ? bol.trim() : '—'} />
           )}
         </div>
       </div>

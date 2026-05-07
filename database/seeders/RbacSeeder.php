@@ -51,6 +51,8 @@ class RbacSeeder extends Seeder
             'orders.upload_certificates',
             'settings.view',
             'settings.manage',
+            'users.manage',
+            'roles.manage',
         ])->get());
 
         $staff = Role::query()->firstOrCreate(['name' => 'Staff', 'guard_name' => 'sanctum']);

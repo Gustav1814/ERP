@@ -35,6 +35,8 @@ class AdminAuthController extends Controller
 
         return response()->json([
             'token' => $token,
+            'id' => $user->id,
+            'name' => (string) $user->name,
             'email' => strtolower((string) $user->email),
             'roles' => $roles,
             'permissions' => $permissions,

@@ -56,6 +56,10 @@ class UsersController extends Controller
             return response()->json(['message' => 'Role not found.'], 422);
         }
 
+        if ($role->name === 'Super Admin' && ! $request->user()->hasRole('Super Admin')) {
+            return response()->json(['message' => 'Only Super Admin can assign the Super Admin role.'], 403);
+        }
+
         $user = User::query()->create([
             'name' => $data['name'],
             'email' => strtolower((string) $data['email']),
@@ -90,6 +94,10 @@ class UsersController extends Controller
 
     public function update(Request $request, User $user): JsonResponse
     {
+        if ($user->hasRole('Super Admin') && ! $request->user()->hasRole('Super Admin')) {
+            return response()->json(['message' => 'Only Super Admin can modify Super Admin accounts.'], 403);
+        }
+
         $before = [
             'name' => (string) $user->name,
             'email' => (string) $user->email,
@@ -105,6 +113,10 @@ class UsersController extends Controller
             'password' => ['nullable', 'string', 'min:8'],
         ]);
 
+        if ($user->id === (int) $request->user()->id && array_key_exists('role', $data)) {
+            return response()->json(['message' => 'You cannot change your own role.'], 403);
+        }
+
         if (array_key_exists('name', $data)) {
             $user->name = (string) $data['name'];
         }
@@ -116,6 +128,9 @@ class UsersController extends Controller
             $role = Role::query()->where('name', $data['role'])->first();
             if (! $role) {
                 return response()->json(['message' => 'Role not found.'], 422);
+            }
+            if ($role->name === 'Super Admin' && ! $request->user()->hasRole('Super Admin')) {
+                return response()->json(['message' => 'Only Super Admin can assign the Super Admin role.'], 403);
             }
             $user->syncRoles([$role]);
         }

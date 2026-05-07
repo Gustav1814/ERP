@@ -103,14 +103,24 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     });
 });
 
-Route::middleware(['auth:sanctum', 'super_admin'])->prefix('v1/admin')->group(function () {
-    Route::get('/users', [AdminUsersController::class, 'index']);
-    Route::post('/users', [AdminUsersController::class, 'store']);
-    Route::patch('/users/{user}', [AdminUsersController::class, 'update']);
+Route::middleware(['auth:sanctum'])->prefix('v1/admin')->group(function () {
+    /** Role list + permission catalog: needed for user forms (assign role) and roles UI. */
+    Route::middleware('permission:users.manage|roles.manage,sanctum')->group(function () {
+        Route::get('/roles', [AdminRolesController::class, 'index']);
+    });
 
-    Route::get('/roles', [AdminRolesController::class, 'index']);
-    Route::post('/roles', [AdminRolesController::class, 'store']);
-    Route::patch('/roles/{role}', [AdminRolesController::class, 'update']);
+    Route::middleware('permission:users.manage,sanctum')->group(function () {
+        Route::get('/users', [AdminUsersController::class, 'index']);
+        Route::post('/users', [AdminUsersController::class, 'store']);
+        Route::patch('/users/{user}', [AdminUsersController::class, 'update']);
+    });
 
-    Route::get('/activity-logs', [AdminActivityLogsController::class, 'index']);
+    Route::middleware('permission:roles.manage,sanctum')->group(function () {
+        Route::post('/roles', [AdminRolesController::class, 'store']);
+        Route::patch('/roles/{role}', [AdminRolesController::class, 'update']);
+    });
+
+    Route::middleware('permission:auditlogs.view,sanctum')->group(function () {
+        Route::get('/activity-logs', [AdminActivityLogsController::class, 'index']);
+    });
 });

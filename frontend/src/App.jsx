@@ -476,6 +476,8 @@ export default function App() {
     setUserEmail(accountEmail);
     setIsAuthenticated(true);
     const meData = {
+      id: typeof payload?.id === 'number' ? payload.id : undefined,
+      name: String(payload?.name ?? ''),
       email: accountEmail,
       roles: Array.isArray(payload?.roles) ? payload.roles : [],
       permissions: Array.isArray(payload?.permissions) ? payload.permissions : [],
@@ -503,11 +505,30 @@ export default function App() {
     navigateToRoute(LOGIN_ROUTE);
   };
 
-  const isSuperAdmin = Array.isArray(authMe?.roles) && authMe.roles.includes('Super Admin');
   const visibleNavItems = useMemo(
-    () => navItems.filter((i) => !i.superAdminOnly || isSuperAdmin),
-    [isSuperAdmin],
+    () =>
+      navItems.filter((i) => {
+        if (Array.isArray(i.requireAnyPermission) && i.requireAnyPermission.length > 0) {
+          const perms = authMe?.permissions ?? [];
+          return i.requireAnyPermission.some((p) => perms.includes(p));
+        }
+        return true;
+      }),
+    [authMe?.permissions],
   );
+
+  useEffect(() => {
+    const handler = () => {
+      try {
+        const raw = window.localStorage.getItem(AUTH_ME_KEY);
+        setAuthMe(raw ? JSON.parse(raw) : null);
+      } catch {
+        setAuthMe(null);
+      }
+    };
+    window.addEventListener('erp-auth-refresh', handler);
+    return () => window.removeEventListener('erp-auth-refresh', handler);
+  }, []);
 
   const renderPage = () => {
     switch (activeNav) {

@@ -45,6 +45,10 @@ class RolesController extends Controller
             'permissions.*' => ['string'],
         ]);
 
+        if (strcasecmp((string) $data['name'], 'Super Admin') === 0 && ! $request->user()->hasRole('Super Admin')) {
+            return response()->json(['message' => 'Only Super Admin can create the Super Admin role.'], 403);
+        }
+
         $role = Role::query()->create([
             'name' => (string) $data['name'],
             'guard_name' => 'web',
@@ -74,6 +78,14 @@ class RolesController extends Controller
 
     public function update(Request $request, Role $role): JsonResponse
     {
+        if ($role->name === 'Super Admin' && ! $request->user()->hasRole('Super Admin')) {
+            return response()->json(['message' => 'Only Super Admin can modify the Super Admin role.'], 403);
+        }
+
+        if ($request->user()->hasRole($role->name)) {
+            return response()->json(['message' => 'You cannot modify a role that is assigned to your own account.'], 403);
+        }
+
         $before = [
             'name' => (string) $role->name,
             'permissions' => $role->permissions()->pluck('name')->values()->all(),
@@ -86,7 +98,11 @@ class RolesController extends Controller
         ]);
 
         if (isset($data['name'])) {
-            $role->name = (string) $data['name'];
+            $nextName = (string) $data['name'];
+            if ($role->name === 'Super Admin' && strcasecmp($nextName, 'Super Admin') !== 0 && ! $request->user()->hasRole('Super Admin')) {
+                return response()->json(['message' => 'Only Super Admin can rename the Super Admin role.'], 403);
+            }
+            $role->name = $nextName;
             $role->save();
         }
 

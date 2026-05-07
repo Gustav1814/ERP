@@ -20,6 +20,24 @@ function cn(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(' ');
 }
 
+const AUTH_ME_STORAGE_KEY = 'erp_auth_me';
+
+async function refreshAuthMeInStorage() {
+  const json = await fetchJson('/api/v1/auth/me');
+  const d = (json as { data?: Record<string, unknown> })?.data;
+  if (!d || typeof window === 'undefined') return;
+  const merged = {
+    id: d.id,
+    name: d.name,
+    email: d.email,
+    roles: Array.isArray(d.roles) ? d.roles : [],
+    permissions: Array.isArray(d.permissions) ? d.permissions : [],
+    must_change_password: !!d.must_change_password,
+  };
+  window.localStorage.setItem(AUTH_ME_STORAGE_KEY, JSON.stringify(merged));
+  window.dispatchEvent(new Event('erp-auth-refresh'));
+}
+
 function PremiumModalShell({
   title,
   subtitle,
@@ -72,14 +90,46 @@ export default function UserManagementPage() {
   const [rolePermissions, setRolePermissions] = useState<string[]>([]);
   const [permSearch, setPermSearch] = useState('');
 
+  const [sessionAccess, setSessionAccess] = useState<{
+    id: number | null;
+    permissions: string[];
+    roles: string[];
+  } | null>(null);
+
+  const canManageUsers =
+    sessionAccess != null &&
+    (sessionAccess.roles.includes('Super Admin') || sessionAccess.permissions.includes('users.manage'));
+  const canManageRoles =
+    sessionAccess != null &&
+    (sessionAccess.roles.includes('Super Admin') || sessionAccess.permissions.includes('roles.manage'));
+
   const load = async () => {
     setLoading(true);
     setError('');
     try {
-      const [usersJson, rolesJson] = await Promise.all([
-        fetchJson(`/api/v1/admin/users?q=${encodeURIComponent(query.trim())}`),
-        fetchJson('/api/v1/admin/roles'),
-      ]);
+      const meJson = await fetchJson('/api/v1/auth/me');
+      const me = (meJson as { data?: { id?: number; permissions?: string[]; roles?: string[] } })?.data;
+      const perms = Array.isArray(me?.permissions) ? me.permissions : [];
+      const roles = Array.isArray(me?.roles) ? me.roles : [];
+      const canU = roles.includes('Super Admin') || perms.includes('users.manage');
+      const canR = roles.includes('Super Admin') || perms.includes('roles.manage');
+
+      setSessionAccess({
+        id: typeof me?.id === 'number' ? me.id : null,
+        permissions: perms,
+        roles,
+      });
+
+      if (!canU && canR) setTab('roles');
+      else if (canU && !canR) setTab('users');
+
+      const usersPromise = canU
+        ? fetchJson(`/api/v1/admin/users?q=${encodeURIComponent(query.trim())}`)
+        : Promise.resolve({ data: [] });
+      const rolesPromise =
+        canU || canR ? fetchJson('/api/v1/admin/roles') : Promise.resolve({ data: { roles: [], permissions: [] } });
+
+      const [usersJson, rolesJson] = await Promise.all([usersPromise, rolesPromise]);
       setUsers(Array.isArray(usersJson?.data) ? usersJson.data : []);
       setRolesIndex(
         rolesJson?.data && Array.isArray(rolesJson.data.roles) && Array.isArray(rolesJson.data.permissions)
@@ -90,6 +140,7 @@ export default function UserManagementPage() {
       setError(e instanceof Error ? e.message : 'Unable to load user management.');
       setUsers([]);
       setRolesIndex({ roles: [], permissions: [] });
+      setSessionAccess({ id: null, permissions: [], roles: [] });
     } finally {
       setLoading(false);
     }
@@ -102,11 +153,23 @@ export default function UserManagementPage() {
 
   const roleOptions = useMemo(() => rolesIndex.roles.map((r) => r.name), [rolesIndex.roles]);
 
+  const assignableRoleOptions = useMemo(() => {
+    if (!sessionAccess) return roleOptions.filter((r) => r !== 'Super Admin');
+    if (sessionAccess.roles.includes('Super Admin')) return roleOptions;
+    return roleOptions.filter((r) => r !== 'Super Admin');
+  }, [roleOptions, sessionAccess]);
+
+  const editingSelf =
+    editingUser != null &&
+    sessionAccess != null &&
+    sessionAccess.id != null &&
+    editingUser.id === sessionAccess.id;
+
   const openCreateUser = () => {
     setEditingUser(null);
     setFormName('');
     setFormEmail('');
-    setFormRole(roleOptions[0] ?? 'Staff');
+    setFormRole(assignableRoleOptions[0] ?? roleOptions[0] ?? 'Staff');
     setFormTempPassword('');
     setFormResetPassword(false);
     setUserModalOpen(true);
@@ -116,7 +179,7 @@ export default function UserManagementPage() {
     setEditingUser(u);
     setFormName(u.name);
     setFormEmail(u.email);
-    setFormRole(u.roles?.[0] ?? roleOptions[0] ?? 'Staff');
+    setFormRole(u.roles?.[0] ?? assignableRoleOptions[0] ?? roleOptions[0] ?? 'Staff');
     setFormTempPassword('');
     setFormResetPassword(false);
     setUserModalOpen(true);
@@ -137,22 +200,32 @@ export default function UserManagementPage() {
     const name = formName.trim();
     const email = formEmail.trim();
     const role = formRole.trim();
-    if (!name || !email || !role) return;
-
     const creating = !editingUser;
+
+    if (!name || !email) return;
+    if (creating) {
+      if (!role || !formTempPassword.trim()) return;
+    } else if (!editingSelf && !role) return;
+
+    const patchBody = editingSelf
+      ? {
+          name,
+          email,
+          ...(formResetPassword ? { reset_password: true as const, password: formTempPassword } : {}),
+        }
+      : {
+          name,
+          email,
+          role,
+          reset_password: formResetPassword,
+          password: formResetPassword ? formTempPassword : null,
+        };
+
     const init: RequestInit = {
       method: creating ? 'POST' : 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(
-        creating
-          ? { name, email, password: formTempPassword, role }
-          : {
-              name,
-              email,
-              role,
-              reset_password: formResetPassword,
-              password: formResetPassword ? formTempPassword : null,
-            },
+        creating ? { name, email, password: formTempPassword, role } : patchBody,
       ),
     };
 
@@ -163,8 +236,14 @@ export default function UserManagementPage() {
       setError(json?.message || 'Unable to save user.');
       return;
     }
+    const editedId = editingUser?.id;
+    const wasSelf =
+      editedId != null && sessionAccess != null && sessionAccess.id != null && editedId === sessionAccess.id;
     closeUserModal();
     await load();
+    if (wasSelf) {
+      await refreshAuthMeInStorage();
+    }
   };
 
   const openCreateRole = () => {
@@ -176,9 +255,11 @@ export default function UserManagementPage() {
 
   const openEditRole = (id: number) => {
     const r = rolesIndex.roles.find((x) => x.id === id);
+    if (!r) return;
+    if (sessionAccess?.roles?.includes(r.name)) return;
     setEditingRoleId(id);
-    setRoleName(r?.name ?? '');
-    setRolePermissions(Array.isArray(r?.permissions) ? r!.permissions : []);
+    setRoleName(r.name ?? '');
+    setRolePermissions(Array.isArray(r.permissions) ? r.permissions : []);
     setRoleModalOpen(true);
   };
 
@@ -211,7 +292,24 @@ export default function UserManagementPage() {
     }
     closeRoleModal();
     await load();
+    await refreshAuthMeInStorage();
   };
+
+  if (!loading && sessionAccess != null && !canManageUsers && !canManageRoles) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="User Management" description="Create users, assign roles, and control access across ERP." />
+        <div className="rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+          You do not have permission to manage users or roles. Ask a Super Admin to grant{' '}
+          <span className="font-mono">users.manage</span> and/or <span className="font-mono">roles.manage</span>.
+        </div>
+      </div>
+    );
+  }
+
+  const showUserTab = canManageUsers;
+  const showRolesTab = canManageRoles;
+  const showTabSwitch = showUserTab && showRolesTab;
 
   return (
     <div className="space-y-6">
@@ -224,26 +322,36 @@ export default function UserManagementPage() {
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider pb-3">
           <div className="inline-flex gap-1 rounded-full bg-subtle p-1">
-            <button
-              type="button"
-              onClick={() => setTab('users')}
-              className={cn(
-                'rounded-full px-3 py-1 text-xs font-semibold',
-                tab === 'users' ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-fg',
-              )}
-            >
-              Users
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('roles')}
-              className={cn(
-                'rounded-full px-3 py-1 text-xs font-semibold',
-                tab === 'roles' ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-fg',
-              )}
-            >
-              Roles
-            </button>
+            {showTabSwitch ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setTab('users')}
+                  disabled={!showUserTab}
+                  className={cn(
+                    'rounded-full px-3 py-1 text-xs font-semibold',
+                    tab === 'users' ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-fg',
+                  )}
+                >
+                  Users
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('roles')}
+                  disabled={!showRolesTab}
+                  className={cn(
+                    'rounded-full px-3 py-1 text-xs font-semibold',
+                    tab === 'roles' ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-fg',
+                  )}
+                >
+                  Roles
+                </button>
+              </>
+            ) : (
+              <span className="rounded-full px-3 py-1 text-xs font-semibold text-fg">
+                {showUserTab ? 'Users' : 'Roles'}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -252,26 +360,28 @@ export default function UserManagementPage() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder={tab === 'users' ? 'Search users…' : 'Search…'}
               className="input-surface h-9 w-56 px-3 text-sm"
+              disabled={tab === 'users' ? !canManageUsers : false}
             />
             <button type="button" className="btn-secondary h-9 px-3 text-xs" onClick={() => void load()} disabled={loading}>
               Refresh
             </button>
-            {tab === 'users' ? (
+            {tab === 'users' && canManageUsers ? (
               <button type="button" className="btn-primary h-9 px-3 text-xs" onClick={openCreateUser}>
                 New user
               </button>
-            ) : (
+            ) : null}
+            {tab === 'roles' && canManageRoles ? (
               <button type="button" className="btn-primary h-9 px-3 text-xs" onClick={openCreateRole}>
                 New role
               </button>
-            )}
+            ) : null}
           </div>
         </div>
 
         <div className="mt-4 space-y-2">
           {loading ? (
             <div className="text-sm text-muted">Loading…</div>
-          ) : tab === 'users' ? (
+          ) : tab === 'users' && canManageUsers ? (
             users.length ? (
               <div className="overflow-hidden rounded-xl border border-divider">
                 <table className="w-full text-sm">
@@ -309,9 +419,15 @@ export default function UserManagementPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <button type="button" className="text-xs font-semibold text-accent hover:underline" onClick={() => openEditUser(u)}>
-                            Edit
-                          </button>
+                          {u.roles?.[0] === 'Super Admin' && sessionAccess && !sessionAccess.roles.includes('Super Admin') ? (
+                            <span className="text-xs text-muted" title="Only Super Admin can modify Super Admin accounts">
+                              Locked
+                            </span>
+                          ) : (
+                            <button type="button" className="text-xs font-semibold text-accent hover:underline" onClick={() => openEditUser(u)}>
+                              Edit
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -321,7 +437,8 @@ export default function UserManagementPage() {
             ) : (
               <Empty label="No users found." />
             )
-          ) : rolesIndex.roles.length ? (
+          ) : tab === 'roles' && canManageRoles ? (
+            rolesIndex.roles.length ? (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               {rolesIndex.roles.map((r) => (
                 <div key={r.id} className="rounded-2xl border border-divider bg-subtle/30 p-4">
@@ -332,9 +449,19 @@ export default function UserManagementPage() {
                         {r.permissions.length} permission{r.permissions.length === 1 ? '' : 's'}
                       </div>
                     </div>
-                    <button type="button" className="btn-secondary h-8 px-3 text-xs" onClick={() => openEditRole(r.id)}>
-                      Edit
-                    </button>
+                    {r.name === 'Super Admin' && sessionAccess && !sessionAccess.roles.includes('Super Admin') ? (
+                      <span className="text-xs text-muted" title="Only Super Admin can modify this role">
+                        Locked
+                      </span>
+                    ) : sessionAccess?.roles?.includes(r.name) ? (
+                      <span className="text-xs text-muted" title="You cannot edit permissions for a role assigned to your account">
+                        Locked
+                      </span>
+                    ) : (
+                      <button type="button" className="btn-secondary h-8 px-3 text-xs" onClick={() => openEditRole(r.id)}>
+                        Edit
+                      </button>
+                    )}
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {r.permissions.slice(0, 10).map((p) => (
@@ -351,8 +478,11 @@ export default function UserManagementPage() {
                 </div>
               ))}
             </div>
+            ) : (
+              <Empty label="No roles found." />
+            )
           ) : (
-            <Empty label="No roles found." />
+            <Empty label="Nothing to show." />
           )}
         </div>
       </Card>
@@ -360,7 +490,13 @@ export default function UserManagementPage() {
       {userModalOpen ? (
         <PremiumModalShell
           title={editingUser ? 'Edit user' : 'Create user'}
-          subtitle={editingUser ? 'Update details and access.' : 'Create an internal ERP user with a temporary password.'}
+          subtitle={
+            editingUser
+              ? editingSelf
+                ? 'Update your profile. Role changes must be done by another administrator.'
+                : 'Update details and access.'
+              : 'Create an internal ERP user with a temporary password.'
+          }
           onClose={closeUserModal}
         >
           <div className="space-y-4">
@@ -371,13 +507,22 @@ export default function UserManagementPage() {
               </div>
               <div>
                 <label className="label-mono">Role</label>
-                <select value={formRole} onChange={(e) => setFormRole(e.target.value)} className="input-surface mt-1 w-full">
-                  {roleOptions.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
+                {editingSelf ? (
+                  <>
+                    <div className="input-surface mt-1 flex min-h-10 items-center px-3 py-2 text-sm text-fg">{formRole}</div>
+                    <p className="mt-2 text-xs text-muted">
+                      You cannot change your own role. Ask another administrator.
+                    </p>
+                  </>
+                ) : (
+                  <select value={formRole} onChange={(e) => setFormRole(e.target.value)} className="input-surface mt-1 w-full">
+                    {assignableRoleOptions.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
             <div>
