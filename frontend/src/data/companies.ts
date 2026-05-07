@@ -25,8 +25,8 @@ export type CompanyUser = {
 export type ErpOrder = {
   id: number;
   company_id: number;
-  billing_address_id: number;
-  pickup_address_id: number;
+  billing_address_id: number | null;
+  pickup_address_id: number | null;
   source_system: string;
   source_lead_id: number;
   source_order_id: string;

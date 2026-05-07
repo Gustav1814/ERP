@@ -15,6 +15,8 @@ import { cn } from '@/src/lib/utils';
 import { ModalFrame, ModalFrameSplit } from '@/src/components/ui';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
+import { hydrateCompany } from '@/src/lib/hydrateCompany';
+import { orderPatchFromApiData, type OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import {
   computeTotalsAndUnknownRowsFromSummary,
@@ -147,14 +149,17 @@ export function OrderInventoryDetailPanel({
   crossLinks,
   embedded = false,
   onInventoryDetailSaved,
+  onCompanyUpdated,
 }: {
   company: Company;
   order: ErpOrder;
   onBack: () => void;
   crossLinks?: ReactNode;
   embedded?: boolean;
-  /** Called after PATCH so parent can merge fresh `crm_payload_json` (e.g. orders list Volume). */
-  onInventoryDetailSaved?: (orderId: number, crmPayloadJson: Record<string, unknown> | null) => void;
+  /** Called after PATCH so parent can merge order fields from API (`pickup_address_id`, dates, `crm_payload_json`). */
+  onInventoryDetailSaved?: (orderId: number, patch: OrderSavedPatch) => void;
+  /** Called after company PATCH (e.g. new pickup address) so parent can refresh `company.addresses`. */
+  onCompanyUpdated?: (company: Company) => void;
 }) {
   const cosmeticGradeOptions = [
     'A+',
@@ -1179,9 +1184,9 @@ export function OrderInventoryDetailPanel({
       if (!res.ok) {
         throw new Error(extractApiErrorMessage(json, 'Unable to save pickup details.'));
       }
-      const saved = json?.data as { crm_payload_json?: Record<string, unknown> } | undefined;
-      if (onInventoryDetailSaved && saved?.crm_payload_json !== undefined) {
-        onInventoryDetailSaved(order.id, saved.crm_payload_json);
+      const patch = orderPatchFromApiData(json?.data);
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
       }
       setIsEditingPickupDetails(false);
     } catch (e) {
@@ -1286,7 +1291,9 @@ export function OrderInventoryDetailPanel({
       if (!res.ok) {
         throw new Error(extractApiErrorMessage(json, 'Unable to save pickup address.'));
       }
-      const freshCompany = json?.data as Company | undefined;
+      if (freshCompany && onCompanyUpdated) {
+        onCompanyUpdated(hydrateCompany(freshCompany));
+      }
       const nextPickups = (freshCompany?.addresses ?? []).filter((a) => a.kind === 'pickup');
       setPickupAddressesLocal(nextPickups);
       if (isNew && nextPickups.length > 0) {
@@ -1526,11 +1533,11 @@ export function OrderInventoryDetailPanel({
         if (!res.ok) {
           throw new Error(extractApiErrorMessage(json, 'Unable to save inventory detail changes.'));
         }
-        const saved = json?.data as { crm_payload_json?: Record<string, unknown> } | undefined;
-        if (onInventoryDetailSaved && saved?.crm_payload_json !== undefined) {
-          onInventoryDetailSaved(order.id, saved.crm_payload_json);
-        }
-        setInventorySaveOk('Inventory detail changes saved.');
+      const patch = orderPatchFromApiData(json?.data);
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+      setInventorySaveOk('Inventory detail changes saved.');
       } catch (error) {
         setInventorySaveError(
           error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
@@ -1620,9 +1627,9 @@ export function OrderInventoryDetailPanel({
       if (!res.ok) {
         throw new Error(extractApiErrorMessage(json, 'Unable to save inventory detail changes.'));
       }
-      const saved = json?.data as { crm_payload_json?: Record<string, unknown> } | undefined;
-      if (onInventoryDetailSaved && saved?.crm_payload_json !== undefined) {
-        onInventoryDetailSaved(order.id, saved.crm_payload_json);
+      const patch = orderPatchFromApiData(json?.data);
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
       }
       setInventorySaveOk('Inventory detail changes saved.');
     } catch (error) {

@@ -222,17 +222,39 @@ export default function OrdersPage() {
             Company record
           </a>
         }
-        onInventoryDetailSaved={(orderId, crmPayloadJson) => {
+        onInventoryDetailSaved={(orderId, patch) => {
           setRows((prev) =>
             prev.map((row) =>
               row.id === orderId
                 ? {
                     ...row,
-                    crm_payload_json: crmPayloadJson,
-                    services: stripEquipmentOnlyServiceLabel(
-                      normalizeManualServices(crmPayloadJson),
-                      String(row.type_of_equipment ?? ''),
-                    ),
+                    ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
+                    ...(patch.pickup_date !== undefined && {
+                      pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
+                    }),
+                    ...(patch.crm_payload_json !== undefined && {
+                      crm_payload_json: patch.crm_payload_json,
+                      services: stripEquipmentOnlyServiceLabel(
+                        normalizeManualServices(patch.crm_payload_json),
+                        String(row.type_of_equipment ?? ''),
+                      ),
+                    }),
+                  }
+                : row,
+            ),
+          );
+        }}
+        onCompanyUpdated={(updated) => {
+          setRows((prev) =>
+            prev.map((row) =>
+              row.company_id === updated.id
+                ? {
+                    ...row,
+                    panelCompany: {
+                      ...row.panelCompany,
+                      addresses: updated.addresses,
+                      users: updated.users ?? row.panelCompany.users,
+                    },
                   }
                 : row,
             ),

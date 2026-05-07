@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
+import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import { ModalFrame, Pill, TableCellPopover } from '@/src/components/ui';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
@@ -211,7 +212,7 @@ export default function CompaniesPage() {
             Orders
           </a>
         }
-        onInventoryDetailSaved={(orderId, crmPayloadJson) => {
+        onInventoryDetailSaved={(orderId, patch) => {
           setCompaniesData((prev) =>
             prev.map((company) => ({
               ...company,
@@ -219,16 +220,25 @@ export default function CompaniesPage() {
                 o.id === orderId
                   ? {
                       ...o,
-                      crm_payload_json: crmPayloadJson,
-                      services: stripEquipmentOnlyServiceLabel(
-                        normalizeManualServices(crmPayloadJson),
-                        String(o.type_of_equipment ?? ''),
-                      ),
+                      ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
+                      ...(patch.pickup_date !== undefined && {
+                        pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
+                      }),
+                      ...(patch.crm_payload_json !== undefined && {
+                        crm_payload_json: patch.crm_payload_json,
+                        services: stripEquipmentOnlyServiceLabel(
+                          normalizeManualServices(patch.crm_payload_json),
+                          String(o.type_of_equipment ?? ''),
+                        ),
+                      }),
                     }
                   : o,
               ),
             })),
           );
+        }}
+        onCompanyUpdated={(updated) => {
+          setCompaniesData((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
         }}
       />
     );
@@ -1264,45 +1274,6 @@ function getCompanyType(company: Company): 'New' | 'Existing' {
   return isNew ? 'New' : 'Existing';
 }
 
-function hydrateCompany(company: any): Company {
-  const orders = Array.isArray(company?.orders) ? company.orders : [];
-  const addresses = Array.isArray(company?.addresses) ? company.addresses : [];
-
-  return {
-    ...company,
-    primary_contact_name: company?.primary_contact_name ?? '',
-    project_manager: company?.project_manager ?? '',
-    primary_email: company?.primary_email ?? '',
-    primary_phone: company?.primary_phone ?? '',
-    customer_type: company?.customer_type ?? '',
-    lead_channel: company?.lead_channel ?? '',
-    hear_about_us: company?.hear_about_us ?? '',
-    created_at: company?.created_at ?? new Date().toISOString(),
-    addresses,
-    orders: orders.map((order: any) => ({
-      ...order,
-      crm_payload_json: order?.crm_payload_json ?? null,
-      source_order_id: order?.source_order_id ?? '',
-      title: order?.title ?? '',
-      type_of_equipment: order?.type_of_equipment ?? '',
-      quantity: order?.quantity ?? '',
-      estimate_value: Number(order?.estimate_value ?? 0),
-      pickup_cost: Number(order?.pickup_cost ?? 0),
-      pickup_cost_status: order?.pickup_cost_status ?? 'pending',
-      status: order?.status ?? 'new',
-      qualify_status: order?.qualify_status ?? 'pending',
-      start_date: order?.start_date ?? '',
-      pickup_date: order?.pickup_date ?? '',
-      services: stripEquipmentOnlyServiceLabel(
-        normalizeManualServices(order?.crm_payload_json ?? null),
-        String(order?.type_of_equipment ?? ''),
-      ),
-      attachments: order?.attachments_json ?? [],
-      detail_rows: Array.isArray(order?.detail_rows) ? order.detail_rows : [],
-    })),
-  };
-}
-
 function renderOrderRow(order: ErpOrder, onViewDetails: () => void) {
   const pickupTone =
     order.pickup_cost_status === 'approved'
@@ -1637,7 +1608,8 @@ function formatAddressInline(address: CompanyAddress | null) {
   return `${address.line1}${address.line2 ? `, ${address.line2}` : ''}, ${address.city}, ${address.state} ${address.zip}, ${address.country}`;
 }
 
-function getAddressLabelById(company: Company, addressId: number) {
+function getAddressLabelById(company: Company, addressId: number | null | undefined) {
+  if (addressId == null || addressId === 0) return '—';
   const address = company.addresses.find((item) => item.id === addressId) ?? null;
   return formatAddressInline(address);
 }
