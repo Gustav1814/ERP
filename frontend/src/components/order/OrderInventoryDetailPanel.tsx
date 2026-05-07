@@ -1196,7 +1196,15 @@ export function OrderInventoryDetailPanel({
     const id = String(pickupAddressId || '');
     const selected = pickupAddressesLocal.find((a) => String(a.id) === id) ?? null;
     if (!selected) {
-      setAddressDraft(null);
+      setAddressDraft({
+        id: '',
+        line1: '',
+        line2: '',
+        city: '',
+        state: '',
+        zip: '',
+        country: 'US',
+      });
       setAddressModalOpen(true);
       return;
     }
@@ -1224,18 +1232,45 @@ export function OrderInventoryDetailPanel({
     setIsSavingAddress(true);
     setAddressSaveError('');
     try {
-      const nextPickups = pickupAddressesLocal.map((a) => {
-        if (String(a.id) !== String(addressDraft.id)) return a;
-        return {
-          ...a,
-          line1: addressDraft.line1,
-          line2: addressDraft.line2,
-          city: addressDraft.city,
-          state: addressDraft.state,
-          zip: addressDraft.zip,
-          country: addressDraft.country,
-        };
+      const isNew =
+        String(addressDraft.id).trim() === '' ||
+        !pickupAddressesLocal.some((a) => String(a.id) === String(addressDraft.id));
+
+      const pickupRow = (a: CompanyAddress) => ({
+        id: a.id,
+        line1: a.line1,
+        line2: a.line2 ?? '',
+        city: a.city,
+        state: a.state,
+        zip: a.zip,
+        country: a.country ?? 'US',
       });
+
+      const pickupsPayload = isNew
+        ? [
+            ...pickupAddressesLocal.map(pickupRow),
+            {
+              line1: addressDraft.line1,
+              line2: addressDraft.line2 ?? '',
+              city: addressDraft.city,
+              state: addressDraft.state,
+              zip: addressDraft.zip,
+              country: addressDraft.country || 'US',
+            },
+          ]
+        : pickupAddressesLocal.map((a) =>
+            String(a.id) === String(addressDraft.id)
+              ? {
+                  id: a.id,
+                  line1: addressDraft.line1,
+                  line2: addressDraft.line2 ?? '',
+                  city: addressDraft.city,
+                  state: addressDraft.state,
+                  zip: addressDraft.zip,
+                  country: addressDraft.country || 'US',
+                }
+              : pickupRow(a),
+          );
 
       const res = await fetchWithFallback(`/api/v1/crm/companies/${company.id}`, {
         method: 'PATCH',
@@ -1243,15 +1278,7 @@ export function OrderInventoryDetailPanel({
         body: JSON.stringify({
           name: company.name,
           addresses: {
-            pickups: nextPickups.map((a) => ({
-              id: a.id,
-              line1: a.line1,
-              line2: a.line2 ?? '',
-              city: a.city,
-              state: a.state,
-              zip: a.zip,
-              country: a.country ?? 'US',
-            })),
+            pickups: pickupsPayload,
           },
         }),
       });
@@ -1259,7 +1286,19 @@ export function OrderInventoryDetailPanel({
       if (!res.ok) {
         throw new Error(extractApiErrorMessage(json, 'Unable to save pickup address.'));
       }
+      const freshCompany = json?.data as Company | undefined;
+      const nextPickups = (freshCompany?.addresses ?? []).filter((a) => a.kind === 'pickup');
       setPickupAddressesLocal(nextPickups);
+      if (isNew && nextPickups.length > 0) {
+        const match = nextPickups.find(
+          (a) =>
+            String(a.line1 ?? '').trim() === String(addressDraft.line1).trim() &&
+            String(a.city ?? '').trim() === String(addressDraft.city).trim() &&
+            String(a.zip ?? '').trim() === String(addressDraft.zip).trim(),
+        );
+        const created = match ?? nextPickups[nextPickups.length - 1];
+        if (created) setPickupAddressId(String(created.id));
+      }
       closeAddressModal();
     } catch (e) {
       setAddressSaveError(e instanceof Error ? e.message : 'Unable to save pickup address.');
@@ -1809,9 +1848,8 @@ export function OrderInventoryDetailPanel({
                   type="button"
                   className="btn-secondary mt-5 h-8 px-3 text-xs"
                   onClick={openAddressModal}
-                  disabled={!pickupAddressId}
                 >
-                  Edit
+                  {pickupAddressId ? 'Edit' : 'Add'}
                 </button>
               </div>
             </div>
@@ -1875,9 +1913,13 @@ export function OrderInventoryDetailPanel({
           <div className="border-b border-divider px-6 py-5">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h3 className="font-display text-xl font-semibold text-fg">Edit pickup address</h3>
+                <h3 className="font-display text-xl font-semibold text-fg">
+                  {addressDraft?.id ? 'Edit pickup address' : 'Add pickup address'}
+                </h3>
                 <p className="mt-1 text-sm text-muted">
-                  Changes update the company pickup address and any linked orders.
+                  {addressDraft?.id
+                    ? 'Changes update the company pickup address and any linked orders.'
+                    : 'Creates a company pickup address. Save pickup details below to attach it to this order.'}
                 </p>
               </div>
               <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={closeAddressModal}>
