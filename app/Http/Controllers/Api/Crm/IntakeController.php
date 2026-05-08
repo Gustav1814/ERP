@@ -188,17 +188,18 @@ class IntakeController extends Controller
         $primaryEmail = strtolower((string) data_get($intake, 'company.primary_email', ''));
         $companyName = trim((string) data_get($intake, 'company.name', ''));
         $domain = $this->extractDomain($primaryEmail);
+        $isPublicEmailDomain = $this->isPublicEmailDomain($domain);
 
         return Company::query()
             ->with(['addresses' => fn ($q) => $q->where('kind', 'billing')])
-            ->where(function ($query) use ($primaryEmail, $companyName, $domain) {
-                if ($primaryEmail !== '') {
+            ->where(function ($query) use ($primaryEmail, $companyName, $domain, $isPublicEmailDomain) {
+                if ($primaryEmail !== '' && ! $isPublicEmailDomain) {
                     $query->orWhereRaw('LOWER(primary_email) = ?', [$primaryEmail]);
                 }
                 if ($companyName !== '') {
                     $query->orWhere('name', 'like', '%'.$companyName.'%');
                 }
-                if ($domain !== '') {
+                if ($domain !== '' && ! $isPublicEmailDomain) {
                     $query->orWhereRaw('LOWER(primary_email) LIKE ?', ['%@'.$domain]);
                     $query->orWhereRaw('LOWER(name) LIKE ?', ['%'.$domain.'%']);
                 }
@@ -223,5 +224,27 @@ class IntakeController extends Controller
         }
 
         return implode('.', array_slice($parts, -2));
+    }
+
+    private function isPublicEmailDomain(string $domain): bool
+    {
+        if ($domain === '') {
+            return false;
+        }
+
+        return in_array($domain, [
+            'gmail.com',
+            'yahoo.com',
+            'comcast.net',
+            'hotmail.com',
+            'outlook.com',
+            'aol.com',
+            'icloud.com',
+            'live.com',
+            'msn.com',
+            'me.com',
+            'ymail.com',
+            'att.net',
+        ], true);
     }
 }
