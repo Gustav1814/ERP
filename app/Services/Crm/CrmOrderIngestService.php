@@ -171,9 +171,18 @@ class CrmOrderIngestService
             $companyName = trim((string) data_get($payload, 'company.primary_contact_name', 'Unknown CRM Company'));
         }
         $primaryEmail = strtolower(trim((string) data_get($payload, 'company.primary_email')));
+        $emailDomain = $this->extractDomain($primaryEmail);
+        $isPublicEmailDomain = $this->isPublicEmailDomain($emailDomain);
 
-        $matchedCompany = $this->findExistingCompanyByName($companyName)
-            ?? $this->findExistingCompanyByEmailDomain($primaryEmail);
+        $matchedByName = $this->findExistingCompanyByName($companyName);
+        if ($matchedByName) {
+            return [$matchedByName, 'bound'];
+        }
+
+        // Public mailbox domains should not bind by email/domain alone.
+        $matchedCompany = $isPublicEmailDomain
+            ? null
+            : $this->findExistingCompanyByEmailDomain($primaryEmail);
         if ($matchedCompany) {
             return [$matchedCompany, 'bound'];
         }
@@ -248,6 +257,28 @@ class CrmOrderIngestService
         [, $domain] = explode('@', strtolower(trim($email)), 2);
 
         return trim($domain);
+    }
+
+    private function isPublicEmailDomain(string $domain): bool
+    {
+        if ($domain === '') {
+            return false;
+        }
+
+        return in_array($domain, [
+            'gmail.com',
+            'yahoo.com',
+            'comcast.net',
+            'hotmail.com',
+            'outlook.com',
+            'aol.com',
+            'icloud.com',
+            'live.com',
+            'msn.com',
+            'me.com',
+            'ymail.com',
+            'att.net',
+        ], true);
     }
 
     private function resolveBillingAddress(Company $company, array $payload, bool $shouldCreateFromPayload): ?CompanyAddress
