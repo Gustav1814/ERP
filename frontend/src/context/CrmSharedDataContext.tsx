@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fetchJson } from '@/src/lib/api';
 import {
   inventoryTypeProfilesFromApiResponse,
@@ -25,6 +25,7 @@ export type CrmSharedDataContextValue = {
   serviceNames: string[];
   industryTypeNames: string[];
   pickupByNames: string[];
+  refresh: () => Promise<void>;
 };
 
 const CrmSharedDataContext = createContext<CrmSharedDataContextValue | null>(null);
@@ -36,52 +37,44 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
   const [pickupJson, setPickupJson] = useState<unknown | null>(null);
   const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => {
+  const refresh = useCallback(async () => {
     if (!enabled) return;
-    let cancelled = false;
-
-    const fetchCatalog = async () => {
-      const safeFetch = async (path: string) => {
-        try {
-          return await fetchJson(path);
-        } catch {
-          return null;
-        }
-      };
-
+    const safeFetch = async (path: string) => {
       try {
-        const [inv, svc, ind, pickup] = await Promise.all([
-          CRM_OPTIONAL_MODE
-            ? safeFetch('/api/v1/crm/settings/inventory-types')
-            : fetchJson('/api/v1/crm/settings/inventory-types'),
-          CRM_OPTIONAL_MODE ? safeFetch('/api/v1/crm/settings/services') : fetchJson('/api/v1/crm/settings/services'),
-          CRM_OPTIONAL_MODE
-            ? safeFetch('/api/v1/crm/settings/industry-types')
-            : fetchJson('/api/v1/crm/settings/industry-types'),
-          CRM_OPTIONAL_MODE ? safeFetch('/api/v1/crm/settings/pickup-by') : fetchJson('/api/v1/crm/settings/pickup-by'),
-        ]);
-        if (cancelled) return;
-        setInventoryTypesJson(inv ?? null);
-        setServicesJson(svc ?? null);
-        setIndustryJson(ind ?? null);
-        setPickupJson(pickup ?? null);
+        return await fetchJson(path);
       } catch {
-        if (!cancelled) {
-          setInventoryTypesJson(null);
-          setServicesJson(null);
-          setIndustryJson(null);
-          setPickupJson(null);
-        }
-      } finally {
-        if (!cancelled) setLoaded(true);
+        return null;
       }
     };
 
-    void fetchCatalog();
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const [inv, svc, ind, pickup] = await Promise.all([
+        CRM_OPTIONAL_MODE
+          ? safeFetch('/api/v1/crm/settings/inventory-types')
+          : fetchJson('/api/v1/crm/settings/inventory-types'),
+        CRM_OPTIONAL_MODE ? safeFetch('/api/v1/crm/settings/services') : fetchJson('/api/v1/crm/settings/services'),
+        CRM_OPTIONAL_MODE
+          ? safeFetch('/api/v1/crm/settings/industry-types')
+          : fetchJson('/api/v1/crm/settings/industry-types'),
+        CRM_OPTIONAL_MODE ? safeFetch('/api/v1/crm/settings/pickup-by') : fetchJson('/api/v1/crm/settings/pickup-by'),
+      ]);
+      setInventoryTypesJson(inv ?? null);
+      setServicesJson(svc ?? null);
+      setIndustryJson(ind ?? null);
+      setPickupJson(pickup ?? null);
+    } catch {
+      setInventoryTypesJson(null);
+      setServicesJson(null);
+      setIndustryJson(null);
+      setPickupJson(null);
+    } finally {
+      setLoaded(true);
+    }
   }, [enabled]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const inventoryWeightByType = useMemo(
     () => inventoryTypeWeightsFromApiResponse(inventoryTypesJson),
@@ -107,6 +100,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
         serviceNames,
         industryTypeNames,
         pickupByNames,
+        refresh,
       }) satisfies CrmSharedDataContextValue,
     [
       loaded,
@@ -116,6 +110,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
       serviceNames,
       industryTypeNames,
       pickupByNames,
+      refresh,
     ],
   );
 

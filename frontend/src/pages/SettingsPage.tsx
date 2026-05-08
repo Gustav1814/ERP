@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PageHeader, Card, Pill, Empty, ModalFrame } from '../components/ui';
 import { fetchJson, fetchWithFallback } from '../lib/api';
 import { ACCENT_OPTIONS, normalizeAccentId } from '../theme';
+import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
 
@@ -73,6 +74,7 @@ export default function SettingsPage({
   accentId: string;
   onAccentChange: (id: string) => void;
 }) {
+  const { refresh: refreshSharedCrmData } = useCrmSharedData();
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
   const [pickupByOptions, setPickupByOptions] = useState<PickupByItem[]>([]);
@@ -258,6 +260,7 @@ export default function SettingsPage({
     }
     closeServiceModal();
     await loadSettings();
+    await refreshSharedCrmData();
     setSaving(false);
   };
 
@@ -356,6 +359,7 @@ export default function SettingsPage({
     }
     closePickupByModal();
     await loadSettings();
+    await refreshSharedCrmData();
     setSaving(false);
   };
 
@@ -388,6 +392,7 @@ export default function SettingsPage({
     }
     closeIndustryModal();
     await loadSettings();
+    await refreshSharedCrmData();
     setSaving(false);
   };
 
@@ -429,6 +434,7 @@ export default function SettingsPage({
     }
     closeInventoryModal();
     await loadSettings();
+    await refreshSharedCrmData();
     setSaving(false);
   };
 
@@ -479,6 +485,7 @@ export default function SettingsPage({
     }
     setDeleteTarget(null);
     await loadSettings();
+    await refreshSharedCrmData();
     setSaving(false);
   };
 
