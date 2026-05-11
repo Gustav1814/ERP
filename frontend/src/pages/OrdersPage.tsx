@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Download, Filter, Search } from 'lucide-react';
+import { ChevronRight, Download, Filter, Plus, Search, X, Building2, User, Mail, Phone, MapPin } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
-import { Card, KpiTile, PageHeader, Pill, TableCellPopover, TableShell, Td, Th } from '../components/ui';
+import { Card, KpiTile, PageHeader, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
+import { fetchWithFallback } from '@/src/lib/api';
 import {
   normalizeManualServices,
   sortServiceLabelsByCatalogOrder,
@@ -121,7 +122,7 @@ function navigateOrdersHash(orderId: number | null) {
 }
 
 export default function OrdersPage() {
-  const { companies, setCompanies } = useCompaniesSync();
+  const { companies, setCompanies, refreshCompanies } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
   const rows = useMemo(() => {
     return companies.flatMap((company: any) => {
@@ -250,6 +251,115 @@ export default function OrdersPage() {
     );
   }
 
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [companyMode, setCompanyMode] = useState<'existing' | 'new'>('existing');
+  const [selectedCompanyId, setSelectedCompanyId] = useState<number | ''>('');
+  const [isCreating, setIsCreating] = useState(false);
+  const [createError, setCreateError] = useState('');
+
+  // New company form state
+  const [newCompany, setNewCompany] = useState({
+    name: '',
+    primary_contact_name: '',
+    primary_email: '',
+    primary_phone: '',
+  });
+
+  // Order form state
+  const [orderForm, setOrderForm] = useState({
+    title: '',
+    type_of_equipment: '',
+    quantity: '',
+    pickup_date: '',
+    source_order_id: '',
+  });
+
+  const resetCreateForm = () => {
+    setCompanyMode('existing');
+    setSelectedCompanyId('');
+    setNewCompany({ name: '', primary_contact_name: '', primary_email: '', primary_phone: '' });
+    setOrderForm({ title: '', type_of_equipment: '', quantity: '', pickup_date: '', source_order_id: '' });
+    setCreateError('');
+  };
+
+  const handleCreateOrder = async () => {
+    setCreateError('');
+
+    // Validation
+    if (!orderForm.source_order_id.trim()) {
+      setCreateError('Order ID is required');
+      return;
+    }
+    if (companyMode === 'existing' && !selectedCompanyId) {
+      setCreateError('Please select an existing company');
+      return;
+    }
+    if (companyMode === 'new' && !newCompany.name.trim()) {
+      setCreateError('Company name is required');
+      return;
+    }
+
+    setIsCreating(true);
+
+    try {
+      const payload: any = {
+        source: {
+          system: 'erp',
+          lead_id: Date.now(), // Generate unique lead_id
+          order_id: orderForm.source_order_id.trim(),
+        },
+        company_binding: {
+          mode: companyMode,
+          existing_company_id: companyMode === 'existing' ? selectedCompanyId : null,
+        },
+        company: {
+          name: companyMode === 'new' ? newCompany.name.trim() : '',
+          primary_contact_name: newCompany.primary_contact_name?.trim() || null,
+          primary_email: newCompany.primary_email?.trim() || null,
+          primary_phone: newCompany.primary_phone?.trim() || null,
+        },
+        order: {
+          title: orderForm.title?.trim() || null,
+          type_of_equipment: orderForm.type_of_equipment?.trim() || null,
+          quantity: orderForm.quantity?.trim() || null,
+          pickup_date: orderForm.pickup_date || null,
+        },
+      };
+
+      const res = await fetchWithFallback('/api/v1/crm/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Failed to create order (${res.status})`);
+      }
+
+      const result = await res.json();
+
+      // Refresh companies to load new order/company data
+      await refreshCompanies();
+
+      setIsCreateModalOpen(false);
+      resetCreateForm();
+
+      // Navigate to new order - backend returns erp_order_id at root
+      const newOrderId = result?.erp_order_id ?? result?.data?.order?.id;
+      const newCompanyMode = result?.company_mode; // 'created' or 'bound'
+      const newCompanyId = result?.erp_company_id;
+
+      if (newOrderId) {
+        navigateOrdersHash(newOrderId);
+      }
+    } catch (err: any) {
+      setCreateError(err.message || 'Failed to create order');
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -263,6 +373,214 @@ export default function OrdersPage() {
         <KpiTile label="New (24h)" value={String(totals.newFromCrm24h)} tone="amber" />
       </div>
 
+      {/* Create Order Modal */}
+      {isCreateModalOpen && (
+        <ModalFrame
+          onBackdropClick={() => { setIsCreateModalOpen(false); resetCreateForm(); }}
+          panelClassName="max-w-3xl"
+        >
+          <div className="modal-panel p-6">
+            {/* Header */}
+            <div className="mb-6 flex items-center justify-between border-b border-divider pb-4">
+              <h2 className="font-display text-xl font-semibold text-fg">Create New Order</h2>
+              <button
+                type="button"
+                onClick={() => { setIsCreateModalOpen(false); resetCreateForm(); }}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-subtle hover:text-fg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-6">
+            {/* Company Selection */}
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 border-b border-divider pb-2">
+                <Building2 size={18} className="text-accent" />
+                <span className="font-semibold text-fg">Company</span>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCompanyMode('existing')}
+                  className={`flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+                    companyMode === 'existing'
+                      ? 'bg-accent text-white'
+                      : 'bg-subtle text-muted hover:text-fg'
+                  }`}
+                >
+                  Existing Company
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompanyMode('new')}
+                  className={`flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+                    companyMode === 'new'
+                      ? 'bg-accent text-white'
+                      : 'bg-subtle text-muted hover:text-fg'
+                  }`}
+                >
+                  New Company
+                </button>
+              </div>
+
+              {companyMode === 'existing' ? (
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-fg">
+                    Select Company <span className="text-rose">*</span>
+                  </label>
+                  <select
+                    value={selectedCompanyId}
+                    onChange={(e) => setSelectedCompanyId(e.target.value ? Number(e.target.value) : '')}
+                    className="input-surface w-full"
+                  >
+                    <option value="">— Choose a company —</option>
+                    {companies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-fg">
+                      Company Name <span className="text-rose">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={newCompany.name}
+                      onChange={(e) => setNewCompany({ ...newCompany, name: e.target.value })}
+                      placeholder="Enter company name"
+                      className="input-surface w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-fg">Contact Name</label>
+                    <input
+                      type="text"
+                      value={newCompany.primary_contact_name}
+                      onChange={(e) => setNewCompany({ ...newCompany, primary_contact_name: e.target.value })}
+                      placeholder="Primary contact"
+                      className="input-surface w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-fg">Email</label>
+                    <input
+                      type="email"
+                      value={newCompany.primary_email}
+                      onChange={(e) => setNewCompany({ ...newCompany, primary_email: e.target.value })}
+                      placeholder="email@company.com"
+                      className="input-surface w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-fg">Phone</label>
+                    <input
+                      type="tel"
+                      value={newCompany.primary_phone}
+                      onChange={(e) => setNewCompany({ ...newCompany, primary_phone: e.target.value })}
+                      placeholder="(555) 123-4567"
+                      className="input-surface w-full"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Order Details */}
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 border-b border-divider pb-2">
+                <MapPin size={18} className="text-accent" />
+                <span className="font-semibold text-fg">Order Details</span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-fg">
+                    Order ID <span className="text-rose">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={orderForm.source_order_id}
+                    onChange={(e) => setOrderForm({ ...orderForm, source_order_id: e.target.value })}
+                    placeholder="Enter order ID"
+                    className="input-surface w-full"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-fg">Title</label>
+                  <input
+                    type="text"
+                    value={orderForm.title}
+                    onChange={(e) => setOrderForm({ ...orderForm, title: e.target.value })}
+                    placeholder="Order title"
+                    className="input-surface w-full"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-fg">Equipment Type</label>
+                  <input
+                    type="text"
+                    value={orderForm.type_of_equipment}
+                    onChange={(e) => setOrderForm({ ...orderForm, type_of_equipment: e.target.value })}
+                    placeholder="e.g. Laptops, Servers"
+                    className="input-surface w-full"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-fg">Quantity</label>
+                  <input
+                    type="text"
+                    value={orderForm.quantity}
+                    onChange={(e) => setOrderForm({ ...orderForm, quantity: e.target.value })}
+                    placeholder="e.g. 10 units"
+                    className="input-surface w-full"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-fg">Pickup Date</label>
+                  <input
+                    type="date"
+                    value={orderForm.pickup_date}
+                    onChange={(e) => setOrderForm({ ...orderForm, pickup_date: e.target.value })}
+                    className="input-surface w-full"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {createError && (
+              <div className="rounded-lg bg-rose/10 px-4 py-3 text-sm text-rose">
+                {createError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => { setIsCreateModalOpen(false); resetCreateForm(); }}
+                className="btn-secondary px-4 py-2"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateOrder}
+                disabled={isCreating}
+                className="btn-primary px-4 py-2"
+              >
+                {isCreating ? 'Creating...' : 'Create Order'}
+              </button>
+            </div>
+          </div>
+          </div>
+        </ModalFrame>
+      )}
+
       <Card padded={false}>
         <div className="flex flex-col gap-3 border-b border-divider p-5 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-1 items-center gap-2 rounded-xl border border-divider bg-subtle px-3">
@@ -274,20 +592,30 @@ export default function OrdersPage() {
               className="w-full bg-transparent py-2.5 text-sm text-fg outline-none placeholder:text-muted"
             />
           </div>
-          <div className="flex flex-wrap gap-1 rounded-xl border border-divider bg-subtle p-1">
-            {STATUS_FILTERS.map((s) => (
-              <button
-                key={s.key}
-                onClick={() => setStatus(s.key)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                  status === s.key
-                    ? 'bg-accent text-white shadow-lg shadow-accent/30'
-                    : 'text-muted hover:text-fg'
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-lg shadow-accent/30 transition-colors hover:bg-accent/90"
+            >
+              <Plus size={14} />
+              New Order
+            </button>
+            <div className="flex flex-wrap gap-1 rounded-xl border border-divider bg-subtle p-1">
+              {STATUS_FILTERS.map((s) => (
+                <button
+                  key={s.key}
+                  onClick={() => setStatus(s.key)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    status === s.key
+                      ? 'bg-accent text-white shadow-lg shadow-accent/30'
+                      : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
