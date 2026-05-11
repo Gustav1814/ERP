@@ -129,7 +129,7 @@ class OrderIngestController extends Controller
                 'inventory_detail.rough_summary.lines' => ['nullable', 'array'],
                 'inventory_detail.rough_summary.lines.*' => ['nullable', 'array'],
                 'inventory_detail.rough_summary.lines.*.device_type' => ['nullable', 'string'],
-                'inventory_detail.rough_summary.lines.*.count' => ['nullable', 'string'],
+                'inventory_detail.rough_summary.lines.*.count' => ['nullable', 'string', 'max:40', 'regex:/^\d{1,5}(?:\s*[A-Za-z][A-Za-z\s-]*)?$/i'],
                 'inventory_detail.rough_summary.lines.*.weight_lbs' => ['nullable', 'string'],
                 'inventory_detail.rough_summary.lines.*.weight_mode' => ['nullable', 'string'],
             ],

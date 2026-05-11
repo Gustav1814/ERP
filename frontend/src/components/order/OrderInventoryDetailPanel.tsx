@@ -120,9 +120,23 @@ function makeRoughLine(): RoughSummaryLine {
   return { id: newRoughLineId(), device_type: '', count: '', weight_lbs: '', weight_mode: 'settings' };
 }
 
-/** Integer count only, max 5 digits; strips signs/letters/symbols (allows 0). */
-function sanitizeRoughCountInput(raw: string): string {
-  return raw.replace(/\D/g, '').slice(0, 5);
+/** Rough estimate count: leading quantity plus optional container label (e.g. 1 box, 2 bin). */
+const ROUGH_COUNT_PATTERN = /^\d{1,5}(?:\s*[A-Za-z][A-Za-z\s-]*)?$/i;
+
+function normalizeRoughCountInput(raw: string): string {
+  return raw.replace(/[^\dA-Za-z\s-]/g, '').slice(0, 40);
+}
+
+function isValidRoughCount(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed !== '' && ROUGH_COUNT_PATTERN.test(trimmed);
+}
+
+function roughCountMultiplier(value: string): number | null {
+  const match = /^(\d{1,5})/.exec(value.trim());
+  if (!match) return null;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function parseRoughSummaryLines(detail: Record<string, unknown>): RoughSummaryLine[] {
@@ -924,8 +938,8 @@ export function OrderInventoryDetailPanel({
         const w = Number.parseFloat(String(line.weight_lbs ?? '').trim());
         if (Number.isFinite(w) && w > 0) total += w;
       } else {
-        const c = Number.parseInt(String(line.count ?? '').trim(), 10);
-        if (!Number.isFinite(c) || c <= 0) continue;
+        const c = roughCountMultiplier(String(line.count ?? ''));
+        if (c === null || c <= 0) continue;
         const key = String(line.device_type ?? '').trim().toLowerCase();
         if (!key) continue;
         const prof = inventoryProfiles.get(key);
@@ -1577,8 +1591,7 @@ export function OrderInventoryDetailPanel({
       const c = String(l.count ?? '').trim();
       const w = String(l.weight_lbs ?? '').trim();
       if (!d && !c && !w) return false;
-      const cn = Number.parseInt(c, 10);
-      if (!d || c === '' || !Number.isFinite(cn) || cn < 0) return true;
+      if (!d || !isValidRoughCount(c)) return true;
       if (l.weight_mode === 'manual') {
         const wt = Number.parseFloat(w);
         if (!Number.isFinite(wt) || wt <= 0) return true;
@@ -1587,7 +1600,7 @@ export function OrderInventoryDetailPanel({
     });
     if (roughPartialInvalid) {
       setInventorySaveError(
-        'Rough summary: finish each started line (device type and count 0–99999). For rows on Manual lbs, enter weight; for Auto (settings), use a type that exists in Settings.',
+        'Rough summary: finish each started line (device type and count like 1, 2 box, or 1 bin). For rows on Manual lbs, enter weight; for Auto (settings), use a type that exists in Settings.',
       );
       setInventorySaveOk('');
       return;
@@ -1602,8 +1615,7 @@ export function OrderInventoryDetailPanel({
           weight_mode: l.weight_mode,
         }))
         .filter((l) => {
-          const n = Number.parseInt(l.count, 10);
-          if (!l.device_type || !Number.isFinite(n) || n < 0) return false;
+          if (!l.device_type || !isValidRoughCount(l.count)) return false;
           if (l.weight_mode === 'manual') {
             const wt = Number.parseFloat(l.weight_lbs);
             return Number.isFinite(wt) && wt > 0;
@@ -1612,7 +1624,7 @@ export function OrderInventoryDetailPanel({
         })
         .map((l) => ({
           device_type: l.device_type,
-          count: String(Number.parseInt(l.count, 10)),
+          count: l.count.trim(),
           weight_lbs: l.weight_mode === 'manual' ? l.weight_lbs : '',
           weight_mode: l.weight_mode,
         })),
@@ -2358,17 +2370,24 @@ export function OrderInventoryDetailPanel({
                     <div className="flex justify-end">
                       <input
                         type="text"
-                        inputMode="numeric"
                         autoComplete="off"
                         spellCheck={false}
-                        maxLength={5}
+                        maxLength={40}
+                        placeholder="1 box"
                         aria-label="Count"
-                        className="input-surface box-border h-10 w-[5.75rem] min-w-[5.75rem] max-w-[5.75rem] shrink-0 py-2 px-2 text-right text-[13px] leading-normal tabular-nums"
+                        className="input-surface box-border h-10 w-[9.5rem] min-w-[9.5rem] max-w-[9.5rem] shrink-0 py-2 px-2 text-left text-[13px] leading-normal"
                         value={line.count}
                         onChange={(e) => {
-                          const next = sanitizeRoughCountInput(e.target.value);
+                          const next = normalizeRoughCountInput(e.target.value);
                           setRoughSummaryLines((prev) =>
                             prev.map((l) => (l.id === line.id ? { ...l, count: next } : l)),
+                          );
+                        }}
+                        onBlur={(e) => {
+                          const trimmed = e.target.value.trim();
+                          if (trimmed === line.count) return;
+                          setRoughSummaryLines((prev) =>
+                            prev.map((l) => (l.id === line.id ? { ...l, count: trimmed } : l)),
                           );
                         }}
                       />
@@ -2438,8 +2457,8 @@ export function OrderInventoryDetailPanel({
                     ) : (
                       <div className="flex h-10 items-center justify-end tabular-nums text-[13px] font-medium text-fg">
                         {(() => {
-                          const c = Number.parseInt(String(line.count ?? '').trim(), 10);
-                          if (!Number.isFinite(c) || c <= 0) return '—';
+                          const c = roughCountMultiplier(String(line.count ?? ''));
+                          if (c === null || c <= 0) return '—';
                           const key = String(line.device_type ?? '').trim().toLowerCase();
                           if (!key) return '—';
                           const prof = inventoryProfiles.get(key);
