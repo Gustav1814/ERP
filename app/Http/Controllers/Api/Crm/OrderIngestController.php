@@ -68,6 +68,7 @@ class OrderIngestController extends Controller
                 'devices.*.notes' => ['nullable', 'string'],
                 'inventory_detail' => ['nullable', 'array'],
                 'inventory_detail.pickup_by' => ['nullable', 'string'],
+                'inventory_detail.account_manager' => ['nullable', 'string', 'max:120'],
                 'inventory_detail.delivered_date' => ['nullable', 'date'],
                 'inventory_detail.bol' => ['nullable', 'string'],
                 'inventory_detail.summary' => ['nullable', 'array'],
@@ -267,6 +268,9 @@ class OrderIngestController extends Controller
                 'pickup_by' => array_key_exists('pickup_by', $incomingInventoryDetail)
                     ? trim((string) ($incomingInventoryDetail['pickup_by'] ?? ''))
                     : ($existingInventoryDetail['pickup_by'] ?? ''),
+                'account_manager' => array_key_exists('account_manager', $incomingInventoryDetail)
+                    ? trim((string) ($incomingInventoryDetail['account_manager'] ?? ''))
+                    : ($existingInventoryDetail['account_manager'] ?? ''),
                 'delivered_date' => array_key_exists('delivered_date', $incomingInventoryDetail)
                     ? ($incomingInventoryDetail['delivered_date'] ?: null)
                     : ($existingInventoryDetail['delivered_date'] ?? null),

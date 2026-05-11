@@ -34,11 +34,18 @@ type IndustryTypeItem = {
   sort_order: number;
 };
 
+type AccountManagerItem = {
+  id: number;
+  name: string;
+  sort_order: number;
+};
+
 type DeleteTarget =
   | { kind: 'service'; id: number; name: string }
   | { kind: 'inventory'; id: number; name: string }
   | { kind: 'pickupBy'; id: number; name: string }
-  | { kind: 'industryType'; id: number; name: string };
+  | { kind: 'industryType'; id: number; name: string }
+  | { kind: 'accountManager'; id: number; name: string };
 
 function ModalShell({
   title,
@@ -79,6 +86,7 @@ export default function SettingsPage({
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
   const [pickupByOptions, setPickupByOptions] = useState<PickupByItem[]>([]);
   const [industryTypes, setIndustryTypes] = useState<IndustryTypeItem[]>([]);
+  const [accountManagers, setAccountManagers] = useState<AccountManagerItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [crmUnavailable, setCrmUnavailable] = useState(false);
@@ -98,9 +106,14 @@ export default function SettingsPage({
   const [industryModalOpen, setIndustryModalOpen] = useState(false);
   const [industryEditing, setIndustryEditing] = useState<IndustryTypeItem | null>(null);
   const [industryName, setIndustryName] = useState('');
+  const [accountManagerModalOpen, setAccountManagerModalOpen] = useState(false);
+  const [accountManagerEditing, setAccountManagerEditing] = useState<AccountManagerItem | null>(null);
+  const [accountManagerName, setAccountManagerName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
-  const [activeSection, setActiveSection] = useState<'services' | 'inventory' | 'pickupBy' | 'industry'>('services');
+  const [activeSection, setActiveSection] = useState<
+    'services' | 'inventory' | 'pickupBy' | 'industry' | 'accountManagers'
+  >('services');
 
   const loadSettings = async () => {
     setLoading(true);
@@ -116,10 +129,15 @@ export default function SettingsPage({
       setInventoryTypes(Array.isArray(inventoryJson?.data) ? inventoryJson.data : []);
       setPickupByOptions(Array.isArray(pickupByJson?.data) ? pickupByJson.data : []);
       try {
-        const industryJson = await fetchJson('/api/v1/crm/settings/industry-types');
+        const [industryJson, accountManagersJson] = await Promise.all([
+          fetchJson('/api/v1/crm/settings/industry-types'),
+          fetchJson('/api/v1/crm/settings/account-managers'),
+        ]);
         setIndustryTypes(Array.isArray(industryJson?.data) ? industryJson.data : []);
+        setAccountManagers(Array.isArray(accountManagersJson?.data) ? accountManagersJson.data : []);
       } catch {
         setIndustryTypes([]);
+        setAccountManagers([]);
       }
     } catch (e) {
       if (CRM_OPTIONAL_MODE) {
@@ -129,6 +147,7 @@ export default function SettingsPage({
         setInventoryTypes([]);
         setPickupByOptions([]);
         setIndustryTypes([]);
+        setAccountManagers([]);
       } else {
         setError(e instanceof Error ? e.message : 'Unable to load settings.');
       }
@@ -330,6 +349,24 @@ export default function SettingsPage({
     setIndustryName('');
   };
 
+  const openAccountManagerCreateModal = () => {
+    setAccountManagerEditing(null);
+    setAccountManagerName('');
+    setAccountManagerModalOpen(true);
+  };
+
+  const openAccountManagerEditModal = (item: AccountManagerItem) => {
+    setAccountManagerEditing(item);
+    setAccountManagerName(item.name);
+    setAccountManagerModalOpen(true);
+  };
+
+  const closeAccountManagerModal = () => {
+    setAccountManagerModalOpen(false);
+    setAccountManagerEditing(null);
+    setAccountManagerName('');
+  };
+
   const submitPickupBy = async () => {
     const name = pickupByName.trim();
     if (!name) return;
@@ -391,6 +428,39 @@ export default function SettingsPage({
       return;
     }
     closeIndustryModal();
+    await loadSettings();
+    await refreshSharedCrmData();
+    setSaving(false);
+  };
+
+  const submitAccountManager = async () => {
+    const name = accountManagerName.trim();
+    if (!name) return;
+    setSaving(true);
+    setError('');
+    const res = await fetchWithFallback(
+      accountManagerEditing
+        ? `/api/v1/crm/settings/account-managers/${accountManagerEditing.id}`
+        : '/api/v1/crm/settings/account-managers',
+      {
+        method: accountManagerEditing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          sort_order: accountManagerEditing?.sort_order ?? 0,
+        }),
+      },
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setError(
+        json?.message ||
+          (accountManagerEditing ? 'Unable to update account manager.' : 'Unable to create account manager.'),
+      );
+      setSaving(false);
+      return;
+    }
+    closeAccountManagerModal();
     await loadSettings();
     await refreshSharedCrmData();
     setSaving(false);
@@ -472,13 +542,23 @@ export default function SettingsPage({
         setSaving(false);
         return;
       }
-    } else {
+    } else if (deleteTarget.kind === 'industryType') {
       const res = await fetchWithFallback(`/api/v1/crm/settings/industry-types/${deleteTarget.id}`, {
         method: 'DELETE',
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         setError(json?.message || 'Unable to delete industry type.');
+        setSaving(false);
+        return;
+      }
+    } else {
+      const res = await fetchWithFallback(`/api/v1/crm/settings/account-managers/${deleteTarget.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json?.message || 'Unable to delete account manager.');
         setSaving(false);
         return;
       }
@@ -543,6 +623,10 @@ export default function SettingsPage({
               <div className="flex items-center justify-between">
                 <span className="text-muted">Pickup by options</span>
                 <span className="font-semibold text-fg">{pickupByOptions.length}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Account managers</span>
+                <span className="font-semibold text-fg">{accountManagers.length}</span>
               </div>
             </div>
           </Card>
@@ -611,6 +695,17 @@ export default function SettingsPage({
               >
                 Industry types
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection('accountManagers')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  activeSection === 'accountManagers'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                Account managers
+              </button>
             </div>
 
             {activeSection === 'services' ? (
@@ -640,7 +735,7 @@ export default function SettingsPage({
               >
                 Add Pickup By
               </button>
-            ) : (
+            ) : activeSection === 'industry' ? (
               <button
                 type="button"
                 className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
@@ -648,6 +743,15 @@ export default function SettingsPage({
                 disabled={crmUnavailable}
               >
                 Add Industry Type
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={openAccountManagerCreateModal}
+                disabled={crmUnavailable}
+              >
+                Add Account Manager
               </button>
             )}
           </div>
@@ -773,7 +877,8 @@ export default function SettingsPage({
               ) : (
                 <Empty label="No pickup by options found." />
               )
-            ) : industryTypes.length ? (
+            ) : activeSection === 'industry' ? (
+              industryTypes.length ? (
               industryTypes.map((item) => (
                 <div
                   key={item.id}
@@ -802,8 +907,49 @@ export default function SettingsPage({
                   </div>
                 </div>
               ))
+              ) : (
+                <Empty label="No industry types found." />
+              )
+            ) : accountManagers.length ? (
+              <>
+                <div className="rounded-xl border border-divider bg-subtle/40 px-3 py-2 text-xs text-muted">
+                  Used in <span className="font-semibold text-fg">Orders</span> → order details →{' '}
+                  <span className="font-semibold text-fg">Account Manager</span>.
+                  <a href="#/orders" className="ml-2 font-semibold text-accent hover:underline">
+                    Go to Orders
+                  </a>
+                </div>
+                {accountManagers.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
+                  >
+                    <span className="text-sm text-fg">{item.name}</span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                        onClick={() => openAccountManagerEditModal(item)}
+                        disabled={crmUnavailable}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="text-xs text-rose hover:underline"
+                        onClick={() =>
+                          setDeleteTarget({ kind: 'accountManager', id: item.id, name: item.name })
+                        }
+                        disabled={crmUnavailable}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </>
             ) : (
-              <Empty label="No industry types found." />
+              <Empty label="No account managers found." />
             )}
           </div>
         </Card>
@@ -932,6 +1078,39 @@ export default function SettingsPage({
                 disabled={saving}
               >
                 {saving ? 'Saving...' : pickupByEditing ? 'Update Pickup By' : 'Create Pickup By'}
+              </button>
+            </div>
+          </div>
+        </ModalShell>
+      ) : null}
+
+      {accountManagerModalOpen ? (
+        <ModalShell
+          title={accountManagerEditing ? 'Edit account manager' : 'Add account manager'}
+          subtitle="Manage account managers used on order details."
+          onClose={closeAccountManagerModal}
+        >
+          <div className="space-y-4">
+            <div>
+              <label className="label-mono">Account Manager</label>
+              <input
+                value={accountManagerName}
+                onChange={(e) => setAccountManagerName(e.target.value)}
+                placeholder="e.g. Jane Smith"
+                className="input-surface mt-1 w-full"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={closeAccountManagerModal}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void submitAccountManager()}
+                disabled={saving}
+              >
+                {saving ? 'Saving...' : accountManagerEditing ? 'Update Account Manager' : 'Create Account Manager'}
               </button>
             </div>
           </div>

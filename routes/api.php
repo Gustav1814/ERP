@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\AdminAuthController;
 use App\Http\Controllers\Api\AuthLogoutController;
 use App\Http\Controllers\Api\AuthMeController;
 use App\Http\Controllers\Api\AuthPasswordController;
+use App\Http\Controllers\Api\Crm\AccountManagerController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
 use App\Http\Controllers\Api\Crm\IndustryTypeController;
@@ -85,6 +86,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
         Route::get('/settings/pickup-by', [PickupByOptionController::class, 'index']);
         Route::get('/settings/industry-types', [IndustryTypeController::class, 'index']);
+        Route::get('/settings/account-managers', [AccountManagerController::class, 'index']);
     });
     Route::middleware('permission:settings.manage,sanctum')->group(function () {
         Route::post('/settings/services', [ServiceCatalogController::class, 'store']);
@@ -102,6 +104,10 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::post('/settings/industry-types', [IndustryTypeController::class, 'store']);
         Route::patch('/settings/industry-types/{industryType}', [IndustryTypeController::class, 'update']);
         Route::delete('/settings/industry-types/{industryType}', [IndustryTypeController::class, 'destroy']);
+
+        Route::post('/settings/account-managers', [AccountManagerController::class, 'store']);
+        Route::patch('/settings/account-managers/{accountManager}', [AccountManagerController::class, 'update']);
+        Route::delete('/settings/account-managers/{accountManager}', [AccountManagerController::class, 'destroy']);
     });
 });
 

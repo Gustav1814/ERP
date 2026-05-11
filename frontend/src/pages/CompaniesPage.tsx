@@ -436,7 +436,7 @@ function CompanyDetail({
   onCompanyUpdated: (company: Company) => void;
   onOpenOrder: (orderId: number) => void;
 }) {
-  const { inventoryWeightByType, industryTypeNames } = useCrmSharedData();
+  const { inventoryWeightByType, industryTypeNames, accountManagerNames } = useCrmSharedData();
   const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
   const billingAddresses = billingAddress ? [billingAddress] : [];
   const pickupAddresses = company.addresses.filter((address) => address.kind === 'pickup');
@@ -506,6 +506,14 @@ function CompanyDetail({
     }
     return base;
   }, [industryTypeNames, company.customer_type, editForm.customer_type]);
+  const accountManagerOptions = useMemo(() => {
+    const base = accountManagerNames.length ? accountManagerNames : [];
+    const current = String(editForm.project_manager ?? company.project_manager ?? '').trim();
+    if (current && !base.some((opt) => opt.toLowerCase() === current.toLowerCase())) {
+      return [current, ...base];
+    }
+    return base;
+  }, [accountManagerNames, editForm.project_manager, company.project_manager]);
 
   useEffect(() => {
     setEditForm({
@@ -606,6 +614,7 @@ function CompanyDetail({
         primary_email: toNullableEmail(company.primary_email),
         primary_phone: toNullableString(company.primary_phone),
         customer_type: toNullableString(editForm.customer_type) ?? toNullableString(company.customer_type),
+        project_manager: toNullableString(editForm.project_manager),
         lead_channel: toNullableString(company.lead_channel),
         hear_about_us: toNullableString(company.hear_about_us),
       };
@@ -823,6 +832,20 @@ function CompanyDetail({
               options={industryOptions}
               onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
             />
+            {accountManagerOptions.length > 0 ? (
+              <EditableSelectField
+                label="Account Manager"
+                value={editForm.project_manager}
+                options={accountManagerOptions}
+                onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))}
+              />
+            ) : (
+              <EditableField
+                label="Account Manager"
+                value={editForm.project_manager}
+                onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))}
+              />
+            )}
             <EditableField label="Hear About Us" value={editForm.hear_about_us} onChange={(value) => setEditForm((prev) => ({ ...prev, hear_about_us: value }))} />
           </div>
           <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -926,6 +949,7 @@ function CompanyDetail({
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <AttrTile label="Industry Type" value={company.customer_type || '—'} />
+            <AttrTile label="Account Manager" value={company.project_manager || '—'} />
             <AttrTile label="Number of Pickups" value={String(company.orders.length)} />
             <AttrTile label="Latest Pickup" value={latestPickupDate} />
             <AttrTile label="Overall Volume" value={`${overallVolumeLbs} lbs`} />
@@ -970,6 +994,20 @@ function CompanyDetail({
               options={industryOptions}
               onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
             />
+            {accountManagerOptions.length > 0 ? (
+              <EditableSelectField
+                label="Account Manager"
+                value={editForm.project_manager}
+                options={accountManagerOptions}
+                onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))}
+              />
+            ) : (
+              <EditableField
+                label="Account Manager"
+                value={editForm.project_manager}
+                onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))}
+              />
+            )}
           </div>
         </ModalFrame>
       ) : null}

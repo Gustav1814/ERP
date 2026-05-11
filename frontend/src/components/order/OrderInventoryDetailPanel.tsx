@@ -407,6 +407,8 @@ export function OrderInventoryDetailPanel({
     pickupAddressesLocal.find((a) => String(a.id) === String(pickupAddressId)) ?? pickupAddress;
   const [pickupBy, setPickupBy] = useState('HB Team');
   const [pickupByOptions, setPickupByOptions] = useState<string[]>(['HB Team', 'Mubarak', 'JKA']);
+  const [accountManager, setAccountManager] = useState('');
+  const [accountManagerOptions, setAccountManagerOptions] = useState<string[]>([]);
   const [deliveredDate, setDeliveredDate] = useState('');
   const [bol, setBol] = useState('');
   const [isEditingPickupDetails, setIsEditingPickupDetails] = useState(false);
@@ -1143,6 +1145,23 @@ export function OrderInventoryDetailPanel({
   }, [crm.loaded, crm.pickupByNames, inventoryDetail.pickup_by]);
 
   useEffect(() => {
+    if (!crm.loaded || crm.accountManagerNames.length === 0) return;
+    const options = crm.accountManagerNames;
+    setAccountManagerOptions(options);
+    const preferred = String(inventoryDetail.account_manager ?? '').trim();
+    if (preferred) {
+      setAccountManager(preferred);
+      return;
+    }
+    const companyDefault = String(company.project_manager ?? '').trim();
+    if (companyDefault && options.includes(companyDefault)) {
+      setAccountManager(companyDefault);
+      return;
+    }
+    setAccountManager((prev) => (options.includes(prev) ? prev : options[0] ?? ''));
+  }, [crm.loaded, crm.accountManagerNames, inventoryDetail.account_manager, company.project_manager]);
+
+  useEffect(() => {
     if (!crm.loaded || crm.serviceNames.length === 0) return;
     setServiceOptions(crm.serviceNames);
   }, [crm.loaded, crm.serviceNames]);
@@ -1210,6 +1229,8 @@ export function OrderInventoryDetailPanel({
     setBol(String(inventoryDetail.bol ?? '').trim());
     const preferred = String(inventoryDetail.pickup_by ?? '').trim();
     if (preferred) setPickupBy(preferred);
+    const savedAccountManager = String(inventoryDetail.account_manager ?? '').trim();
+    if (savedAccountManager) setAccountManager(savedAccountManager);
   };
 
   const savePickupDetails = async () => {
@@ -1224,6 +1245,7 @@ export function OrderInventoryDetailPanel({
           pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
           inventory_detail: {
             pickup_by: pickupBy,
+            account_manager: accountManager,
             delivered_date: deliveredDate || null,
             bol: bol.trim() || null,
           },
@@ -1672,6 +1694,7 @@ export function OrderInventoryDetailPanel({
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
             inventory_detail: {
               pickup_by: pickupBy,
+              account_manager: accountManager,
               delivered_date: deliveredDate || null,
               bol: bol.trim() || null,
               summary_layout: 'simple',
@@ -1763,6 +1786,7 @@ export function OrderInventoryDetailPanel({
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
           inventory_detail: {
             pickup_by: pickupBy,
+            account_manager: accountManager,
             delivered_date: deliveredDate || null,
             bol: bol.trim() || null,
             summary_layout: 'detailed',
@@ -2009,6 +2033,28 @@ export function OrderInventoryDetailPanel({
             </label>
           ) : (
             <InfoRow icon={User2} label="Pickup By" value={pickupBy || '—'} />
+          )}
+
+          {isEditingPickupDetails ? (
+            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <p className="label-mono">Account Manager</p>
+              <select
+                value={accountManager}
+                onChange={(event) => setAccountManager(event.target.value)}
+                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+              >
+                {accountManager && !accountManagerOptions.includes(accountManager) ? (
+                  <option value={accountManager}>{accountManager}</option>
+                ) : null}
+                {accountManagerOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <InfoRow icon={User2} label="Account Manager" value={accountManager || '—'} />
           )}
 
           <div

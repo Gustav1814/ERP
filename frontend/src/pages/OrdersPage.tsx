@@ -157,6 +157,24 @@ export default function OrdersPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]['key']>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(() => parseOrdersDetailIdFromHash());
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [companyMode, setCompanyMode] = useState<'existing' | 'new'>('existing');
+  const [selectedCompanyId, setSelectedCompanyId] = useState<number | ''>('');
+  const [isCreating, setIsCreating] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const [newCompany, setNewCompany] = useState({
+    name: '',
+    primary_contact_name: '',
+    primary_email: '',
+    primary_phone: '',
+  });
+  const [orderForm, setOrderForm] = useState({
+    title: '',
+    type_of_equipment: '',
+    quantity: '',
+    pickup_date: '',
+    source_order_id: '',
+  });
 
   useEffect(() => {
     const syncFromHash = () => setSelectedOrderId(parseOrdersDetailIdFromHash());
@@ -195,12 +213,99 @@ export default function OrdersPage() {
     return { total, completed, newFromCrm24h };
   }, [rows]);
 
+  const resetCreateForm = () => {
+    setCompanyMode('existing');
+    setSelectedCompanyId('');
+    setNewCompany({ name: '', primary_contact_name: '', primary_email: '', primary_phone: '' });
+    setOrderForm({ title: '', type_of_equipment: '', quantity: '', pickup_date: '', source_order_id: '' });
+    setCreateError('');
+  };
+
+  const handleCreateOrder = async () => {
+    setCreateError('');
+
+    if (!orderForm.source_order_id.trim()) {
+      setCreateError('Order ID is required');
+      return;
+    }
+    if (companyMode === 'existing' && !selectedCompanyId) {
+      setCreateError('Please select an existing company');
+      return;
+    }
+    if (companyMode === 'new' && !newCompany.name.trim()) {
+      setCreateError('Company name is required');
+      return;
+    }
+
+    setIsCreating(true);
+
+    try {
+      const payload: any = {
+        source: {
+          system: 'erp',
+          lead_id: Date.now(),
+          order_id: orderForm.source_order_id.trim(),
+        },
+        company_binding: {
+          mode: companyMode,
+          existing_company_id: companyMode === 'existing' ? selectedCompanyId : null,
+        },
+        company: {
+          name: companyMode === 'new' ? newCompany.name.trim() : '',
+          primary_contact_name: newCompany.primary_contact_name?.trim() || null,
+          primary_email: newCompany.primary_email?.trim() || null,
+          primary_phone: newCompany.primary_phone?.trim() || null,
+        },
+        order: {
+          title: orderForm.title?.trim() || null,
+          type_of_equipment: orderForm.type_of_equipment?.trim() || null,
+          quantity: orderForm.quantity?.trim() || null,
+          pickup_date: orderForm.pickup_date || null,
+        },
+      };
+
+      const res = await fetchWithFallback('/api/v1/crm/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Failed to create order (${res.status})`);
+      }
+
+      const result = await res.json();
+
+      await refreshCompanies();
+
+      setIsCreateModalOpen(false);
+      resetCreateForm();
+
+      const newOrderId = result?.erp_order_id ?? result?.data?.order?.id;
+      if (newOrderId) {
+        const parsedOrderId = Number(newOrderId);
+        if (Number.isFinite(parsedOrderId) && parsedOrderId > 0) {
+          setSelectedOrderId(parsedOrderId);
+        }
+        navigateOrdersHash(parsedOrderId);
+      }
+    } catch (err: any) {
+      setCreateError(err.message || 'Failed to create order');
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
   if (selectedOrder) {
     return (
       <OrderInventoryDetailPanel
         company={selectedOrder.panelCompany}
         order={selectedOrder}
-        onBack={() => navigateOrdersHash(null)}
+        onBack={() => {
+          setSelectedOrderId(null);
+          navigateOrdersHash(null);
+        }}
         crossLinks={
           <a
             href={`#/companies/${selectedOrder.company_id}`}
@@ -244,121 +349,19 @@ export default function OrdersPage() {
     return (
       <Card className="space-y-3">
         <p className="text-sm text-muted">Unable to load order detail.</p>
-        <button type="button" onClick={() => navigateOrdersHash(null)} className="btn-secondary text-sm">
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedOrderId(null);
+            navigateOrdersHash(null);
+          }}
+          className="btn-secondary text-sm"
+        >
           Back to orders
         </button>
       </Card>
     );
   }
-
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [companyMode, setCompanyMode] = useState<'existing' | 'new'>('existing');
-  const [selectedCompanyId, setSelectedCompanyId] = useState<number | ''>('');
-  const [isCreating, setIsCreating] = useState(false);
-  const [createError, setCreateError] = useState('');
-
-  // New company form state
-  const [newCompany, setNewCompany] = useState({
-    name: '',
-    primary_contact_name: '',
-    primary_email: '',
-    primary_phone: '',
-  });
-
-  // Order form state
-  const [orderForm, setOrderForm] = useState({
-    title: '',
-    type_of_equipment: '',
-    quantity: '',
-    pickup_date: '',
-    source_order_id: '',
-  });
-
-  const resetCreateForm = () => {
-    setCompanyMode('existing');
-    setSelectedCompanyId('');
-    setNewCompany({ name: '', primary_contact_name: '', primary_email: '', primary_phone: '' });
-    setOrderForm({ title: '', type_of_equipment: '', quantity: '', pickup_date: '', source_order_id: '' });
-    setCreateError('');
-  };
-
-  const handleCreateOrder = async () => {
-    setCreateError('');
-
-    // Validation
-    if (!orderForm.source_order_id.trim()) {
-      setCreateError('Order ID is required');
-      return;
-    }
-    if (companyMode === 'existing' && !selectedCompanyId) {
-      setCreateError('Please select an existing company');
-      return;
-    }
-    if (companyMode === 'new' && !newCompany.name.trim()) {
-      setCreateError('Company name is required');
-      return;
-    }
-
-    setIsCreating(true);
-
-    try {
-      const payload: any = {
-        source: {
-          system: 'erp',
-          lead_id: Date.now(), // Generate unique lead_id
-          order_id: orderForm.source_order_id.trim(),
-        },
-        company_binding: {
-          mode: companyMode,
-          existing_company_id: companyMode === 'existing' ? selectedCompanyId : null,
-        },
-        company: {
-          name: companyMode === 'new' ? newCompany.name.trim() : '',
-          primary_contact_name: newCompany.primary_contact_name?.trim() || null,
-          primary_email: newCompany.primary_email?.trim() || null,
-          primary_phone: newCompany.primary_phone?.trim() || null,
-        },
-        order: {
-          title: orderForm.title?.trim() || null,
-          type_of_equipment: orderForm.type_of_equipment?.trim() || null,
-          quantity: orderForm.quantity?.trim() || null,
-          pickup_date: orderForm.pickup_date || null,
-        },
-      };
-
-      const res = await fetchWithFallback('/api/v1/crm/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Failed to create order (${res.status})`);
-      }
-
-      const result = await res.json();
-
-      // Refresh companies to load new order/company data
-      await refreshCompanies();
-
-      setIsCreateModalOpen(false);
-      resetCreateForm();
-
-      // Navigate to new order - backend returns erp_order_id at root
-      const newOrderId = result?.erp_order_id ?? result?.data?.order?.id;
-      const newCompanyMode = result?.company_mode; // 'created' or 'bound'
-      const newCompanyId = result?.erp_company_id;
-
-      if (newOrderId) {
-        navigateOrdersHash(newOrderId);
-      }
-    } catch (err: any) {
-      setCreateError(err.message || 'Failed to create order');
-    } finally {
-      setIsCreating(false);
-    }
-  };
 
   return (
     <div className="space-y-8">
@@ -650,7 +653,10 @@ export default function OrdersPage() {
               <tr
                 key={r.id}
                 className="align-middle transition-colors hover:bg-subtle/60 cursor-pointer"
-                onClick={() => navigateOrdersHash(r.id)}
+                onClick={() => {
+                  setSelectedOrderId(r.id);
+                  navigateOrdersHash(r.id);
+                }}
               >
                 <Td className="w-[160px] align-middle">
                   <div className="truncate text-[13px] font-medium text-fg">
