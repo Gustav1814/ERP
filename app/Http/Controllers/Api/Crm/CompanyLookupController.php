@@ -7,6 +7,7 @@ use App\Models\Crm\Company;
 use App\Models\Crm\CompanyAddress;
 use App\Models\Crm\CompanyUser;
 use App\Services\ActivityLogger;
+use App\Services\Crm\CompanyAccountManagerSyncService;
 use Illuminate\Http\Request;
 
 class CompanyLookupController extends Controller
@@ -138,6 +139,12 @@ class CompanyLookupController extends Controller
             $data['primary_contact_user_id'] = null;
         }
         $company->update(collect($data)->except('addresses')->all());
+        if (array_key_exists('project_manager', $data)) {
+            app(CompanyAccountManagerSyncService::class)->propagateFromCompany(
+                $company->fresh(),
+                (string) ($data['project_manager'] ?? ''),
+            );
+        }
         // Only touch billing when the client explicitly sends addresses.billing so pickup-only
         // updates never overwrite billing (billing is set at company creation or via billing edit).
         if ($request->has('addresses.billing')) {

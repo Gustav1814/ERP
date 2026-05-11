@@ -66,6 +66,8 @@ class CrmOrderIngestService
                 ]
             );
 
+            app(CompanyAccountManagerSyncService::class)->seedOrderFromCompany($order->fresh(), $company);
+
             return [
                 'status' => 'ok',
                 'company_mode' => $companyMode,

@@ -17,6 +17,7 @@ import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/l
 import { fetchWithFallback, postFormDataExpectJson, putBlobToPresignedUrl, type FormDataPostResult } from '@/src/lib/api';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
+import { applyAccountManagerToCompany } from '@/src/lib/companyAccountManager';
 import { orderPatchFromApiData, type OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import {
@@ -1148,14 +1149,11 @@ export function OrderInventoryDetailPanel({
     if (!crm.loaded || crm.accountManagerNames.length === 0) return;
     const options = crm.accountManagerNames;
     setAccountManagerOptions(options);
-    const preferred = String(inventoryDetail.account_manager ?? '').trim();
+    const companyManager = String(company.project_manager ?? '').trim();
+    const orderManager = String(inventoryDetail.account_manager ?? '').trim();
+    const preferred = companyManager || orderManager;
     if (preferred) {
       setAccountManager(preferred);
-      return;
-    }
-    const companyDefault = String(company.project_manager ?? '').trim();
-    if (companyDefault && options.includes(companyDefault)) {
-      setAccountManager(companyDefault);
       return;
     }
     setAccountManager((prev) => (options.includes(prev) ? prev : options[0] ?? ''));
@@ -1214,6 +1212,12 @@ export function OrderInventoryDetailPanel({
     setPickupAddressesLocal((company.addresses ?? []).filter((a) => a.kind === 'pickup'));
   }, [company.id, company.addresses]);
 
+  const publishAccountManagerChange = (manager: string) => {
+    const normalized = manager.trim();
+    if (!normalized || !onCompanyUpdated) return;
+    onCompanyUpdated(applyAccountManagerToCompany(company, normalized));
+  };
+
   const openEditPickupDetails = () => {
     setPickupDetailsError('');
     setIsEditingPickupDetails(true);
@@ -1229,7 +1233,7 @@ export function OrderInventoryDetailPanel({
     setBol(String(inventoryDetail.bol ?? '').trim());
     const preferred = String(inventoryDetail.pickup_by ?? '').trim();
     if (preferred) setPickupBy(preferred);
-    const savedAccountManager = String(inventoryDetail.account_manager ?? '').trim();
+    const savedAccountManager = String(company.project_manager ?? inventoryDetail.account_manager ?? '').trim();
     if (savedAccountManager) setAccountManager(savedAccountManager);
   };
 
@@ -1259,6 +1263,7 @@ export function OrderInventoryDetailPanel({
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
       }
+      publishAccountManagerChange(accountManager);
       setIsEditingPickupDetails(false);
     } catch (e) {
       setPickupDetailsError(e instanceof Error ? e.message : 'Unable to save pickup details.');
@@ -1719,6 +1724,7 @@ export function OrderInventoryDetailPanel({
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
       }
+      publishAccountManagerChange(accountManager);
       setInventorySaveOk('Inventory detail changes saved.');
       } catch (error) {
         setInventorySaveError(
@@ -1814,6 +1820,7 @@ export function OrderInventoryDetailPanel({
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
       }
+      publishAccountManagerChange(accountManager);
       setInventorySaveOk('Inventory detail changes saved.');
     } catch (error) {
       setInventorySaveError(

@@ -11,6 +11,7 @@ import {
   sortServiceLabelsByCatalogOrder,
   stripEquipmentOnlyServiceLabel,
 } from '@/src/lib/crmManualServices';
+import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
 import {
   computeVolumeLbsFromOrderPayload,
 } from '@/src/lib/orderInventoryVolume';
@@ -315,32 +316,39 @@ export default function OrdersPage() {
           </a>
         }
         onInventoryDetailSaved={(orderId, patch) => {
+          const manager = accountManagerFromOrderPayload(patch.crm_payload_json ?? null);
           setCompanies((prev) =>
-            prev.map((company) => ({
-              ...company,
-              orders: company.orders.map((o) =>
-                o.id === orderId
-                  ? {
-                      ...o,
-                      ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
-                      ...(patch.pickup_date !== undefined && {
-                        pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
-                      }),
-                      ...(patch.crm_payload_json !== undefined && {
-                        crm_payload_json: patch.crm_payload_json,
-                        services: stripEquipmentOnlyServiceLabel(
-                          normalizeManualServices(patch.crm_payload_json),
-                          String(o.type_of_equipment ?? ''),
-                        ),
-                      }),
-                    }
-                  : o,
-              ),
-            })),
+            prev.map((company) => {
+              if (!company.orders.some((order) => order.id === orderId)) return company;
+              const withSavedOrder = {
+                ...company,
+                orders: company.orders.map((o) =>
+                  o.id === orderId
+                    ? {
+                        ...o,
+                        ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
+                        ...(patch.pickup_date !== undefined && {
+                          pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
+                        }),
+                        ...(patch.crm_payload_json !== undefined && {
+                          crm_payload_json: patch.crm_payload_json,
+                          services: stripEquipmentOnlyServiceLabel(
+                            normalizeManualServices(patch.crm_payload_json),
+                            String(o.type_of_equipment ?? ''),
+                          ),
+                        }),
+                      }
+                    : o,
+                ),
+              };
+              return manager ? applyAccountManagerToCompany(withSavedOrder, manager) : withSavedOrder;
+            }),
           );
         }}
         onCompanyUpdated={(updated) => {
-          setCompanies((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
+          const manager = String(updated.project_manager ?? '').trim();
+          const nextCompany = manager ? applyAccountManagerToCompany(updated, manager) : updated;
+          setCompanies((prev) => prev.map((c) => (c.id === nextCompany.id ? nextCompany : c)));
         }}
       />
     );

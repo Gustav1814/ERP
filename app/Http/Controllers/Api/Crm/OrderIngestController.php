@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Crm\IngestOrderRequest;
 use App\Models\Crm\ErpOrder;
 use App\Models\Crm\ErpOrderDetail;
+use App\Services\Crm\CompanyAccountManagerSyncService;
 use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\OrderCertificateService;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ class OrderIngestController extends Controller
     public function __construct(
         private readonly CrmOrderIngestService $ingestService,
         private readonly OrderCertificateService $certificateService,
+        private readonly CompanyAccountManagerSyncService $accountManagerSync,
     ) {}
 
     public function store(IngestOrderRequest $request)
@@ -159,7 +161,10 @@ class OrderIngestController extends Controller
             }
         }
 
-        DB::transaction(function () use ($order, $data) {
+        $incomingInventoryDetail = (array) ($data['inventory_detail'] ?? []);
+        $shouldSyncAccountManager = array_key_exists('account_manager', $incomingInventoryDetail);
+
+        DB::transaction(function () use ($order, $data, $incomingInventoryDetail, $shouldSyncAccountManager) {
             $services = collect((array) ($data['services'] ?? []))
                 ->map(fn ($s) => trim((string) $s))
                 ->filter()
@@ -172,7 +177,6 @@ class OrderIngestController extends Controller
             $currentPayload = (array) ($order->crm_payload_json ?? []);
             $existingManual = (array) ($currentPayload['manual'] ?? []);
             $existingInventoryDetail = (array) ($currentPayload['inventory_detail'] ?? []);
-            $incomingInventoryDetail = (array) ($data['inventory_detail'] ?? []);
             $existingSummary = (array) ($existingInventoryDetail['summary'] ?? []);
             $incomingSummary = (array) ($incomingInventoryDetail['summary'] ?? []);
             $summaryFields = [
@@ -318,6 +322,13 @@ class OrderIngestController extends Controller
                     'inventory_detail' => $normalizedInventoryDetail,
                 ]),
             ]);
+
+            if ($shouldSyncAccountManager) {
+                $this->accountManagerSync->propagateFromOrder(
+                    $order->fresh(),
+                    (string) ($normalizedInventoryDetail['account_manager'] ?? ''),
+                );
+            }
 
             if (array_key_exists('devices', $data)) {
                 ErpOrderDetail::query()->where('erp_order_id', $order->id)->delete();
