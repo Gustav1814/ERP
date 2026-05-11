@@ -1156,7 +1156,7 @@ export function OrderInventoryDetailPanel({
       setAccountManager(preferred);
       return;
     }
-    setAccountManager((prev) => (options.includes(prev) ? prev : options[0] ?? ''));
+    setAccountManager((prev) => (options.includes(prev) ? prev : ''));
   }, [crm.loaded, crm.accountManagerNames, inventoryDetail.account_manager, company.project_manager]);
 
   useEffect(() => {
@@ -1233,8 +1233,7 @@ export function OrderInventoryDetailPanel({
     setBol(String(inventoryDetail.bol ?? '').trim());
     const preferred = String(inventoryDetail.pickup_by ?? '').trim();
     if (preferred) setPickupBy(preferred);
-    const savedAccountManager = String(company.project_manager ?? inventoryDetail.account_manager ?? '').trim();
-    if (savedAccountManager) setAccountManager(savedAccountManager);
+    setAccountManager(String(company.project_manager ?? inventoryDetail.account_manager ?? '').trim());
   };
 
   const savePickupDetails = async () => {
@@ -2050,6 +2049,7 @@ export function OrderInventoryDetailPanel({
                 onChange={(event) => setAccountManager(event.target.value)}
                 className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
               >
+                <option value="">Select account manager</option>
                 {accountManager && !accountManagerOptions.includes(accountManager) ? (
                   <option value={accountManager}>{accountManager}</option>
                 ) : null}

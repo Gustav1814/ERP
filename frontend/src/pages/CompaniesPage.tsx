@@ -315,7 +315,7 @@ export default function CompaniesPage() {
                 </tr>
               ) : (
                 filtered.map((company, idx) => {
-                  const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
+                  const listAddress = getCompanyListDisplayAddress(company);
                   const pickupCount = company.orders.length;
                   const latestPickup = getLatestPickupDate(company.orders);
                   const latestPickupOrder = getLatestOrder(company.orders);
@@ -349,11 +349,11 @@ export default function CompaniesPage() {
                                 event.stopPropagation();
                                 setAddressPreview({
                                   companyName: company.name,
-                                  address: billingAddress,
+                                  address: listAddress,
                                 });
                               }}
                             >
-                              {formatAddressInline(billingAddress)}
+                              {formatAddressInline(listAddress)}
                             </button>
                           </div>
                         </div>
@@ -623,7 +623,7 @@ function CompanyDetail({
         primary_contact_name: toNullableString(company.primary_contact_name),
         primary_email: toNullableEmail(company.primary_email),
         primary_phone: toNullableString(company.primary_phone),
-        customer_type: toNullableString(editForm.customer_type) ?? toNullableString(company.customer_type),
+        customer_type: toNullableString(editForm.customer_type),
         project_manager: toNullableString(editForm.project_manager),
         lead_channel: toNullableString(company.lead_channel),
         hear_about_us: toNullableString(company.hear_about_us),
@@ -840,6 +840,7 @@ function CompanyDetail({
               label="Industry Type"
               value={editForm.customer_type}
               options={industryOptions}
+              placeholder="Select industry type"
               onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
             />
             {accountManagerOptions.length > 0 ? (
@@ -847,6 +848,7 @@ function CompanyDetail({
                 label="Account Manager"
                 value={editForm.project_manager}
                 options={accountManagerOptions}
+                placeholder="Select account manager"
                 onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))}
               />
             ) : (
@@ -1002,6 +1004,7 @@ function CompanyDetail({
               label="Industry Type"
               value={editForm.customer_type}
               options={industryOptions}
+              placeholder="Select industry type"
               onChange={(value) => setEditForm((prev) => ({ ...prev, customer_type: value }))}
             />
             {accountManagerOptions.length > 0 ? (
@@ -1009,6 +1012,7 @@ function CompanyDetail({
                 label="Account Manager"
                 value={editForm.project_manager}
                 options={accountManagerOptions}
+                placeholder="Select account manager"
                 onChange={(value) => setEditForm((prev) => ({ ...prev, project_manager: value }))}
               />
             ) : (
@@ -1517,12 +1521,14 @@ function EditableSelectField({
   label,
   value,
   options,
+  placeholder,
   getOptionLabel,
   onChange,
 }: {
   label: string;
   value: string;
   options: string[];
+  placeholder?: string;
   getOptionLabel?: (value: string) => string;
   onChange: (value: string) => void;
 }) {
@@ -1534,6 +1540,9 @@ function EditableSelectField({
         onChange={(event) => onChange(event.target.value)}
         className="input-surface mt-2 w-full"
       >
+        {placeholder ? (
+          <option value="">{placeholder}</option>
+        ) : null}
         {options.map((option) => (
           <option key={option} value={option}>
             {getOptionLabel ? getOptionLabel(option) : toLabel(option)}
@@ -1601,6 +1610,23 @@ function getLatestOrder(orders: ErpOrder[]) {
     const bTime = new Date(b.created_at || b.pickup_date || '').getTime();
     return bTime - aTime;
   })[0];
+}
+
+function getCompanyListDisplayAddress(company: Company): CompanyAddress | null {
+  const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
+  if (billingAddress?.line1?.trim()) return billingAddress;
+
+  const latestPickupOrder = getLastPickupOrder(company.orders);
+  if (!latestPickupOrder?.pickup_address_id) return null;
+
+  return company.addresses.find((address) => address.id === latestPickupOrder.pickup_address_id) ?? null;
+}
+
+function getLastPickupOrder(orders: ErpOrder[]) {
+  const byPickupDate = [...orders]
+    .filter((order) => Boolean(order.pickup_date))
+    .sort((a, b) => new Date(b.pickup_date).getTime() - new Date(a.pickup_date).getTime())[0];
+  return byPickupDate ?? getLatestOrder(orders);
 }
 
 function getPickupAddressesFromOrders(company: Company): CompanyAddress[] {
