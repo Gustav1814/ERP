@@ -18,7 +18,7 @@ import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
-import { ModalFrame, Pill, TableCellPopover } from '@/src/components/ui';
+import { ModalFrame, PageLoader, Pill, TableCellPopover } from '@/src/components/ui';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
@@ -177,6 +177,10 @@ export default function CompaniesPage() {
       navigateCompaniesRoute(selected.id, null);
     }
   }, [companiesLoaded, selectedId, selected, selectedOrderId, selectedOrder]);
+
+  if (!companiesLoaded) {
+    return <PageLoader label="Loading companies…" layout="screen" />;
+  }
 
   if (selected && selectedOrder) {
     return (

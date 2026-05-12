@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, LoaderCircle } from 'lucide-react';
 
 type Tone = 'neutral' | 'accent' | 'emerald' | 'amber' | 'rose' | 'cyan' | 'pink' | 'sky' | 'indigo';
 const alignStyles = {
@@ -415,6 +415,30 @@ export function TableShell({
       <div className="overflow-x-auto">
         <table className={`table-sticky-head min-w-full border-separate border-spacing-0 ${tableClassName}`}>{children}</table>
       </div>
+    </div>
+  );
+}
+
+export function PageLoader({
+  label = 'Loading…',
+  className = '',
+  layout = 'section',
+}: {
+  label?: string;
+  className?: string;
+  layout?: 'section' | 'screen';
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className={`flex flex-col items-center justify-center gap-3 text-center ${
+        layout === 'screen' ? 'min-h-[min(70vh,28rem)]' : 'py-16'
+      } ${className}`}
+    >
+      <LoaderCircle className="h-9 w-9 animate-spin text-accent" strokeWidth={2} aria-hidden />
+      <p className="text-sm font-medium text-muted">{label}</p>
     </div>
   );
 }

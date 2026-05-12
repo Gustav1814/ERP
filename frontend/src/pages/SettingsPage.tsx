@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { PageHeader, Card, Pill, Empty, ModalFrame } from '../components/ui';
+import { PageHeader, Card, Pill, Empty, ModalFrame, PageLoader } from '../components/ui';
 import { fetchJson, fetchWithFallback } from '../lib/api';
 import { ACCENT_OPTIONS, normalizeAccentId } from '../theme';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
@@ -758,7 +758,7 @@ export default function SettingsPage({
 
           <div className="mt-4 space-y-2">
             {loading ? (
-              <div className="text-sm text-muted">Loading settings…</div>
+              <PageLoader label="Loading settings…" />
             ) : activeSection === 'services' ? (
               services.length ? (
                 services.map((item) => (

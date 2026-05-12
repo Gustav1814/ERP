@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Card, Empty, ModalFrame, PageHeader } from '../components/ui';
+import { Card, Empty, ModalFrame, PageHeader, PageLoader } from '../components/ui';
 import { fetchJson } from '../lib/api';
 import { Eye, ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -348,7 +348,7 @@ export default function ActivityLogsPage() {
 
         <div className="mt-4 space-y-2">
           {loading ? (
-            <div className="text-sm text-muted">Loading…</div>
+            <PageLoader />
           ) : items.length ? (
             <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:overflow-visible">
               <div className="min-w-[900px] sm:min-w-0 overflow-hidden rounded-xl border border-divider bg-white sm:w-full">

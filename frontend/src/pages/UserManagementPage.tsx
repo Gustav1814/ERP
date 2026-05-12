@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Card, Empty, ModalFrame, PageHeader } from '../components/ui';
+import { Card, Empty, ModalFrame, PageHeader, PageLoader } from '../components/ui';
 import { fetchJson, fetchWithFallback } from '../lib/api';
 
 type AdminUser = {
@@ -398,7 +398,7 @@ export default function UserManagementPage() {
 
         <div className="mt-4 space-y-2">
           {loading ? (
-            <div className="text-sm text-muted">Loading…</div>
+            <PageLoader />
           ) : tab === 'users' && canManageUsers ? (
             users.filter((u) => !u.roles?.some((r) => isHiddenUiRole(r))).length ? (
               <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:overflow-visible">

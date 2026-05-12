@@ -32,6 +32,7 @@ import {
 
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
+import { PageLoader } from './components/ui';
 import {
   getTheme,
   themeToCssVars,
@@ -852,6 +853,10 @@ function DashboardPage({ t, darkMode }) {
   const latestImport = dashboardData.importFlowData[dashboardData.importFlowData.length - 1] ?? { committed: 0 };
   const previousImport = dashboardData.importFlowData[dashboardData.importFlowData.length - 2] ?? { committed: 0 };
   const importDelta = latestImport.committed - previousImport.committed;
+
+  if (loading) {
+    return <PageLoader label="Loading dashboard…" layout="screen" />;
+  }
 
   return (
     <>

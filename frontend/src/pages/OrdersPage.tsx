@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Download, Filter, Plus, Search, X, Building2, User, Mail, Phone, MapPin } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
-import { Card, KpiTile, PageHeader, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
+import { Card, KpiTile, PageHeader, PageLoader, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
-import { fetchWithFallback } from '@/src/lib/api';
+import { fetchJson, fetchWithFallback } from '@/src/lib/api';
+import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import {
   normalizeManualServices,
   sortServiceLabelsByCatalogOrder,
@@ -22,6 +23,93 @@ type OrderRow = ErpOrder & {
   panelCompany: Company;
   crm_payload_json?: Record<string, unknown> | null;
 };
+
+function orderIdsMatch(left: unknown, right: unknown): boolean {
+  const a = Number(left);
+  const b = Number(right);
+  return Number.isFinite(a) && Number.isFinite(b) && a > 0 && a === b;
+}
+
+function buildOrderRow(order: any, company: any): OrderRow {
+  const panelCompany = toPanelCompany(company);
+  return {
+    ...order,
+    panelCompany,
+    crm_payload_json: order?.crm_payload_json ?? null,
+    company_name: String(company?.name ?? ''),
+    project_manager: company?.project_manager ?? 'Unassigned',
+    title: String(order?.title ?? ''),
+    source_order_id: String(order?.source_order_id ?? ''),
+    type_of_equipment: String(order?.type_of_equipment ?? ''),
+    quantity: String(order?.quantity ?? ''),
+    estimate_value: Number(order?.estimate_value ?? 0),
+    pickup_cost: Number(order?.pickup_cost ?? 0),
+    pickup_cost_status: String(order?.pickup_cost_status ?? 'pending'),
+    status: normalizeCrmOrderStatus(order?.status, order?.qualify_status),
+    qualify_status: String(order?.qualify_status ?? 'pending'),
+    start_date: String(order?.start_date ?? ''),
+    pickup_date: String(order?.pickup_date ?? ''),
+    services: stripEquipmentOnlyServiceLabel(
+      normalizeManualServices(order?.crm_payload_json ?? null),
+      String(order?.type_of_equipment ?? ''),
+    ),
+    attachments: order?.attachments_json ?? [],
+    detail_rows: order?.detail_rows ?? [],
+  };
+}
+
+function mergeOrderIntoCompanies(companies: Company[], orderData: any, companyData: any): Company[] {
+  const companyId = Number(orderData?.company_id ?? companyData?.id ?? 0);
+  if (!Number.isFinite(companyId) || companyId <= 0) return companies;
+
+  const hydratedCompany = hydrateCompany({
+    ...companyData,
+    id: companyId,
+    orders: [orderData],
+  });
+  const hydratedOrder = hydratedCompany.orders[0];
+  if (!hydratedOrder) return companies;
+
+  const companyIndex = companies.findIndex((company) => company.id === companyId);
+  if (companyIndex < 0) {
+    return [...companies, hydratedCompany];
+  }
+
+  const existingCompany = companies[companyIndex];
+  const orderIndex = existingCompany.orders.findIndex((order) => orderIdsMatch(order.id, hydratedOrder.id));
+  const nextOrders =
+    orderIndex < 0
+      ? [...existingCompany.orders, hydratedOrder]
+      : existingCompany.orders.map((order, index) =>
+          index === orderIndex ? { ...order, ...hydratedOrder } : order,
+        );
+
+  return companies.map((company, index) =>
+    index === companyIndex ? { ...company, ...hydratedCompany, orders: nextOrders } : company,
+  );
+}
+
+function applyOrderSavedPatch(order: OrderRow, orderId: number, patch: {
+  crm_payload_json?: Record<string, unknown> | null;
+  pickup_address_id?: number | null;
+  pickup_date?: string | null;
+}): OrderRow {
+  if (!orderIdsMatch(order.id, orderId)) return order;
+  return {
+    ...order,
+    ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
+    ...(patch.pickup_date !== undefined && {
+      pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
+    }),
+    ...(patch.crm_payload_json !== undefined && {
+      crm_payload_json: patch.crm_payload_json,
+      services: stripEquipmentOnlyServiceLabel(
+        normalizeManualServices(patch.crm_payload_json),
+        String(order.type_of_equipment ?? ''),
+      ),
+    }),
+  };
+}
 
 function toPanelCompany(raw: any): Company {
   const addresses = Array.isArray(raw?.addresses) ? raw.addresses : [];
@@ -123,41 +211,20 @@ function navigateOrdersHash(orderId: number | null) {
 }
 
 export default function OrdersPage() {
-  const { companies, setCompanies, refreshCompanies } = useCompaniesSync();
+  const { companies, setCompanies, refreshCompanies, companiesLoaded } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
   const rows = useMemo(() => {
     return companies.flatMap((company: any) => {
-      const panelCompany = toPanelCompany(company);
-      return (company.orders ?? []).map((order: any) => ({
-        ...order,
-        panelCompany,
-        crm_payload_json: order?.crm_payload_json ?? null,
-        company_name: String(company?.name ?? ''),
-        project_manager: company.project_manager ?? 'Unassigned',
-        title: String(order?.title ?? ''),
-        source_order_id: String(order?.source_order_id ?? ''),
-        type_of_equipment: String(order?.type_of_equipment ?? ''),
-        quantity: String(order?.quantity ?? ''),
-        estimate_value: Number(order?.estimate_value ?? 0),
-        pickup_cost: Number(order?.pickup_cost ?? 0),
-        pickup_cost_status: String(order?.pickup_cost_status ?? 'pending'),
-        status: normalizeCrmOrderStatus(order?.status, order?.qualify_status),
-        qualify_status: String(order?.qualify_status ?? 'pending'),
-        start_date: String(order?.start_date ?? ''),
-        pickup_date: String(order?.pickup_date ?? ''),
-        services: stripEquipmentOnlyServiceLabel(
-          normalizeManualServices(order?.crm_payload_json ?? null),
-          String(order?.type_of_equipment ?? ''),
-        ),
-        attachments: order?.attachments_json ?? [],
-        detail_rows: order?.detail_rows ?? [],
-      }));
+      return (company.orders ?? []).map((order: any) => buildOrderRow(order, company));
     });
   }, [companies]);
 
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]['key']>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(() => parseOrdersDetailIdFromHash());
+  const [fetchedOrder, setFetchedOrder] = useState<OrderRow | null>(null);
+  const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
+  const [orderDetailError, setOrderDetailError] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [companyMode, setCompanyMode] = useState<'existing' | 'new'>('existing');
   const [selectedCompanyId, setSelectedCompanyId] = useState<number | ''>('');
@@ -195,9 +262,56 @@ export default function OrdersPage() {
   }, [search, status, rows]);
 
   const selectedOrder = useMemo(
-    () => (selectedOrderId == null ? null : rows.find((r) => r.id === selectedOrderId) ?? null),
+    () =>
+      selectedOrderId == null
+        ? null
+        : rows.find((row) => orderIdsMatch(row.id, selectedOrderId)) ?? null,
     [selectedOrderId, rows],
   );
+  const activeOrder = selectedOrder ?? fetchedOrder;
+
+  useEffect(() => {
+    if (selectedOrder != null) {
+      setFetchedOrder(null);
+      setOrderDetailError('');
+      setLoadingOrderDetail(false);
+      return;
+    }
+    if (selectedOrderId == null || !companiesLoaded) {
+      setFetchedOrder(null);
+      setOrderDetailError('');
+      setLoadingOrderDetail(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingOrderDetail(true);
+    setOrderDetailError('');
+    void (async () => {
+      try {
+        const json = await fetchJson(`/api/v1/crm/orders/${selectedOrderId}`);
+        const data = json?.data;
+        if (!data || typeof data !== 'object') {
+          throw new Error('Order not found.');
+        }
+        const companyData = (data as { company?: unknown }).company ?? {};
+        const row = buildOrderRow(data, companyData);
+        if (cancelled) return;
+        setFetchedOrder(row);
+        setCompanies((prev) => mergeOrderIntoCompanies(prev, data, companyData));
+      } catch (error) {
+        if (cancelled) return;
+        setFetchedOrder(null);
+        setOrderDetailError(error instanceof Error ? error.message : 'Unable to load order detail.');
+      } finally {
+        if (!cancelled) setLoadingOrderDetail(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedOrderId, selectedOrder, companiesLoaded, setCompanies]);
 
   const totals = useMemo(() => {
     const now = Date.now();
@@ -278,17 +392,15 @@ export default function OrdersPage() {
 
       const result = await res.json();
 
-      await refreshCompanies();
+      await refreshCompanies({ silent: true });
 
       setIsCreateModalOpen(false);
       resetCreateForm();
 
       const newOrderId = result?.erp_order_id ?? result?.data?.order?.id;
-      if (newOrderId) {
-        const parsedOrderId = Number(newOrderId);
-        if (Number.isFinite(parsedOrderId) && parsedOrderId > 0) {
-          setSelectedOrderId(parsedOrderId);
-        }
+      const parsedOrderId = Number(newOrderId);
+      if (Number.isFinite(parsedOrderId) && parsedOrderId > 0) {
+        setSelectedOrderId(parsedOrderId);
         navigateOrdersHash(parsedOrderId);
       }
     } catch (err: any) {
@@ -298,18 +410,24 @@ export default function OrdersPage() {
     }
   };
 
-  if (selectedOrder) {
+  if (!companiesLoaded) {
+    return <PageLoader label="Loading orders…" layout="screen" />;
+  }
+
+  if (activeOrder) {
     return (
       <OrderInventoryDetailPanel
-        company={selectedOrder.panelCompany}
-        order={selectedOrder}
+        company={activeOrder.panelCompany}
+        order={activeOrder}
         onBack={() => {
           setSelectedOrderId(null);
+          setFetchedOrder(null);
+          setOrderDetailError('');
           navigateOrdersHash(null);
         }}
         crossLinks={
           <a
-            href={`#/companies/${selectedOrder.company_id}`}
+            href={`#/companies/${activeOrder.company_id}`}
             className="btn-secondary px-3 py-1.5 text-xs"
           >
             Company record
@@ -317,6 +435,7 @@ export default function OrdersPage() {
         }
         onInventoryDetailSaved={(orderId, patch) => {
           const manager = accountManagerFromOrderPayload(patch.crm_payload_json ?? null);
+          setFetchedOrder((prev) => (prev ? applyOrderSavedPatch(prev, orderId, patch) : prev));
           setCompanies((prev) =>
             prev.map((company) => {
               if (!company.orders.some((order) => order.id === orderId)) return company;
@@ -353,14 +472,19 @@ export default function OrdersPage() {
       />
     );
   }
-  if (selectedOrderId != null && !selectedOrder) {
+  if (selectedOrderId != null) {
+    if (loadingOrderDetail) {
+      return <PageLoader label="Loading order…" layout="screen" />;
+    }
     return (
       <Card className="space-y-3">
-        <p className="text-sm text-muted">Unable to load order detail.</p>
+        <p className="text-sm text-muted">{orderDetailError || 'Unable to load order detail.'}</p>
         <button
           type="button"
           onClick={() => {
             setSelectedOrderId(null);
+            setFetchedOrder(null);
+            setOrderDetailError('');
             navigateOrdersHash(null);
           }}
           className="btn-secondary text-sm"
