@@ -8,6 +8,10 @@ export type SerializationServiceOption = (typeof SERIALIZATION_SERVICE_OPTIONS)[
 
 export const SUMMARY_ONLY_SERIALIZATION_SERVICE: SerializationServiceOption = 'Summary Only';
 
+const SERIALIZATION_SERVICE_OPTION_KEYS = new Set(
+  SERIALIZATION_SERVICE_OPTIONS.map((option) => option.toLowerCase()),
+);
+
 function toTrimmedList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((item) => String(item ?? '').trim()).filter(Boolean);
@@ -42,6 +46,33 @@ export function serializationServicesSummaryText(
   crmPayloadJson: Record<string, unknown> | null | undefined,
 ): string {
   return normalizeSerializationServices(crmPayloadJson).join(' · ');
+}
+
+export function isCatalogSerializationService(service: string): boolean {
+  return SERIALIZATION_SERVICE_OPTION_KEYS.has(service.trim().toLowerCase());
+}
+
+export function customSerializationServices(selected: string[]): string[] {
+  return selected.filter((service) => !isCatalogSerializationService(service));
+}
+
+export function addCustomSerializationService(selected: string[], rawLabel: string): string[] {
+  const label = rawLabel.trim();
+  if (!label) return selected;
+
+  if (isCatalogSerializationService(label)) {
+    const catalogMatch = SERIALIZATION_SERVICE_OPTIONS.find(
+      (option) => option.toLowerCase() === label.toLowerCase(),
+    );
+    return catalogMatch ? toggleSerializationServiceSelection(selected, catalogMatch) : selected;
+  }
+
+  const selectedKeys = new Set(selected.map((item) => item.toLowerCase()));
+  if (selectedKeys.has(label.toLowerCase())) {
+    return selected;
+  }
+
+  return [...selected.filter((item) => item !== SUMMARY_ONLY_SERIALIZATION_SERVICE), label];
 }
 
 export function isSerializationServiceDisabled(selected: string[], service: string): boolean {

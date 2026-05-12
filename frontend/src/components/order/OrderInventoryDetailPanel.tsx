@@ -15,9 +15,12 @@ import { cn } from '@/src/lib/utils';
 import { Empty, ModalFrame, ModalFrameSplit } from '@/src/components/ui';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
+  addCustomSerializationService,
+  customSerializationServices,
   isSerializationServiceDisabled,
   normalizeSerializationServices,
   SERIALIZATION_SERVICE_OPTIONS,
+  SUMMARY_ONLY_SERIALIZATION_SERVICE,
   toggleSerializationServiceSelection,
 } from '@/src/lib/serializationServices';
 import { fetchWithFallback, postFormDataExpectJson, putBlobToPresignedUrl, type FormDataPostResult } from '@/src/lib/api';
@@ -467,6 +470,7 @@ export function OrderInventoryDetailPanel({
   const [selectedSerializationServices, setSelectedSerializationServices] = useState<string[]>(() =>
     normalizeSerializationServices(payload as Record<string, unknown>),
   );
+  const [customSerializationService, setCustomSerializationService] = useState('');
   const [servicesSelectionAudit, setServicesSelectionAudit] = useState(() =>
     parseServicesSelectionAudit(payload as Record<string, unknown>),
   );
@@ -1156,6 +1160,7 @@ export function OrderInventoryDetailPanel({
     );
     setSelectedSerializationServices(normalizeSerializationServices(payload));
     setServicesSelectionAudit(parseServicesSelectionAudit(payload));
+    setCustomSerializationService('');
   }, [order.id, inventoryDetailSig, manualPayloadSig]);
 
   useEffect(() => {
@@ -1334,6 +1339,21 @@ export function OrderInventoryDetailPanel({
     const who = servicesSelectionAudit.updatedByName?.trim();
     return who ? `Last updated by ${who} on ${when}` : `Last updated on ${when}`;
   }, [servicesSelectionAudit.updatedAt, servicesSelectionAudit.updatedByName]);
+
+  const customSerializationOptions = useMemo(
+    () => customSerializationServices(selectedSerializationServices),
+    [selectedSerializationServices],
+  );
+  const serializationCustomInputDisabled = selectedSerializationServices.includes(
+    SUMMARY_ONLY_SERIALIZATION_SERVICE,
+  );
+
+  const commitCustomSerializationService = () => {
+    const next = addCustomSerializationService(selectedSerializationServices, customSerializationService);
+    if (next === selectedSerializationServices) return;
+    setSelectedSerializationServices(next);
+    setCustomSerializationService('');
+  };
 
   const openAddressModal = () => {
     setAddressSaveError('');
@@ -2373,6 +2393,66 @@ export function OrderInventoryDetailPanel({
                   </button>
                 );
               })}
+              {customSerializationOptions.map((service) => {
+                const checked = selectedSerializationServices.includes(service);
+                const disabled = isSerializationServiceDisabled(selectedSerializationServices, service);
+                return (
+                  <button
+                    key={`custom-serialization-${service}`}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    aria-disabled={disabled}
+                    disabled={disabled}
+                    onClick={() => {
+                      setSelectedSerializationServices((prev) => toggleSerializationServiceSelection(prev, service));
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition-colors',
+                      checked
+                        ? 'border-accent/35 bg-accent/10 text-fg'
+                        : 'border-divider bg-subtle text-muted hover:text-fg',
+                      disabled && 'cursor-not-allowed opacity-50 hover:text-muted',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
+                        checked ? 'border-accent bg-accent text-white' : 'border-divider bg-transparent text-transparent',
+                      )}
+                      aria-hidden
+                    >
+                      <Check size={14} strokeWidth={3} />
+                    </span>
+                    <span className="whitespace-nowrap">{service}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                type="text"
+                value={customSerializationService}
+                onChange={(e) => setCustomSerializationService(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitCustomSerializationService();
+                  }
+                }}
+                placeholder="Custom serialization service"
+                disabled={serializationCustomInputDisabled}
+                className="input-surface w-full disabled:cursor-not-allowed disabled:opacity-60"
+              />
+              <button
+                type="button"
+                className="btn-secondary inline-flex shrink-0 items-center justify-center gap-1.5 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={commitCustomSerializationService}
+                disabled={serializationCustomInputDisabled || !customSerializationService.trim()}
+              >
+                <Plus size={14} />
+                Add
+              </button>
             </div>
           </div>
 
