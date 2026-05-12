@@ -2,6 +2,7 @@
 
 namespace App\Models\Crm;
 
+use App\Enums\ErpOrderStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -27,6 +28,7 @@ class ErpOrder extends Model
         'pickup_cost',
         'pickup_cost_status',
         'status',
+        'statuses',
         'qualify_status',
         'data_destruction_type',
         'message',
@@ -41,6 +43,8 @@ class ErpOrder extends Model
         'crm_payload_json' => 'array',
         'estimate_value' => 'float',
         'pickup_cost' => 'float',
+        'status' => ErpOrderStatus::class,
+        'statuses' => 'array',
         'start_date' => 'date:Y-m-d',
         'pickup_date' => 'date:Y-m-d',
     ];

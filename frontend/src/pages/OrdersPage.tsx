@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Download, Filter, Plus, Search, X, Building2, User, Mail, Phone, MapPin } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronRight, Copy, Download, Filter, Plus, Search, X, Building2, User, Mail, Phone, MapPin } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
@@ -13,8 +14,9 @@ import {
   sortServiceLabelsByCatalogOrder,
   stripEquipmentOnlyServiceLabel,
 } from '@/src/lib/crmManualServices';
-import { serializationServicesSummaryText } from '@/src/lib/serializationServices';
+import { normalizeSerializationServices } from '@/src/lib/serializationServices';
 import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
+import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus, normalizeErpOrderStatuses, orderHasCompletedStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import {
   computeVolumeLbsFromOrderPayload,
 } from '@/src/lib/orderInventoryVolume';
@@ -47,7 +49,8 @@ function buildOrderRow(order: any, company: any): OrderRow {
     estimate_value: Number(order?.estimate_value ?? 0),
     pickup_cost: Number(order?.pickup_cost ?? 0),
     pickup_cost_status: String(order?.pickup_cost_status ?? 'pending'),
-    status: normalizeCrmOrderStatus(order?.status, order?.qualify_status),
+    statuses: normalizeErpOrderStatuses(order?.statuses, order?.status),
+    status: normalizeErpOrderStatus(order?.statuses ?? order?.status),
     qualify_status: String(order?.qualify_status ?? 'pending'),
     start_date: String(order?.start_date ?? ''),
     pickup_date: String(order?.pickup_date ?? ''),
@@ -134,10 +137,11 @@ function toPanelCompany(raw: any): Company {
 }
 
 const statusTone = (s: ErpOrder['status']) => {
-  if (s === 'completed') return 'emerald' as const;
-  if (s === 'in_progress') return 'sky' as const;
-  if (s === 'new') return 'accent' as const;
-  return 'rose' as const;
+  if (s.endsWith('_completed')) return 'emerald' as const;
+  if (s.endsWith('_in_progress')) return 'sky' as const;
+  if (s.endsWith('_pending')) return 'amber' as const;
+  if (s === 'scheduled') return 'accent' as const;
+  return 'neutral' as const;
 };
 
 const qualifyTone = (q: ErpOrder['qualify_status']) => {
@@ -173,23 +177,6 @@ function completedDateFromPayload(crm: Record<string, unknown> | null | undefine
   const raw = inv?.delivered_date;
   if (raw == null || raw === '') return '';
   return String(raw).trim();
-}
-
-function normalizeCrmOrderStatus(rawStatus: unknown, rawQualifyStatus: unknown): ErpOrder['status'] {
-  const status = String(rawStatus ?? '').trim().toLowerCase();
-  const qualify = String(rawQualifyStatus ?? '').trim().toLowerCase();
-
-  // CRM sometimes surfaces "Scheduled / Completed" in different fields.
-  // Sometimes the CRM may provide combined strings like "scheduled · completed".
-  const hasCompleted = status.includes('completed') || qualify.includes('completed');
-  const hasScheduled = status.includes('scheduled') || qualify.includes('scheduled');
-
-  // Completed should win over scheduled.
-  if (hasCompleted) return 'completed';
-  if (hasScheduled) return 'in_progress';
-
-  if (status === 'in_progress' || status === 'new' || status === 'cancelled') return status;
-  return 'new';
 }
 
 const STATUS_FILTERS: Array<{ key: 'all'; label: string }> = [{ key: 'all', label: 'All' }];
@@ -327,7 +314,9 @@ export default function OrdersPage() {
   const totals = useMemo(() => {
     const now = Date.now();
     const total = rows.length;
-    const completed = rows.filter((r) => r.status === 'completed').length;
+    const completed = rows.filter((r) =>
+      orderHasCompletedStatus(r.statuses?.length ? r.statuses : [r.status]),
+    ).length;
     const newFromCrm24h = rows.filter((r) => {
       const source = String((r as any)?.source_system ?? '').toLowerCase();
       const isCrm = source.includes('crm');
@@ -771,6 +760,7 @@ export default function OrdersPage() {
               <Th className="w-[160px]">Order</Th>
               <Th className="w-[240px]">Company</Th>
               <Th className="w-[260px]">Services</Th>
+              <Th className="w-[220px]">Status</Th>
               <Th className="w-[90px]" align="right">Volume</Th>
               <Th className="w-[170px]">Dates</Th>
               <Th className="w-10" align="right">{' '}</Th>
@@ -778,16 +768,20 @@ export default function OrdersPage() {
           </thead>
           <tbody>
             {pagedOrders.map((r) => {
-              const serviceLabels = stripEquipmentOnlyServiceLabel(
-                sortServiceLabelsByCatalogOrder(normalizeManualServices(r.crm_payload_json), serviceCatalogOrder),
-                r.type_of_equipment,
-              );
+              const serializationLabels = normalizeSerializationServices(r.crm_payload_json ?? null);
+              const serviceLabels = [
+                ...stripEquipmentOnlyServiceLabel(
+                  sortServiceLabelsByCatalogOrder(normalizeManualServices(r.crm_payload_json), serviceCatalogOrder),
+                  r.type_of_equipment,
+                ),
+                ...serializationLabels,
+              ];
               const serviceText = serviceLabels.join(' · ');
               const servicePreview =
                 serviceLabels.length > 2
                   ? `${serviceLabels.slice(0, 2).join(' · ')} + ${serviceLabels.length - 2} more`
                   : serviceText;
-              const serializationText = serializationServicesSummaryText(r.crm_payload_json ?? null);
+              const statusLabels = r.statuses?.length ? r.statuses : [r.status];
 
               const fromInv = computeVolumeLbsFromOrderPayload(r.crm_payload_json ?? null, inventoryWeightByType);
               const q = Number(r.quantity);
@@ -817,29 +811,19 @@ export default function OrdersPage() {
                   />
                 </Td>
                 <Td className="w-[260px] align-middle">
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <TableCellPopover
-                      value={serviceText}
-                      previewValue={servicePreview}
-                      emptyLabel="none"
-                      popoverTitle="Services"
-                      hoverClassName=""
-                      className="w-full hover:bg-transparent"
-                      textClassName="text-[13px]"
-                      minCharsForPopover={serviceLabels.length > 2 ? 0 : 44}
-                    />
-                    {serializationText ? (
-                      <TableCellPopover
-                        value={serializationText}
-                        emptyLabel=""
-                        popoverTitle="Serialization Services"
-                        hoverClassName=""
-                        className="w-full hover:bg-transparent"
-                        textClassName="text-[11px] text-muted"
-                        minCharsForPopover={0}
-                      />
-                    ) : null}
-                  </div>
+                  <TableCellPopover
+                    value={serviceText}
+                    previewValue={servicePreview}
+                    emptyLabel="none"
+                    popoverTitle="Services"
+                    hoverClassName=""
+                    className="w-full hover:bg-transparent"
+                    textClassName="text-[13px]"
+                    minCharsForPopover={serviceLabels.length > 2 ? 0 : 44}
+                  />
+                </Td>
+                <Td className="w-[220px] align-middle">
+                  <OrderStatusCell statuses={statusLabels} />
                 </Td>
                 <Td align="right" className="w-[90px] tabular-nums text-[13px] font-medium text-fg">
                   {volumeDisplay}
@@ -862,7 +846,7 @@ export default function OrdersPage() {
             })}
             {!filtered.length ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-sm text-muted">
+                <td colSpan={8} className="px-4 py-12 text-center text-sm text-muted">
                   No orders match your current filters.
                 </td>
               </tr>
@@ -878,6 +862,134 @@ export default function OrdersPage() {
         />
       </Card>
     </div>
+  );
+}
+
+function OrderStatusCell({ statuses }: { statuses: ErpOrderStatus[] }) {
+  const titleId = useId();
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const labels = statuses.map((status) => formatErpOrderStatus(status));
+  const visibleStatuses = statuses.slice(0, 2);
+  const hiddenCount = Math.max(0, statuses.length - visibleStatuses.length);
+  const copyText = labels.join(' · ');
+  const canExpand = statuses.length > 2;
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) setCopied(false);
+  }, [open]);
+
+  const chips = (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {visibleStatuses.map((status) => (
+        <Pill key={status} tone={erpOrderStatusTone(status)} nowrap>
+          {formatErpOrderStatus(status)}
+        </Pill>
+      ))}
+      {hiddenCount > 0 ? (
+        <Pill tone="neutral" nowrap>
+          + {hiddenCount} more
+        </Pill>
+      ) : null}
+    </div>
+  );
+
+  const copyFull = async () => {
+    try {
+      await navigator.clipboard.writeText(copyText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <>
+      {canExpand ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen(true);
+          }}
+          aria-label="View full status"
+          className="w-full max-w-full rounded-md text-left outline-none transition-colors hover:bg-subtle/60 focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          {chips}
+        </button>
+      ) : (
+        <div className="w-full max-w-full">{chips}</div>
+      )}
+      {open && canExpand && typeof document !== 'undefined'
+        ? createPortal(
+            <div className="fixed inset-0 z-[10000] isolate flex items-center justify-center p-4">
+              <div
+                className="modal-backdrop absolute inset-0"
+                aria-hidden
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setOpen(false);
+                }}
+              />
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+                className="modal-panel animate-modal-in relative z-10 flex max-h-[min(85vh,40rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl text-fg"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-divider px-5 py-4">
+                  <p id={titleId} className="text-xs font-semibold uppercase tracking-wider text-muted">
+                    Status
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                      onClick={() => void copyFull()}
+                    >
+                      {copied ? <Check size={14} className="text-emerald" /> : <Copy size={14} />}
+                      {copied ? 'Copied' : 'Copy'}
+                    </button>
+                    <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setOpen(false)}>
+                      Close
+                    </button>
+                  </div>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                  <div className="flex flex-wrap gap-2">
+                    {statuses.map((status) => (
+                      <Pill key={status} tone={erpOrderStatusTone(status)}>
+                        {formatErpOrderStatus(status)}
+                      </Pill>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
 

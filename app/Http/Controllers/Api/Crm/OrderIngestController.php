@@ -2,16 +2,19 @@
 
 namespace App\Http\Controllers\Api\Crm;
 
+use App\Enums\ErpOrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Crm\IngestOrderRequest;
 use App\Models\Crm\ErpOrder;
 use App\Models\Crm\ErpOrderDetail;
 use App\Services\Crm\CompanyAccountManagerSyncService;
 use App\Services\Crm\CrmOrderIngestService;
+use App\Services\Crm\ErpOrderStatusService;
 use App\Services\Crm\OrderCertificateService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class OrderIngestController extends Controller
 {
@@ -19,6 +22,7 @@ class OrderIngestController extends Controller
         private readonly CrmOrderIngestService $ingestService,
         private readonly OrderCertificateService $certificateService,
         private readonly CompanyAccountManagerSyncService $accountManagerSync,
+        private readonly ErpOrderStatusService $orderStatusService,
     ) {}
 
     public function store(IngestOrderRequest $request)
@@ -52,7 +56,9 @@ class OrderIngestController extends Controller
                 'estimate_value' => ['nullable', 'numeric'],
                 'pickup_cost' => ['nullable', 'numeric'],
                 'pickup_cost_status' => ['nullable', 'string'],
-                'status' => ['nullable', 'string'],
+                'status' => ['nullable', 'string', Rule::in(ErpOrderStatus::values())],
+                'statuses' => ['nullable', 'array'],
+                'statuses.*' => ['string', Rule::in(ErpOrderStatus::values())],
                 'qualify_status' => ['nullable', 'string'],
                 'pickup_date' => ['nullable', 'date'],
                 'start_date' => ['nullable', 'date'],
@@ -315,6 +321,43 @@ class OrderIngestController extends Controller
                 $normalizedInventoryDetail['summary'] = (array) ($devicesAfter[0]['summary'] ?? $normalizedSummary);
             }
 
+            $manualPayload = $this->buildManualPayload(
+                $existingManual,
+                $data,
+                $summary,
+                $notes,
+                $services,
+                $serializationServices,
+                $recordServicesSelectionUpdate,
+                $actingUser,
+            );
+            $manualServices = (array) ($manualPayload['services'] ?? []);
+            $manualSerializationServices = (array) ($manualPayload['serialization_services'] ?? []);
+            $shouldSyncStatuses = array_key_exists('statuses', $data)
+                || array_key_exists('services', $data)
+                || array_key_exists('serialization_services', $data);
+            $existingStatuses = $this->orderStatusService->normalize(
+                is_array($order->statuses) && $order->statuses !== []
+                    ? $order->statuses
+                    : [
+                        $order->status instanceof ErpOrderStatus
+                            ? $order->status->value
+                            : (string) ($order->status ?? ErpOrderStatus::Scheduled->value),
+                    ]
+            );
+            $nextStatuses = $shouldSyncStatuses
+                ? (array_key_exists('statuses', $data)
+                    ? $this->orderStatusService->normalize((array) ($data['statuses'] ?? []))
+                    : $this->orderStatusService->syncFromSelections(
+                        $existingStatuses,
+                        $manualServices,
+                        $manualSerializationServices,
+                    ))
+                : $existingStatuses;
+            $nextStatus = array_key_exists('status', $data)
+                ? (string) $data['status']
+                : $this->orderStatusService->primaryStatus($nextStatuses);
+
             $order->update([
                 'title' => $data['title'] ?? $order->title,
                 'type_of_equipment' => $data['type_of_equipment'] ?? $order->type_of_equipment,
@@ -322,7 +365,8 @@ class OrderIngestController extends Controller
                 'estimate_value' => $data['estimate_value'] ?? $order->estimate_value,
                 'pickup_cost' => $data['pickup_cost'] ?? $order->pickup_cost,
                 'pickup_cost_status' => $data['pickup_cost_status'] ?? $order->pickup_cost_status,
-                'status' => $data['status'] ?? $order->status,
+                'status' => $nextStatus,
+                'statuses' => $nextStatuses,
                 'qualify_status' => $data['qualify_status'] ?? $order->qualify_status,
                 'pickup_date' => $data['pickup_date'] ?? $order->pickup_date,
                 'start_date' => $data['start_date'] ?? $order->start_date,
@@ -331,16 +375,7 @@ class OrderIngestController extends Controller
                     : $order->pickup_address_id,
                 'message' => $combinedMessage !== '' ? $combinedMessage : $order->message,
                 'crm_payload_json' => array_merge($currentPayload, [
-                    'manual' => $this->buildManualPayload(
-                        $existingManual,
-                        $data,
-                        $summary,
-                        $notes,
-                        $services,
-                        $serializationServices,
-                        $recordServicesSelectionUpdate,
-                        $actingUser,
-                    ),
+                    'manual' => $manualPayload,
                     'inventory_detail' => $normalizedInventoryDetail,
                 ]),
             ]);

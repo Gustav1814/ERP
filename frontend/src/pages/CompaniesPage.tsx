@@ -20,6 +20,7 @@ import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import { ModalFrame, PageLoader, PaginationBar, Pill, TableCellPopover } from '@/src/components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
+import { erpOrderStatusTone, formatErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
@@ -1355,7 +1356,6 @@ function renderOrderRow(order: ErpOrder, onViewDetails: () => void) {
       : order.qualify_status === 'pending'
         ? 'amber'
         : 'rose';
-  const statusTone = orderStatusTone(order.status);
 
   return (
     <tr key={order.id} className="border-t border-divider hover:bg-subtle">
@@ -1391,7 +1391,13 @@ function renderOrderRow(order: ErpOrder, onViewDetails: () => void) {
         <Pill tone={qualifyTone}>{order.qualify_status}</Pill>
       </Td>
       <Td>
-        <Pill tone={statusTone}>{order.status.replace('_', ' ')}</Pill>
+        <div className="flex flex-wrap gap-1.5">
+          {(order.statuses?.length ? order.statuses : [order.status]).map((status) => (
+            <Pill key={status} tone={orderStatusTone(status)}>
+              {formatErpOrderStatus(status)}
+            </Pill>
+          ))}
+        </div>
       </Td>
       <Td>
         <div className="text-xs text-muted">start</div>
@@ -1628,18 +1634,7 @@ function formatMoney(value: number) {
 }
 
 function orderStatusTone(status: ErpOrder['status']) {
-  switch (status) {
-    case 'completed':
-      return 'emerald' as const;
-    case 'in_progress':
-      return 'sky' as const;
-    case 'new':
-      return 'accent' as const;
-    case 'cancelled':
-      return 'rose' as const;
-    default:
-      return 'neutral' as const;
-  }
+  return erpOrderStatusTone(status);
 }
 
 function getLatestPickupDate(orders: ErpOrder[]) {

@@ -1,3 +1,5 @@
+import type { ErpOrderStatus } from '@/src/lib/erpOrderStatus';
+
 export type AddressKind = 'billing' | 'pickup' | 'shipping' | 'other';
 
 export type CompanyAddress = {
@@ -37,7 +39,8 @@ export type ErpOrder = {
   estimate_value: number;
   pickup_cost: number;
   pickup_cost_status: 'pending' | 'approved' | 'rejected';
-  status: 'new' | 'in_progress' | 'completed' | 'cancelled';
+  status: ErpOrderStatus;
+  statuses?: ErpOrderStatus[];
   qualify_status: 'qualified' | 'unqualified' | 'pending';
   data_destruction_type?: string;
   message?: string;
@@ -135,7 +138,7 @@ export const companies: Company[] = [
         estimate_value: 1250000,
         pickup_cost: 75000,
         pickup_cost_status: 'approved',
-        status: 'completed',
+        status: 'buyback_completed',
         qualify_status: 'qualified',
         data_destruction_type: 'on-site-shred',
         message: 'Two pallets ready at loading dock B.',
@@ -207,7 +210,7 @@ export const companies: Company[] = [
         estimate_value: 480000,
         pickup_cost: 28000,
         pickup_cost_status: 'pending',
-        status: 'in_progress',
+        status: 'serialization_in_progress',
         qualify_status: 'qualified',
         start_date: '2026-05-14',
         pickup_date: '2026-05-18',
@@ -230,7 +233,7 @@ export const companies: Company[] = [
         estimate_value: 192000,
         pickup_cost: 12000,
         pickup_cost_status: 'approved',
-        status: 'new',
+        status: 'scheduled',
         qualify_status: 'pending',
         data_destruction_type: 'shred-on-site',
         start_date: '2026-05-25',
@@ -292,7 +295,7 @@ export const companies: Company[] = [
         estimate_value: 845000,
         pickup_cost: 41000,
         pickup_cost_status: 'approved',
-        status: 'in_progress',
+        status: 'serialization_in_progress',
         qualify_status: 'qualified',
         start_date: '2026-05-06',
         pickup_date: '2026-05-09',
@@ -315,7 +318,7 @@ export const companies: Company[] = [
         estimate_value: 310000,
         pickup_cost: 22000,
         pickup_cost_status: 'pending',
-        status: 'new',
+        status: 'scheduled',
         qualify_status: 'pending',
         start_date: '2026-05-20',
         pickup_date: '2026-05-22',
@@ -376,7 +379,7 @@ export const companies: Company[] = [
         estimate_value: 2940000,
         pickup_cost: 180000,
         pickup_cost_status: 'approved',
-        status: 'new',
+        status: 'scheduled',
         qualify_status: 'qualified',
         start_date: '2026-06-01',
         pickup_date: '2026-06-03',
@@ -437,7 +440,7 @@ export const companies: Company[] = [
         estimate_value: 620000,
         pickup_cost: 35000,
         pickup_cost_status: 'approved',
-        status: 'in_progress',
+        status: 'serialization_in_progress',
         qualify_status: 'qualified',
         start_date: '2026-05-10',
         pickup_date: '2026-05-13',

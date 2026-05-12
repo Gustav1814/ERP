@@ -53,6 +53,7 @@ import UserManagementPage from './pages/UserManagementPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
+import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 
@@ -743,8 +744,12 @@ function DashboardPage({ t, darkMode }) {
       })),
     );
 
-    const inProgress = orders.filter((order) => String(order?.status ?? '') === 'in_progress').length;
-    const completed = orders.filter((order) => String(order?.status ?? '') === 'completed').length;
+    const inProgress = orders.filter((order) =>
+      orderHasInProgressStatus(Array.isArray(order?.statuses) ? order.statuses : [order?.status]),
+    ).length;
+    const completed = orders.filter((order) =>
+      orderHasCompletedStatus(Array.isArray(order?.statuses) ? order.statuses : [order?.status]),
+    ).length;
     const newCompanies = companies.filter((company) => company?.is_new === true || company?.is_new === 1).length;
     const now = Date.now();
     const newFromCrm24h = orders.filter((order) => {

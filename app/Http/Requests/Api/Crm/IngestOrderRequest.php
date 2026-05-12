@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Api\Crm;
 
+use App\Enums\ErpOrderStatus;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class IngestOrderRequest extends FormRequest
 {
@@ -37,7 +39,9 @@ class IngestOrderRequest extends FormRequest
             'order.estimate_value' => ['nullable', 'numeric'],
             'order.pickup_cost' => ['nullable', 'numeric'],
             'order.pickup_cost_status' => ['nullable', 'string', 'max:50'],
-            'order.status' => ['nullable', 'string', 'max:50'],
+            'order.status' => ['nullable', 'string', Rule::in(ErpOrderStatus::values())],
+            'order.statuses' => ['nullable', 'array'],
+            'order.statuses.*' => ['string', Rule::in(ErpOrderStatus::values())],
             'order.qualify_status' => ['nullable', 'string', 'max:50'],
             'order.data_destruction_type' => ['nullable', 'string', 'max:100'],
             'order.message' => ['nullable', 'string'],

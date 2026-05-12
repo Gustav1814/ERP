@@ -13,6 +13,11 @@ use Illuminate\Support\Facades\Log;
 
 class CrmOrderIngestService
 {
+    public function __construct(
+        private readonly ErpOrderStatusService $orderStatusService,
+    ) {
+    }
+
     public function ingest(array $payload, ?string $idempotencyKey = null): array
     {
         if ($idempotencyKey) {
@@ -38,6 +43,8 @@ class CrmOrderIngestService
                 $companyUser->pickupAddresses()->syncWithoutDetaching([$pickup->id]);
             }
 
+            $ingestStatuses = $this->orderStatusService->ingestStatuses();
+
             $order = ErpOrder::query()->updateOrCreate(
                 [
                     'source_system' => (string) data_get($payload, 'source.system', 'hb-leads-crm'),
@@ -55,7 +62,8 @@ class CrmOrderIngestService
                     'estimate_value' => data_get($payload, 'order.estimate_value'),
                     'pickup_cost' => data_get($payload, 'order.pickup_cost'),
                     'pickup_cost_status' => data_get($payload, 'order.pickup_cost_status'),
-                    'status' => data_get($payload, 'order.status', 'new'),
+                    'status' => $this->orderStatusService->primaryStatus($ingestStatuses),
+                    'statuses' => $ingestStatuses,
                     'qualify_status' => data_get($payload, 'order.qualify_status'),
                     'data_destruction_type' => data_get($payload, 'order.data_destruction_type'),
                     'message' => data_get($payload, 'order.message'),

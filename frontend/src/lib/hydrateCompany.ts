@@ -1,4 +1,5 @@
 import { type Company } from '@/src/data/companies';
+import { normalizeErpOrderStatus, normalizeErpOrderStatuses } from '@/src/lib/erpOrderStatus';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 
 /** Normalize CRM API company payload into `Company` shape used by the ERP UI. */
@@ -28,7 +29,8 @@ export function hydrateCompany(company: any): Company {
       estimate_value: Number(order?.estimate_value ?? 0),
       pickup_cost: Number(order?.pickup_cost ?? 0),
       pickup_cost_status: order?.pickup_cost_status ?? 'pending',
-      status: order?.status ?? 'new',
+      statuses: normalizeErpOrderStatuses(order?.statuses, order?.status),
+      status: normalizeErpOrderStatus(order?.statuses ?? order?.status),
       qualify_status: order?.qualify_status ?? 'pending',
       start_date: order?.start_date ?? '',
       pickup_date: order?.pickup_date ?? '',
