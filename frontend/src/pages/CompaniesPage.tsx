@@ -1254,9 +1254,16 @@ function CompanyDetail({
                   const user = getOrderCompanyUser(company, order);
                   const pickupAddress = getAddressLabelById(company, order.pickup_address_id);
                   return (
-                    <tr key={order.id} className="border-t border-divider hover:bg-subtle">
+                    <tr
+                      key={order.id}
+                      className="border-t border-divider cursor-pointer transition-colors hover:bg-subtle/60"
+                      onClick={() => onOpenOrder(order.id)}
+                    >
                       <Td className="align-middle px-3">
-                        <div className="truncate font-semibold text-fg" title={order.source_order_id || '—'}>
+                        <div
+                          className="truncate font-semibold text-accent"
+                          title={order.source_order_id || '—'}
+                        >
                           {order.source_order_id || '—'}
                         </div>
                       </Td>
@@ -1302,7 +1309,10 @@ function CompanyDetail({
                         <button
                           type="button"
                           className="text-xs font-semibold text-accent hover:underline"
-                          onClick={() => onOpenOrder(order.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenOrder(order.id);
+                          }}
                         >
                           View inventory details
                         </button>

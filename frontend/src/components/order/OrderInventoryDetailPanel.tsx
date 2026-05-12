@@ -14,11 +14,21 @@ import {
 import { cn } from '@/src/lib/utils';
 import { Empty, ModalFrame, ModalFrameSplit } from '@/src/components/ui';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
+import {
+  isSerializationServiceDisabled,
+  normalizeSerializationServices,
+  SERIALIZATION_SERVICE_OPTIONS,
+  toggleSerializationServiceSelection,
+} from '@/src/lib/serializationServices';
 import { fetchWithFallback, postFormDataExpectJson, putBlobToPresignedUrl, type FormDataPostResult } from '@/src/lib/api';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { applyAccountManagerToCompany } from '@/src/lib/companyAccountManager';
 import { orderPatchFromApiData, type OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
+import {
+  formatServicesSelectionUpdatedAt,
+  parseServicesSelectionAudit,
+} from '@/src/lib/servicesSelectionAudit';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import {
   computeTotalsAndUnknownRowsFromSummary,
@@ -381,6 +391,10 @@ export function OrderInventoryDetailPanel({
     ((order as ErpOrder & { crm_payload_json?: Record<string, unknown> }).crm_payload_json?.inventory_detail ??
       null) as unknown,
   );
+  const manualPayloadSig = JSON.stringify(
+    ((order as ErpOrder & { crm_payload_json?: Record<string, unknown> }).crm_payload_json?.manual ??
+      null) as unknown,
+  );
   const orderUser = getOrderCompanyUser(company, order);
   const [isEditingContact, setIsEditingContact] = useState(false);
   const [isSavingContact, setIsSavingContact] = useState(false);
@@ -450,6 +464,15 @@ export function OrderInventoryDetailPanel({
         )
       : [];
   });
+  const [selectedSerializationServices, setSelectedSerializationServices] = useState<string[]>(() =>
+    normalizeSerializationServices(payload as Record<string, unknown>),
+  );
+  const [servicesSelectionAudit, setServicesSelectionAudit] = useState(() =>
+    parseServicesSelectionAudit(payload as Record<string, unknown>),
+  );
+  const [servicesUpdateConfirmOpen, setServicesUpdateConfirmOpen] = useState(false);
+  const [isUpdatingServicesSelection, setIsUpdatingServicesSelection] = useState(false);
+  const [servicesUpdateError, setServicesUpdateError] = useState('');
   const [certificates, setCertificates] = useState<Array<{ name: string; url?: string; path?: string | null }>>(() => {
     const fromPayload = Array.isArray(inventoryDetail.certificates) ? inventoryDetail.certificates : [];
     return normalizeCertificateItems(fromPayload);
@@ -1131,7 +1154,9 @@ export function OrderInventoryDetailPanel({
         String(order.type_of_equipment ?? ''),
       ),
     );
-  }, [order.id, inventoryDetailSig]);
+    setSelectedSerializationServices(normalizeSerializationServices(payload));
+    setServicesSelectionAudit(parseServicesSelectionAudit(payload));
+  }, [order.id, inventoryDetailSig, manualPayloadSig]);
 
   useEffect(() => {
     if (!crm.loaded || crm.pickupByNames.length === 0) return;
@@ -1270,6 +1295,45 @@ export function OrderInventoryDetailPanel({
       setIsSavingPickupDetails(false);
     }
   };
+
+  const saveServicesSelection = async () => {
+    setServicesUpdateConfirmOpen(false);
+    setIsUpdatingServicesSelection(true);
+    setServicesUpdateError('');
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          services: selectedServices,
+          serialization_services: selectedSerializationServices,
+          record_services_selection_update: true,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to update services.'));
+      }
+      const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json) {
+        setServicesSelectionAudit(parseServicesSelectionAudit(patch.crm_payload_json));
+      }
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+    } catch (e) {
+      setServicesUpdateError(e instanceof Error ? e.message : 'Unable to update services.');
+    } finally {
+      setIsUpdatingServicesSelection(false);
+    }
+  };
+
+  const servicesSelectionUpdatedLabel = useMemo(() => {
+    const when = formatServicesSelectionUpdatedAt(servicesSelectionAudit.updatedAt);
+    if (!when) return null;
+    const who = servicesSelectionAudit.updatedByName?.trim();
+    return who ? `Last updated by ${who} on ${when}` : `Last updated on ${when}`;
+  }, [servicesSelectionAudit.updatedAt, servicesSelectionAudit.updatedByName]);
 
   const openAddressModal = () => {
     setAddressSaveError('');
@@ -1694,6 +1758,7 @@ export function OrderInventoryDetailPanel({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             services: selectedServices,
+            serialization_services: selectedSerializationServices,
             pickup_date: pickupDate || null,
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
             inventory_detail: {
@@ -1720,6 +1785,9 @@ export function OrderInventoryDetailPanel({
           throw new Error(extractApiErrorMessage(json, 'Unable to save inventory detail changes.'));
         }
       const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json) {
+        setServicesSelectionAudit(parseServicesSelectionAudit(patch.crm_payload_json));
+      }
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
       }
@@ -1787,6 +1855,7 @@ export function OrderInventoryDetailPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           services: selectedServices,
+          serialization_services: selectedSerializationServices,
             pickup_date: pickupDate || null,
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
           inventory_detail: {
@@ -1816,6 +1885,9 @@ export function OrderInventoryDetailPanel({
         throw new Error(extractApiErrorMessage(json, 'Unable to save inventory detail changes.'));
       }
       const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json) {
+        setServicesSelectionAudit(parseServicesSelectionAudit(patch.crm_payload_json));
+      }
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
       }
@@ -2261,6 +2333,66 @@ export function OrderInventoryDetailPanel({
                 </button>
               );
             })}
+          </div>
+
+          <div className="mt-6 border-t border-divider pt-6">
+            <p className="label-mono">Serialization Services</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {SERIALIZATION_SERVICE_OPTIONS.map((service) => {
+                const checked = selectedSerializationServices.includes(service);
+                const disabled = isSerializationServiceDisabled(selectedSerializationServices, service);
+                return (
+                  <button
+                    key={service}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    aria-disabled={disabled}
+                    disabled={disabled}
+                    onClick={() => {
+                      setSelectedSerializationServices((prev) => toggleSerializationServiceSelection(prev, service));
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition-colors',
+                      checked
+                        ? 'border-accent/35 bg-accent/10 text-fg'
+                        : 'border-divider bg-subtle text-muted hover:text-fg',
+                      disabled && 'cursor-not-allowed opacity-50 hover:text-muted',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
+                        checked ? 'border-accent bg-accent text-white' : 'border-divider bg-transparent text-transparent',
+                      )}
+                      aria-hidden
+                    >
+                      <Check size={14} strokeWidth={3} />
+                    </span>
+                    <span className="whitespace-nowrap">{service}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-col gap-3 border-t border-divider pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              {servicesSelectionUpdatedLabel ? (
+                <p className="text-sm text-muted">{servicesSelectionUpdatedLabel}</p>
+              ) : (
+                <p className="text-sm text-muted">No services update recorded yet.</p>
+              )}
+              {servicesUpdateError ? <p className="mt-1 text-sm text-red-600">{servicesUpdateError}</p> : null}
+            </div>
+            <button
+              type="button"
+              className="btn-primary shrink-0 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+              onClick={() => setServicesUpdateConfirmOpen(true)}
+              disabled={isUpdatingServicesSelection}
+            >
+              {isUpdatingServicesSelection ? 'Updating...' : 'Update'}
+            </button>
           </div>
         </div>
 
@@ -3054,6 +3186,38 @@ export function OrderInventoryDetailPanel({
           </div>
         ) : null}
       </div>
+      {servicesUpdateConfirmOpen ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="services-update-confirm-title">
+            <p id="services-update-confirm-title" className="text-base font-semibold text-primary">
+              Update services?
+            </p>
+            <p className="mt-2 text-sm text-secondary">Are you sure you want to update this?</p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => setServicesUpdateConfirmOpen(false)}
+                disabled={isUpdatingServicesSelection}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void saveServicesSelection()}
+                disabled={isUpdatingServicesSelection}
+              >
+                {isUpdatingServicesSelection ? 'Updating...' : 'Yes, update'}
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
       {outsideEditConfirmOpen ? (
         <ModalFrameSplit
           ref={outsideEditConfirmRef}

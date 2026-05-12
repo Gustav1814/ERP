@@ -61,6 +61,9 @@ class OrderIngestController extends Controller
                 'notes' => ['nullable', 'string'],
                 'services' => ['nullable', 'array'],
                 'services.*' => ['string'],
+                'serialization_services' => ['nullable', 'array'],
+                'serialization_services.*' => ['string'],
+                'record_services_selection_update' => ['nullable', 'boolean'],
                 'devices' => ['nullable', 'array'],
                 'devices.*.order_seq' => ['nullable', 'string'],
                 'devices.*.category' => ['nullable', 'string'],
@@ -163,13 +166,27 @@ class OrderIngestController extends Controller
 
         $incomingInventoryDetail = (array) ($data['inventory_detail'] ?? []);
         $shouldSyncAccountManager = array_key_exists('account_manager', $incomingInventoryDetail);
+        $recordServicesSelectionUpdate = ! empty($data['record_services_selection_update'])
+            || array_key_exists('services', $data)
+            || array_key_exists('serialization_services', $data);
+        $actingUser = $request->user();
 
-        DB::transaction(function () use ($order, $data, $incomingInventoryDetail, $shouldSyncAccountManager) {
+        DB::transaction(function () use ($order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $actingUser) {
             $services = collect((array) ($data['services'] ?? []))
                 ->map(fn ($s) => trim((string) $s))
                 ->filter()
                 ->values()
                 ->all();
+
+            $serializationServices = collect((array) ($data['serialization_services'] ?? []))
+                ->map(fn ($s) => trim((string) $s))
+                ->filter()
+                ->values()
+                ->all();
+
+            if (in_array('Summary Only', $serializationServices, true)) {
+                $serializationServices = ['Summary Only'];
+            }
 
             $summary = (string) ($data['summary'] ?? '');
             $notes = (string) ($data['notes'] ?? '');
@@ -314,11 +331,16 @@ class OrderIngestController extends Controller
                     : $order->pickup_address_id,
                 'message' => $combinedMessage !== '' ? $combinedMessage : $order->message,
                 'crm_payload_json' => array_merge($currentPayload, [
-                    'manual' => [
-                        'summary' => $summary !== '' ? $summary : (string) ($existingManual['summary'] ?? ''),
-                        'notes' => $notes !== '' ? $notes : (string) ($existingManual['notes'] ?? ''),
-                        'services' => $services !== [] ? $services : (array) ($existingManual['services'] ?? []),
-                    ],
+                    'manual' => $this->buildManualPayload(
+                        $existingManual,
+                        $data,
+                        $summary,
+                        $notes,
+                        $services,
+                        $serializationServices,
+                        $recordServicesSelectionUpdate,
+                        $actingUser,
+                    ),
                     'inventory_detail' => $normalizedInventoryDetail,
                 ]),
             ]);
@@ -697,5 +719,59 @@ class OrderIngestController extends Controller
             : ($existingSummary['data_wipe_calendar'] ?? null);
 
         return $normalizedSummary;
+    }
+
+    private function buildManualPayload(
+        array $existingManual,
+        array $data,
+        string $summary,
+        string $notes,
+        array $services,
+        array $serializationServices,
+        bool $recordServicesSelectionUpdate,
+        $actingUser,
+    ): array {
+        $manualPayload = array_merge($existingManual, [
+            'summary' => $summary !== '' ? $summary : (string) ($existingManual['summary'] ?? ''),
+            'notes' => $notes !== '' ? $notes : (string) ($existingManual['notes'] ?? ''),
+            'services' => array_key_exists('services', $data)
+                ? $services
+                : (array) ($existingManual['services'] ?? []),
+            'serialization_services' => array_key_exists('serialization_services', $data)
+                ? $serializationServices
+                : (array) ($existingManual['serialization_services'] ?? []),
+        ]);
+
+        if ($recordServicesSelectionUpdate && $actingUser) {
+            $manualPayload['services_selection_updated_at'] = now()->toIso8601String();
+            $manualPayload['services_selection_updated_by'] = [
+                'id' => $actingUser->id,
+                'name' => $this->actingUserAuditLabel($actingUser),
+                'email' => (string) $actingUser->email,
+            ];
+        }
+
+        return $manualPayload;
+    }
+
+    private function actingUserAuditLabel($actingUser): string
+    {
+        $name = trim((string) $actingUser->name);
+        $email = trim((string) $actingUser->email);
+
+        if ($name !== '' && method_exists($actingUser, 'getRoleNames')) {
+            $roles = $actingUser->getRoleNames()->values()->all();
+            if (! in_array($name, $roles, true)) {
+                return $name;
+            }
+        } elseif ($name !== '') {
+            return $name;
+        }
+
+        if ($email !== '') {
+            return $email;
+        }
+
+        return $name;
     }
 }
