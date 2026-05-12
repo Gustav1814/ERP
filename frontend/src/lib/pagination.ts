@@ -4,6 +4,10 @@ export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 export type PageSizeOption = (typeof PAGE_SIZE_OPTIONS)[number];
 export const DEFAULT_PAGE_SIZE: PageSizeOption = 10;
 
+export function shouldShowPagination(totalItems: number): boolean {
+  return totalItems > DEFAULT_PAGE_SIZE;
+}
+
 export type PaginationMeta = {
   current_page: number;
   last_page: number;

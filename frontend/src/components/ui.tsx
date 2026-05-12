@@ -1,10 +1,11 @@
 import { forwardRef, useEffect, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, LoaderCircle } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, LoaderCircle } from 'lucide-react';
 import {
   getPageRange,
   normalizePageSize,
   PAGE_SIZE_OPTIONS,
+  shouldShowPagination,
   type PageSizeOption,
 } from '@/src/lib/pagination';
 
@@ -466,6 +467,12 @@ export function PaginationBar({
   disabled?: boolean;
   pageSizeOptions?: readonly PageSizeOption[];
 }) {
+  const pageSizeId = useId();
+
+  if (!shouldShowPagination(totalItems)) {
+    return null;
+  }
+
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(Math.max(page, 1), totalPages);
   const { start, end } = getPageRange(safePage, pageSize, totalItems);
@@ -473,18 +480,34 @@ export function PaginationBar({
   const canGoNext = safePage < totalPages;
 
   return (
-    <div className="flex flex-col gap-3 border-t border-divider px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-xs text-muted">
-        {totalItems > 0 ? `Showing ${start}–${end} of ${totalItems}` : 'No results'}
+    <nav
+      aria-label="Pagination"
+      className="flex flex-col gap-3 border-t border-divider bg-subtle/25 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <p className="text-[13px] tabular-nums text-muted">
+        {totalItems > 0 ? (
+          <>
+            Showing <span className="font-medium text-fg">{start}</span>–<span className="font-medium text-fg">{end}</span> of{' '}
+            <span className="font-medium text-fg">{totalItems}</span>
+          </>
+        ) : (
+          'No results'
+        )}
       </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-xs text-muted">
-          <span>Rows per page</span>
+      <div className="flex flex-wrap items-center justify-end gap-3 sm:gap-4">
+        <div className="flex shrink-0 items-center gap-2.5 rounded-xl border border-divider bg-subtle/70 px-3 py-1.5 shadow-[inset_0_1px_0_var(--card-shine)]">
+          <label
+            htmlFor={pageSizeId}
+            className="shrink-0 whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.14em] text-muted"
+          >
+            Rows per page
+          </label>
           <select
+            id={pageSizeId}
             value={pageSize}
             disabled={disabled}
             onChange={(event) => onPageSizeChange(normalizePageSize(Number(event.target.value)))}
-            className="input-surface h-8 rounded-lg px-2 text-xs text-fg"
+            className="input-surface h-9 min-w-[4.75rem] shrink-0 border-0 bg-transparent px-1 pr-7 text-sm font-semibold leading-none shadow-none focus:shadow-none focus:ring-2 focus:ring-accent/20"
           >
             {pageSizeOptions.map((size) => (
               <option key={size} value={size}>
@@ -492,30 +515,34 @@ export function PaginationBar({
               </option>
             ))}
           </select>
-        </label>
-        <div className="flex items-center gap-2">
+        </div>
+        <div className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-divider bg-subtle/70 p-1 shadow-[inset_0_1px_0_var(--card-shine)]">
           <button
             type="button"
-            className="btn-secondary h-8 px-3 text-xs"
+            aria-label="Previous page"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-subtle hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted"
             disabled={disabled || !canGoPrev}
             onClick={() => onPageChange(safePage - 1)}
           >
-            Previous
+            <ChevronLeft size={16} strokeWidth={2.25} aria-hidden />
           </button>
-          <span className="min-w-[4.5rem] text-center text-xs text-muted">
-            Page {safePage} of {totalPages}
+          <span className="min-w-[5.5rem] px-1 text-center text-[12px] font-medium tabular-nums text-muted">
+            <span className="text-fg">{safePage}</span>
+            <span className="px-1 text-muted/70">/</span>
+            {totalPages}
           </span>
           <button
             type="button"
-            className="btn-secondary h-8 px-3 text-xs"
+            aria-label="Next page"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-subtle hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted"
             disabled={disabled || !canGoNext}
             onClick={() => onPageChange(safePage + 1)}
           >
-            Next
+            <ChevronRight size={16} strokeWidth={2.25} aria-hidden />
           </button>
         </div>
       </div>
-    </div>
+    </nav>
   );
 }
 
