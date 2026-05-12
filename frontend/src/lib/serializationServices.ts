@@ -38,6 +38,12 @@ export function normalizeSerializationServices(
   return [];
 }
 
+export function serializationServicesSummaryText(
+  crmPayloadJson: Record<string, unknown> | null | undefined,
+): string {
+  return normalizeSerializationServices(crmPayloadJson).join(' · ');
+}
+
 export function isSerializationServiceDisabled(selected: string[], service: string): boolean {
   if (!selected.includes(SUMMARY_ONLY_SERIALIZATION_SERVICE)) return false;
   return service !== SUMMARY_ONLY_SERIALIZATION_SERVICE;

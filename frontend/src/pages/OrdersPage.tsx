@@ -13,6 +13,7 @@ import {
   sortServiceLabelsByCatalogOrder,
   stripEquipmentOnlyServiceLabel,
 } from '@/src/lib/crmManualServices';
+import { serializationServicesSummaryText } from '@/src/lib/serializationServices';
 import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
 import {
   computeVolumeLbsFromOrderPayload,
@@ -786,6 +787,7 @@ export default function OrdersPage() {
                 serviceLabels.length > 2
                   ? `${serviceLabels.slice(0, 2).join(' · ')} + ${serviceLabels.length - 2} more`
                   : serviceText;
+              const serializationText = serializationServicesSummaryText(r.crm_payload_json ?? null);
 
               const fromInv = computeVolumeLbsFromOrderPayload(r.crm_payload_json ?? null, inventoryWeightByType);
               const q = Number(r.quantity);
@@ -815,16 +817,29 @@ export default function OrdersPage() {
                   />
                 </Td>
                 <Td className="w-[260px] align-middle">
-                  <TableCellPopover
-                    value={serviceText}
-                    previewValue={servicePreview}
-                    emptyLabel="none"
-                    popoverTitle="Services"
-                    hoverClassName=""
-                    className="w-full hover:bg-transparent"
-                    textClassName="text-[13px]"
-                    minCharsForPopover={serviceLabels.length > 2 ? 0 : 44}
-                  />
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <TableCellPopover
+                      value={serviceText}
+                      previewValue={servicePreview}
+                      emptyLabel="none"
+                      popoverTitle="Services"
+                      hoverClassName=""
+                      className="w-full hover:bg-transparent"
+                      textClassName="text-[13px]"
+                      minCharsForPopover={serviceLabels.length > 2 ? 0 : 44}
+                    />
+                    {serializationText ? (
+                      <TableCellPopover
+                        value={serializationText}
+                        emptyLabel=""
+                        popoverTitle="Serialization Services"
+                        hoverClassName=""
+                        className="w-full hover:bg-transparent"
+                        textClassName="text-[11px] text-muted"
+                        minCharsForPopover={0}
+                      />
+                    ) : null}
+                  </div>
                 </Td>
                 <Td align="right" className="w-[90px] tabular-nums text-[13px] font-medium text-fg">
                   {volumeDisplay}
