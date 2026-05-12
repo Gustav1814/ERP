@@ -1,5 +1,6 @@
 import { type Company } from '@/src/data/companies';
 import { normalizeErpOrderStatus, normalizeErpOrderStatuses } from '@/src/lib/erpOrderStatus';
+import { flattenErpOrderCurrentStatuses, normalizeErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 
 /** Normalize CRM API company payload into `Company` shape used by the ERP UI. */
@@ -19,7 +20,11 @@ export function hydrateCompany(company: any): Company {
     hear_about_us: c?.hear_about_us ?? '',
     created_at: c?.created_at ?? new Date().toISOString(),
     addresses,
-    orders: orders.map((order: any) => ({
+    orders: orders.map((order: any) => {
+      const currentStatuses = normalizeErpOrderCurrentStatuses(order?.current_statuses, order?.statuses ?? order?.status);
+      const statuses = flattenErpOrderCurrentStatuses(currentStatuses);
+
+      return {
       ...order,
       crm_payload_json: order?.crm_payload_json ?? null,
       source_order_id: order?.source_order_id ?? '',
@@ -29,8 +34,9 @@ export function hydrateCompany(company: any): Company {
       estimate_value: Number(order?.estimate_value ?? 0),
       pickup_cost: Number(order?.pickup_cost ?? 0),
       pickup_cost_status: order?.pickup_cost_status ?? 'pending',
-      statuses: normalizeErpOrderStatuses(order?.statuses, order?.status),
-      status: normalizeErpOrderStatus(order?.statuses ?? order?.status),
+      current_statuses: currentStatuses,
+      statuses,
+      status: normalizeErpOrderStatus(statuses),
       qualify_status: order?.qualify_status ?? 'pending',
       start_date: order?.start_date ?? '',
       pickup_date: order?.pickup_date ?? '',
@@ -40,6 +46,7 @@ export function hydrateCompany(company: any): Company {
       ),
       attachments: order?.attachments_json ?? [],
       detail_rows: Array.isArray(order?.detail_rows) ? order.detail_rows : [],
-    })),
+    };
+    }),
   };
 }

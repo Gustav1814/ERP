@@ -29,6 +29,7 @@ class ErpOrder extends Model
         'pickup_cost_status',
         'status',
         'statuses',
+        'current_statuses',
         'qualify_status',
         'data_destruction_type',
         'message',
@@ -45,6 +46,7 @@ class ErpOrder extends Model
         'pickup_cost' => 'float',
         'status' => ErpOrderStatus::class,
         'statuses' => 'array',
+        'current_statuses' => 'array',
         'start_date' => 'date:Y-m-d',
         'pickup_date' => 'date:Y-m-d',
     ];

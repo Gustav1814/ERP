@@ -59,6 +59,8 @@ class OrderIngestController extends Controller
                 'status' => ['nullable', 'string', Rule::in(ErpOrderStatus::values())],
                 'statuses' => ['nullable', 'array'],
                 'statuses.*' => ['string', Rule::in(ErpOrderStatus::values())],
+                'current_statuses' => ['nullable', 'array'],
+                'current_statuses.*' => ['string', Rule::in(ErpOrderStatus::values())],
                 'qualify_status' => ['nullable', 'string'],
                 'pickup_date' => ['nullable', 'date'],
                 'start_date' => ['nullable', 'date'],
@@ -333,27 +335,40 @@ class OrderIngestController extends Controller
             );
             $manualServices = (array) ($manualPayload['services'] ?? []);
             $manualSerializationServices = (array) ($manualPayload['serialization_services'] ?? []);
-            $shouldSyncStatuses = array_key_exists('statuses', $data)
+            $shouldSyncStatuses = array_key_exists('current_statuses', $data)
+                || array_key_exists('statuses', $data)
                 || array_key_exists('services', $data)
                 || array_key_exists('serialization_services', $data);
-            $existingStatuses = $this->orderStatusService->normalize(
-                is_array($order->statuses) && $order->statuses !== []
-                    ? $order->statuses
-                    : [
-                        $order->status instanceof ErpOrderStatus
-                            ? $order->status->value
-                            : (string) ($order->status ?? ErpOrderStatus::Scheduled->value),
-                    ]
+            $existingCurrentStatuses = $this->orderStatusService->normalizeCurrentStatuses(
+                is_array($order->current_statuses) && $order->current_statuses !== []
+                    ? (array) $order->current_statuses
+                    : $this->orderStatusService->currentStatusesFromFlat(
+                        is_array($order->statuses) && $order->statuses !== []
+                            ? $order->statuses
+                            : [
+                                $order->status instanceof ErpOrderStatus
+                                    ? $order->status->value
+                                    : (string) ($order->status ?? ErpOrderStatus::Scheduled->value),
+                            ]
+                    )
             );
-            $nextStatuses = $shouldSyncStatuses
-                ? (array_key_exists('statuses', $data)
-                    ? $this->orderStatusService->normalize((array) ($data['statuses'] ?? []))
-                    : $this->orderStatusService->syncFromSelections(
-                        $existingStatuses,
-                        $manualServices,
-                        $manualSerializationServices,
-                    ))
-                : $existingStatuses;
+            $nextCurrentStatuses = $shouldSyncStatuses
+                ? (array_key_exists('current_statuses', $data)
+                    ? $this->orderStatusService->mergeCurrentStatuses(
+                        $existingCurrentStatuses,
+                        (array) ($data['current_statuses'] ?? []),
+                    )
+                    : (array_key_exists('statuses', $data)
+                        ? $this->orderStatusService->currentStatusesFromFlat(
+                            $this->orderStatusService->normalize((array) ($data['statuses'] ?? [])),
+                        )
+                        : $this->orderStatusService->syncCurrentStatusesFromSelections(
+                            $existingCurrentStatuses,
+                            $manualServices,
+                            $manualSerializationServices,
+                        )))
+                : $existingCurrentStatuses;
+            $nextStatuses = $this->orderStatusService->flattenCurrentStatuses($nextCurrentStatuses);
             $nextStatus = array_key_exists('status', $data)
                 ? (string) $data['status']
                 : $this->orderStatusService->primaryStatus($nextStatuses);
@@ -367,6 +382,7 @@ class OrderIngestController extends Controller
                 'pickup_cost_status' => $data['pickup_cost_status'] ?? $order->pickup_cost_status,
                 'status' => $nextStatus,
                 'statuses' => $nextStatuses,
+                'current_statuses' => $nextCurrentStatuses,
                 'qualify_status' => $data['qualify_status'] ?? $order->qualify_status,
                 'pickup_date' => $data['pickup_date'] ?? $order->pickup_date,
                 'start_date' => $data['start_date'] ?? $order->start_date,

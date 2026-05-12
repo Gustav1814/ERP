@@ -16,7 +16,9 @@ import {
 } from '@/src/lib/crmManualServices';
 import { normalizeSerializationServices } from '@/src/lib/serializationServices';
 import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
-import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus, normalizeErpOrderStatuses, orderHasCompletedStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
+import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus, orderHasCompletedStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
+import { flattenErpOrderCurrentStatuses, normalizeErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
+import { queuePageDescription, queuePageTitle, queueStatusFilterForNav } from '@/src/lib/queueNav';
 import {
   computeVolumeLbsFromOrderPayload,
 } from '@/src/lib/orderInventoryVolume';
@@ -36,6 +38,8 @@ function orderIdsMatch(left: unknown, right: unknown): boolean {
 
 function buildOrderRow(order: any, company: any): OrderRow {
   const panelCompany = toPanelCompany(company);
+  const currentStatuses = normalizeErpOrderCurrentStatuses(order?.current_statuses, order?.statuses ?? order?.status);
+  const statuses = flattenErpOrderCurrentStatuses(currentStatuses);
   return {
     ...order,
     panelCompany,
@@ -49,8 +53,9 @@ function buildOrderRow(order: any, company: any): OrderRow {
     estimate_value: Number(order?.estimate_value ?? 0),
     pickup_cost: Number(order?.pickup_cost ?? 0),
     pickup_cost_status: String(order?.pickup_cost_status ?? 'pending'),
-    statuses: normalizeErpOrderStatuses(order?.statuses, order?.status),
-    status: normalizeErpOrderStatus(order?.statuses ?? order?.status),
+    current_statuses: currentStatuses,
+    statuses,
+    status: normalizeErpOrderStatus(statuses),
     qualify_status: String(order?.qualify_status ?? 'pending'),
     start_date: String(order?.start_date ?? ''),
     pickup_date: String(order?.pickup_date ?? ''),
@@ -181,25 +186,37 @@ function completedDateFromPayload(crm: Record<string, unknown> | null | undefine
 
 const STATUS_FILTERS: Array<{ key: 'all'; label: string }> = [{ key: 'all', label: 'All' }];
 
-/** `#/orders/123` → detail id; plain `#/orders` → list. Keeps order detail across full page reload. */
-function parseOrdersDetailIdFromHash(): number | null {
+/** `#/orders/123` or `#/dock-scheduled/123` → detail id; list routes → null. */
+function parseOrdersDetailIdFromHash(listRoute = 'orders'): number | null {
   if (typeof window === 'undefined') return null;
   const normalized = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
-  const m = /^orders\/(\d+)$/.exec(normalized);
-  if (!m) return null;
-  const id = Number.parseInt(m[1], 10);
+  const detailMatch = new RegExp(`^${listRoute}/(\\d+)$`).exec(normalized);
+  if (detailMatch) {
+    const id = Number.parseInt(detailMatch[1], 10);
+    return Number.isFinite(id) && id > 0 ? id : null;
+  }
+  if (listRoute !== 'orders') return null;
+  const ordersMatch = /^orders\/(\d+)$/.exec(normalized);
+  if (!ordersMatch) return null;
+  const id = Number.parseInt(ordersMatch[1], 10);
   return Number.isFinite(id) && id > 0 ? id : null;
 }
 
-function navigateOrdersHash(orderId: number | null) {
+function navigateOrdersHash(orderId: number | null, listRoute = 'orders') {
   if (typeof window === 'undefined') return;
-  const next = orderId != null ? `#/orders/${orderId}` : '#/orders';
+  const next = orderId != null ? `#/${listRoute}/${orderId}` : `#/${listRoute}`;
   if (window.location.hash !== next) {
     window.location.hash = next;
   }
 }
 
-export default function OrdersPage() {
+type OrdersPageProps = {
+  queueNavId?: string;
+};
+
+export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
+  const listRoute = queueNavId ?? 'orders';
+  const queueStatusFilter = queueNavId ? queueStatusFilterForNav(queueNavId) : null;
   const { companies, setCompanies, refreshCompanies, companiesLoaded } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
   const rows = useMemo(() => {
@@ -210,7 +227,7 @@ export default function OrdersPage() {
 
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]['key']>('all');
-  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(() => parseOrdersDetailIdFromHash());
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(() => parseOrdersDetailIdFromHash(listRoute));
   const [fetchedOrder, setFetchedOrder] = useState<OrderRow | null>(null);
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
   const [orderDetailError, setOrderDetailError] = useState('');
@@ -234,21 +251,25 @@ export default function OrdersPage() {
   });
 
   useEffect(() => {
-    const syncFromHash = () => setSelectedOrderId(parseOrdersDetailIdFromHash());
+    const syncFromHash = () => setSelectedOrderId(parseOrdersDetailIdFromHash(listRoute));
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
-  }, []);
+  }, [listRoute]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((r) => {
+      if (queueStatusFilter) {
+        const statusLabels = r.statuses?.length ? r.statuses : [r.status];
+        if (!statusLabels.includes(queueStatusFilter)) return false;
+      }
       if (status !== 'all' && r.status !== status) return false;
       if (!q) return true;
       const companyName = String(r.company_name ?? '').toLowerCase();
       const sourceOrderId = String(r.source_order_id ?? '').toLowerCase();
       return companyName.includes(q) || sourceOrderId.includes(q);
     });
-  }, [search, status, rows]);
+  }, [search, status, rows, queueStatusFilter]);
 
   const {
     page: ordersPage,
@@ -401,7 +422,7 @@ export default function OrdersPage() {
       const parsedOrderId = Number(newOrderId);
       if (Number.isFinite(parsedOrderId) && parsedOrderId > 0) {
         setSelectedOrderId(parsedOrderId);
-        navigateOrdersHash(parsedOrderId);
+        navigateOrdersHash(parsedOrderId, listRoute);
       }
     } catch (err: any) {
       setCreateError(err.message || 'Failed to create order');
@@ -423,7 +444,7 @@ export default function OrdersPage() {
           setSelectedOrderId(null);
           setFetchedOrder(null);
           setOrderDetailError('');
-          navigateOrdersHash(null);
+          navigateOrdersHash(null, listRoute);
         }}
         crossLinks={
           <a
@@ -485,7 +506,7 @@ export default function OrdersPage() {
             setSelectedOrderId(null);
             setFetchedOrder(null);
             setOrderDetailError('');
-            navigateOrdersHash(null);
+            navigateOrdersHash(null, listRoute);
           }}
           className="btn-secondary text-sm"
         >
@@ -498,8 +519,8 @@ export default function OrdersPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Orders"
-        description="View, search, and manage orders."
+        title={queueNavId ? queuePageTitle(queueNavId) : 'Orders'}
+        description={queueNavId ? queuePageDescription() : 'View, search, and manage orders.'}
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -793,7 +814,7 @@ export default function OrdersPage() {
                 className="align-middle transition-colors hover:bg-subtle/60 cursor-pointer"
                 onClick={() => {
                   setSelectedOrderId(r.id);
-                  navigateOrdersHash(r.id);
+                  navigateOrdersHash(r.id, listRoute);
                 }}
               >
                 <Td className="w-[160px] align-middle">

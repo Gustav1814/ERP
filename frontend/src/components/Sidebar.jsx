@@ -1,17 +1,97 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  BarChart3, Building2, ChevronLeft, ChevronRight, GitMerge, Key,
-  LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Users, Workflow, X,
+  BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, GitMerge, Key,
+  LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Users, Warehouse, Workflow, X,
 } from 'lucide-react';
 
 const iconMap = {
-  dashboard: LayoutDashboard, companies: Building2, orders: ListOrdered,
-  tokens: Key, idempotency: Shield, push: Workflow, mapping: GitMerge, settings: Settings,
-  users: Users, activity: ScrollText,
+  dashboard: LayoutDashboard,
+  companies: Building2,
+  orders: ListOrdered,
+  'dock-serialization': Warehouse,
+  tokens: Key,
+  idempotency: Shield,
+  push: Workflow,
+  mapping: GitMerge,
+  settings: Settings,
+  users: Users,
+  activity: ScrollText,
 };
+
+function parentIdForNav(navItems, activeNav) {
+  for (const item of navItems) {
+    if (item.children?.some((child) => child.id === activeNav)) {
+      return item.id;
+    }
+  }
+  return null;
+}
 
 export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState(() => {
+    const parentId = parentIdForNav(navItems, activeNav);
+    return parentId ? new Set([parentId]) : new Set();
+  });
+
+  useEffect(() => {
+    const parentId = parentIdForNav(navItems, activeNav);
+    if (!parentId) return;
+    setExpandedGroups((prev) => {
+      if (prev.has(parentId)) return prev;
+      const next = new Set(prev);
+      next.add(parentId);
+      return next;
+    });
+  }, [activeNav, navItems]);
+
+  const toggleGroup = (groupId) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  };
+
+  const renderNavButton = (item, { child = false } = {}) => {
+    const Icon = iconMap[item.id] || BarChart3;
+    const active = activeNav === item.id;
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => setActiveNav(item.id)}
+        title={collapsed ? item.label : undefined}
+        className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
+          collapsed ? 'justify-center px-0 py-2.5' : `gap-2.5 py-2 ${child ? 'pl-9 pr-3' : 'px-3'}`
+        }`}
+        style={{
+          color: active ? t.sidebarText : t.sidebarMuted,
+          backgroundColor: active ? t.bgSidebarActive : 'transparent',
+          boxShadow: active ? `inset 0 0 0 1px color-mix(in srgb, ${t.accent} 22%, transparent)` : undefined,
+        }}
+      >
+        {!child && (
+          <div
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200"
+            style={{ backgroundColor: active ? `${t.accent}20` : 'transparent' }}
+          >
+            <Icon size={16} strokeWidth={active ? 2.2 : 1.75} />
+          </div>
+        )}
+        {!collapsed && (
+          <>
+            <span className="flex-1 truncate">{item.label}</span>
+            {active && (
+              <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: t.accent }} />
+            )}
+          </>
+        )}
+      </button>
+    );
+  };
 
   return (
     <aside
@@ -70,39 +150,58 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
         )}
         <nav className="space-y-0.5">
           {navItems.map((item) => {
-            const Icon = iconMap[item.id] || BarChart3;
-            const active = activeNav === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveNav(item.id)}
-                title={collapsed ? item.label : undefined}
-                className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
-                  collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
-                }`}
-                style={{
-                  color: active ? t.sidebarText : t.sidebarMuted,
-                  backgroundColor: active ? t.bgSidebarActive : 'transparent',
-                  boxShadow: active ? `inset 0 0 0 1px color-mix(in srgb, ${t.accent} 22%, transparent)` : undefined,
-                }}
-              >
-                <div
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200"
-                  style={{ backgroundColor: active ? `${t.accent}20` : 'transparent' }}
-                >
-                  <Icon size={16} strokeWidth={active ? 2.2 : 1.75} />
-                </div>
-                {!collapsed && (
-                  <>
-                    <span className="flex-1 truncate">{item.label}</span>
-                    {active && (
-                      <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: t.accent }} />
+            if (item.children?.length) {
+              const Icon = iconMap[item.id] || BarChart3;
+              const expanded = expandedGroups.has(item.id);
+              const groupActive = item.children.some((child) => child.id === activeNav);
+
+              return (
+                <div key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (collapsed) {
+                        setActiveNav(item.children[0].id);
+                        return;
+                      }
+                      toggleGroup(item.id);
+                    }}
+                    title={collapsed ? item.label : undefined}
+                    className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
+                      collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+                    }`}
+                    style={{
+                      color: groupActive ? t.sidebarText : t.sidebarMuted,
+                      backgroundColor: groupActive ? t.bgSidebarActive : 'transparent',
+                      boxShadow: groupActive ? `inset 0 0 0 1px color-mix(in srgb, ${t.accent} 22%, transparent)` : undefined,
+                    }}
+                  >
+                    <div
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200"
+                      style={{ backgroundColor: groupActive ? `${t.accent}20` : 'transparent' }}
+                    >
+                      <Icon size={16} strokeWidth={groupActive ? 2.2 : 1.75} />
+                    </div>
+                    {!collapsed && (
+                      <>
+                        <span className="flex-1 truncate">{item.label}</span>
+                        <ChevronDown
+                          size={14}
+                          className={`shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+                        />
+                      </>
                     )}
-                  </>
-                )}
-              </button>
-            );
+                  </button>
+                  {!collapsed && expanded && (
+                    <div className="mt-0.5 space-y-0.5">
+                      {item.children.map((child) => renderNavButton(child, { child: true }))}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            return renderNavButton(item);
           })}
         </nav>
       </div>

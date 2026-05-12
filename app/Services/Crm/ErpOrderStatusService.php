@@ -6,22 +6,129 @@ use App\Enums\ErpOrderStatus;
 
 class ErpOrderStatusService
 {
+    public const TRACK_SCHEDULED = 'scheduled';
+
+    public const TRACK_SERIALIZATION = 'serialization';
+
+    public const TRACK_DATA_WIPE = 'data_wipe';
+
+    public const TRACK_PHYSICAL_DESTRUCTION = 'physical_destruction';
+
+    public const TRACK_BUYBACK = 'buyback';
+
+    public const TRACKS = [
+        self::TRACK_SCHEDULED,
+        self::TRACK_SERIALIZATION,
+        self::TRACK_DATA_WIPE,
+        self::TRACK_PHYSICAL_DESTRUCTION,
+        self::TRACK_BUYBACK,
+    ];
+
+    public function ingestCurrentStatuses(): array
+    {
+        return [
+            self::TRACK_SCHEDULED => ErpOrderStatus::Scheduled->value,
+        ];
+    }
+
     public function ingestStatuses(): array
     {
-        return [ErpOrderStatus::Scheduled->value];
+        return $this->flattenCurrentStatuses($this->ingestCurrentStatuses());
     }
 
     public function syncFromSelections(array $existingStatuses, array $services, array $serializationServices): array
     {
-        $existing = $this->normalize($existingStatuses);
+        $current = $this->currentStatusesFromFlat($existingStatuses);
+
+        return $this->flattenCurrentStatuses(
+            $this->syncCurrentStatusesFromSelections($current, $services, $serializationServices),
+        );
+    }
+
+    public function syncCurrentStatusesFromSelections(array $currentStatuses, array $services, array $serializationServices): array
+    {
+        $current = $this->normalizeCurrentStatuses($currentStatuses);
         $activeTracks = $this->tracksForSelections($services, $serializationServices);
-        $statuses = [ErpOrderStatus::Scheduled->value];
+        $next = [
+            self::TRACK_SCHEDULED => $current[self::TRACK_SCHEDULED] ?? ErpOrderStatus::Scheduled->value,
+        ];
 
         foreach ($activeTracks as $track) {
-            $statuses[] = $this->statusForTrack($existing, $track);
+            $next[$track] = $current[$track] ?? ($track.'_pending');
         }
 
-        return $this->normalize($statuses);
+        return $this->normalizeCurrentStatuses($next);
+    }
+
+    public function mergeCurrentStatuses(array $currentStatuses, array $updates): array
+    {
+        $current = $this->normalizeCurrentStatuses($currentStatuses);
+
+        foreach ($updates as $track => $status) {
+            $trackKey = trim((string) $track);
+            $statusValue = trim((string) $status);
+            if (! in_array($trackKey, self::TRACKS, true) || ! $this->isValidStatusForTrack($trackKey, $statusValue)) {
+                continue;
+            }
+            $current[$trackKey] = $statusValue;
+        }
+
+        return $this->normalizeCurrentStatuses($current);
+    }
+
+    public function currentStatusesFromFlat(array $flatStatuses): array
+    {
+        $flat = $this->normalize($flatStatuses);
+        $current = [
+            self::TRACK_SCHEDULED => ErpOrderStatus::Scheduled->value,
+        ];
+
+        foreach ($flat as $status) {
+            if ($status === ErpOrderStatus::Scheduled->value) {
+                $current[self::TRACK_SCHEDULED] = $status;
+                continue;
+            }
+
+            $track = $this->trackForStatusValue($status);
+            if ($track !== null) {
+                $current[$track] = $status;
+            }
+        }
+
+        return $this->normalizeCurrentStatuses($current);
+    }
+
+    public function normalizeCurrentStatuses(array $currentStatuses): array
+    {
+        $normalized = [
+            self::TRACK_SCHEDULED => ErpOrderStatus::Scheduled->value,
+        ];
+
+        foreach ($currentStatuses as $track => $status) {
+            $trackKey = trim((string) $track);
+            $statusValue = trim((string) $status);
+            if (! in_array($trackKey, self::TRACKS, true) || ! $this->isValidStatusForTrack($trackKey, $statusValue)) {
+                continue;
+            }
+            $normalized[$trackKey] = $statusValue;
+        }
+
+        return $normalized;
+    }
+
+    public function flattenCurrentStatuses(array $currentStatuses): array
+    {
+        $current = $this->normalizeCurrentStatuses($currentStatuses);
+        $flat = [];
+
+        foreach (self::TRACKS as $track) {
+            if (! array_key_exists($track, $current)) {
+                continue;
+            }
+            $flat[] = $current[$track];
+        }
+
+        return $this->normalize($flat);
     }
 
     public function normalize(array $statuses): array
@@ -45,16 +152,37 @@ class ErpOrderStatusService
         return $this->normalize($statuses)[0];
     }
 
-    private function statusForTrack(array $existingStatuses, string $track): string
+    public function isValidStatusForTrack(string $track, string $status): bool
     {
+        return in_array($status, $this->validStatusesForTrack($track), true);
+    }
+
+    public function validStatusesForTrack(string $track): array
+    {
+        if ($track === self::TRACK_SCHEDULED) {
+            return [ErpOrderStatus::Scheduled->value];
+        }
+
         $prefix = $track.'_';
-        foreach ($existingStatuses as $status) {
-            if (str_starts_with((string) $status, $prefix)) {
-                return (string) $status;
+
+        return array_values(array_filter(
+            ErpOrderStatus::values(),
+            static fn (string $status) => str_starts_with($status, $prefix),
+        ));
+    }
+
+    private function trackForStatusValue(string $status): ?string
+    {
+        foreach (self::TRACKS as $track) {
+            if ($track === self::TRACK_SCHEDULED) {
+                continue;
+            }
+            if (str_starts_with($status, $track.'_')) {
+                return $track;
             }
         }
 
-        return $track.'_pending';
+        return null;
     }
 
     private function tracksForSelections(array $services, array $serializationServices): array
@@ -69,7 +197,7 @@ class ErpOrderStatusService
         }
 
         if ($serializationServices !== []) {
-            $tracks['serialization'] = true;
+            $tracks[self::TRACK_SERIALIZATION] = true;
         }
 
         return array_keys($tracks);
@@ -83,11 +211,11 @@ class ErpOrderStatusService
         }
 
         if (str_contains($normalized, 'data wipe')) {
-            return 'data_wipe';
+            return self::TRACK_DATA_WIPE;
         }
 
         if (str_contains($normalized, 'buyback')) {
-            return 'buyback';
+            return self::TRACK_BUYBACK;
         }
 
         if (
@@ -96,7 +224,7 @@ class ErpOrderStatusService
             || str_contains($normalized, 'hardkill')
             || str_contains($normalized, 'recycle')
         ) {
-            return 'physical_destruction';
+            return self::TRACK_PHYSICAL_DESTRUCTION;
         }
 
         return null;

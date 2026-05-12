@@ -1,4 +1,5 @@
 import type { ErpOrderStatus } from '@/src/lib/erpOrderStatus';
+import type { ErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
 
 export type AddressKind = 'billing' | 'pickup' | 'shipping' | 'other';
 
@@ -41,6 +42,7 @@ export type ErpOrder = {
   pickup_cost_status: 'pending' | 'approved' | 'rejected';
   status: ErpOrderStatus;
   statuses?: ErpOrderStatus[];
+  current_statuses?: ErpOrderCurrentStatuses;
   qualify_status: 'qualified' | 'unqualified' | 'pending';
   data_destruction_type?: string;
   message?: string;

@@ -43,7 +43,8 @@ class CrmOrderIngestService
                 $companyUser->pickupAddresses()->syncWithoutDetaching([$pickup->id]);
             }
 
-            $ingestStatuses = $this->orderStatusService->ingestStatuses();
+            $ingestCurrentStatuses = $this->orderStatusService->ingestCurrentStatuses();
+            $ingestStatuses = $this->orderStatusService->flattenCurrentStatuses($ingestCurrentStatuses);
 
             $order = ErpOrder::query()->updateOrCreate(
                 [
@@ -64,6 +65,7 @@ class CrmOrderIngestService
                     'pickup_cost_status' => data_get($payload, 'order.pickup_cost_status'),
                     'status' => $this->orderStatusService->primaryStatus($ingestStatuses),
                     'statuses' => $ingestStatuses,
+                    'current_statuses' => $ingestCurrentStatuses,
                     'qualify_status' => data_get($payload, 'order.qualify_status'),
                     'data_destruction_type' => data_get($payload, 'order.data_destruction_type'),
                     'message' => data_get($payload, 'order.message'),

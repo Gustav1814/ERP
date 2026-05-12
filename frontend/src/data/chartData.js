@@ -1,7 +1,14 @@
+import { DOCK_SERIALIZATION_QUEUE_NAV_ITEMS } from '../lib/queueNav';
+
 export const navItems = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'companies', label: 'Companies' },
   { id: 'orders', label: 'Orders' },
+  {
+    id: 'dock-serialization',
+    label: 'Dock & Serialization',
+    children: DOCK_SERIALIZATION_QUEUE_NAV_ITEMS.map(({ id, label }) => ({ id, label })),
+  },
   { id: 'users', label: 'User Management', requireAnyPermission: ['users.manage', 'roles.manage'] },
   { id: 'activity', label: 'Activity Logs', requireAnyPermission: ['auditlogs.view'] },
   { id: 'settings', label: 'Settings' },

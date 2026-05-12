@@ -42,6 +42,8 @@ class IngestOrderRequest extends FormRequest
             'order.status' => ['nullable', 'string', Rule::in(ErpOrderStatus::values())],
             'order.statuses' => ['nullable', 'array'],
             'order.statuses.*' => ['string', Rule::in(ErpOrderStatus::values())],
+            'order.current_statuses' => ['nullable', 'array'],
+            'order.current_statuses.*' => ['string', Rule::in(ErpOrderStatus::values())],
             'order.qualify_status' => ['nullable', 'string', 'max:50'],
             'order.data_destruction_type' => ['nullable', 'string', 'max:100'],
             'order.message' => ['nullable', 'string'],

@@ -43,6 +43,7 @@ import {
 import { navItems } from './data/chartData';
 import CompaniesPage from './pages/CompaniesPage';
 import OrdersPage from './pages/OrdersPage';
+import ScheduledPage from './pages/ScheduledPage';
 import HandoffTokensPage from './pages/HandoffTokensPage';
 import IdempotencyPage from './pages/IdempotencyPage';
 import PushStatusPage from './pages/PushStatusPage';
@@ -54,6 +55,7 @@ import ActivityLogsPage from './pages/ActivityLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
+import { QUEUE_NAV_IDS } from './lib/queueNav';
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 
@@ -86,6 +88,9 @@ function getHashRoute() {
 function getActiveNavFromHash() {
   const route = getHashRoute();
   if (!route || route === LOGIN_ROUTE || route === CHANGE_PASSWORD_ROUTE) return DEFAULT_NAV;
+  for (const queueId of QUEUE_NAV_IDS) {
+    if (route === queueId || route.startsWith(`${queueId}/`)) return queueId;
+  }
   const section = route.split('/')[0];
   const validRoutes = new Set([
     'dashboard',
@@ -542,6 +547,12 @@ export default function App() {
   }, []);
 
   const renderPage = () => {
+    if (activeNav === 'dock-serialization-scheduled') {
+      return <ScheduledPage />;
+    }
+    if (QUEUE_NAV_IDS.has(activeNav)) {
+      return <OrdersPage queueNavId={activeNav} />;
+    }
     switch (activeNav) {
       case 'companies':
         return <CompaniesPage />;

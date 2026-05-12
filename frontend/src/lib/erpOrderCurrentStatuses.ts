@@ -1,0 +1,90 @@
+import {
+  ERP_ORDER_STATUSES,
+  ERP_ORDER_STATUS_DEFAULT,
+  type ErpOrderStatus,
+  normalizeErpOrderStatuses,
+} from './erpOrderStatus';
+
+export const ERP_ORDER_WORKFLOW_TRACKS = [
+  'scheduled',
+  'serialization',
+  'data_wipe',
+  'physical_destruction',
+  'buyback',
+] as const;
+
+export type ErpOrderWorkflowTrack = (typeof ERP_ORDER_WORKFLOW_TRACKS)[number];
+
+export type ErpOrderCurrentStatuses = Partial<Record<ErpOrderWorkflowTrack, ErpOrderStatus>>;
+
+const VALID_STATUSES = new Set<string>(ERP_ORDER_STATUSES);
+
+function validStatusesForTrack(track: ErpOrderWorkflowTrack): ErpOrderStatus[] {
+  if (track === 'scheduled') {
+    return ['scheduled'];
+  }
+
+  const prefix = `${track}_`;
+  return ERP_ORDER_STATUSES.filter((status) => status.startsWith(prefix));
+}
+
+function trackForStatusValue(status: ErpOrderStatus): ErpOrderWorkflowTrack | null {
+  for (const track of ERP_ORDER_WORKFLOW_TRACKS) {
+    if (track === 'scheduled') continue;
+    if (status.startsWith(`${track}_`)) return track;
+  }
+  return null;
+}
+
+export function normalizeErpOrderCurrentStatuses(
+  raw: unknown,
+  fallbackStatuses?: unknown,
+): ErpOrderCurrentStatuses {
+  const out: ErpOrderCurrentStatuses = {
+    scheduled: 'scheduled',
+  };
+
+  const assign = (track: ErpOrderWorkflowTrack, value: unknown) => {
+    const status = String(value ?? '').trim().toLowerCase() as ErpOrderStatus;
+    if (!VALID_STATUSES.has(status) || !validStatusesForTrack(track).includes(status)) return;
+    out[track] = status;
+  };
+
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const track of ERP_ORDER_WORKFLOW_TRACKS) {
+      if (Object.prototype.hasOwnProperty.call(raw, track)) {
+        assign(track, (raw as Record<string, unknown>)[track]);
+      }
+    }
+  }
+
+  if (Object.keys(out).length <= 1) {
+    normalizeErpOrderStatuses(fallbackStatuses).forEach((status) => {
+      if (status === 'scheduled') {
+        out.scheduled = status;
+        return;
+      }
+      const track = trackForStatusValue(status);
+      if (track) out[track] = status;
+    });
+  }
+
+  if (!out.scheduled) {
+    out.scheduled = ERP_ORDER_STATUS_DEFAULT;
+  }
+
+  return out;
+}
+
+export function flattenErpOrderCurrentStatuses(current: ErpOrderCurrentStatuses): ErpOrderStatus[] {
+  const values: ErpOrderStatus[] = [];
+  for (const track of ERP_ORDER_WORKFLOW_TRACKS) {
+    const status = current[track];
+    if (status) values.push(status);
+  }
+  return normalizeErpOrderStatuses(values);
+}
+
+export function validErpOrderStatusesForTrack(track: ErpOrderWorkflowTrack): ErpOrderStatus[] {
+  return validStatusesForTrack(track);
+}
