@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Check, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { tokens, type HandoffToken } from '../data/tokens';
-import { Card, Dot, KpiTile, PageHeader, Pill, TableShell, Td, Th } from '../components/ui';
+import { Card, Dot, KpiTile, PageHeader, PaginationBar, Pill, TableShell, Td, Th } from '../components/ui';
+import { useClientPagination } from '@/src/lib/pagination';
 
 const statusTone = (s: HandoffToken['status']) => {
   if (s === 'consumed') return 'emerald' as const;
@@ -22,6 +23,14 @@ export default function HandoffTokensPage() {
     () => (filter === 'all' ? tokens : tokens.filter((t) => t.status === filter)),
     [filter],
   );
+  const {
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    totalItems,
+    pagedItems: pagedList,
+  } = useClientPagination(list, [filter]);
 
   const counts = useMemo(
     () => ({
@@ -100,7 +109,7 @@ export default function HandoffTokensPage() {
               </tr>
             </thead>
             <tbody>
-              {list.map((t) => (
+              {pagedList.map((t) => (
                 <tr
                   key={t.jti}
                   onClick={() => setActive(t)}
@@ -136,6 +145,13 @@ export default function HandoffTokensPage() {
               ))}
             </tbody>
           </TableShell>
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            totalItems={totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
         </Card>
 
         {active ? <TokenInspector token={active} /> : null}

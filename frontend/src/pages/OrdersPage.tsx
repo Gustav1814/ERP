@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Download, Filter, Plus, Search, X, Building2, User, Mail, Phone, MapPin } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
-import { Card, KpiTile, PageHeader, PageLoader, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
+import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
+import { useClientPagination } from '@/src/lib/pagination';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
@@ -260,6 +261,15 @@ export default function OrdersPage() {
       return companyName.includes(q) || sourceOrderId.includes(q);
     });
   }, [search, status, rows]);
+
+  const {
+    page: ordersPage,
+    setPage: setOrdersPage,
+    pageSize: ordersPageSize,
+    setPageSize: setOrdersPageSize,
+    totalItems: ordersTotal,
+    pagedItems: pagedOrders,
+  } = useClientPagination(filtered, [search, status]);
 
   const selectedOrder = useMemo(
     () =>
@@ -766,7 +776,7 @@ export default function OrdersPage() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((r) => {
+            {pagedOrders.map((r) => {
               const serviceLabels = stripEquipmentOnlyServiceLabel(
                 sortServiceLabelsByCatalogOrder(normalizeManualServices(r.crm_payload_json), serviceCatalogOrder),
                 r.type_of_equipment,
@@ -844,6 +854,13 @@ export default function OrdersPage() {
             ) : null}
           </tbody>
         </TableShell>
+        <PaginationBar
+          page={ordersPage}
+          pageSize={ordersPageSize}
+          totalItems={ordersTotal}
+          onPageChange={setOrdersPage}
+          onPageSizeChange={setOrdersPageSize}
+        />
       </Card>
     </div>
   );

@@ -18,7 +18,8 @@ import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
-import { ModalFrame, PageLoader, Pill, TableCellPopover } from '@/src/components/ui';
+import { ModalFrame, PageLoader, PaginationBar, Pill, TableCellPopover } from '@/src/components/ui';
+import { useClientPagination } from '@/src/lib/pagination';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
@@ -144,6 +145,14 @@ export default function CompaniesPage() {
         .includes(q),
     );
   }, [query, companiesData]);
+  const {
+    page: companiesPage,
+    setPage: setCompaniesPage,
+    pageSize: companiesPageSize,
+    setPageSize: setCompaniesPageSize,
+    totalItems: companiesTotal,
+    pagedItems: pagedCompanies,
+  } = useClientPagination(filtered, [query]);
 
   const selected = useMemo(
     () => (selectedId != null ? companiesData.find((c) => c.id === selectedId) ?? null : null),
@@ -311,14 +320,14 @@ export default function CompaniesPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
+              {pagedCompanies.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-6 py-14 text-center text-sm text-muted">
                     No companies match the current search.
                   </td>
                 </tr>
               ) : (
-                filtered.map((company, idx) => {
+                pagedCompanies.map((company, idx) => {
                   const listAddress = getCompanyListDisplayAddress(company);
                   const pickupCount = company.orders.length;
                   const latestPickup = getLatestPickupDate(company.orders);
@@ -401,6 +410,13 @@ export default function CompaniesPage() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={companiesPage}
+          pageSize={companiesPageSize}
+          totalItems={companiesTotal}
+          onPageChange={setCompaniesPage}
+          onPageSizeChange={setCompaniesPageSize}
+        />
       </div>
 
       {addressPreview ? (
@@ -463,6 +479,14 @@ function CompanyDetail({
     matchedPickupAddress ?? (company.orders.length === 1 && billingAddress ? billingAddress : null);
   const lastPickupAddresses = lastPickupAddress ? [lastPickupAddress] : [];
   const allOrderPickupAddresses = getPickupAddressesFromOrders(company);
+  const {
+    page: ordersPage,
+    setPage: setOrdersPage,
+    pageSize: ordersPageSize,
+    setPageSize: setOrdersPageSize,
+    totalItems: ordersTotal,
+    pagedItems: pagedOrders,
+  } = useClientPagination(company.orders, [company.id]);
   const [isPickupAddressesModalOpen, setIsPickupAddressesModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [isEditingAttributes, setIsEditingAttributes] = useState(false);
@@ -1219,14 +1243,14 @@ function CompanyDetail({
               </tr>
             </thead>
             <tbody>
-              {company.orders.length === 0 ? (
+              {ordersTotal === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-6 py-10 text-center text-sm text-muted">
                     No orders found for this company.
                   </td>
                 </tr>
               ) : (
-                company.orders.map((order) => {
+                pagedOrders.map((order) => {
                   const user = getOrderCompanyUser(company, order);
                   const pickupAddress = getAddressLabelById(company, order.pickup_address_id);
                   return (
@@ -1290,6 +1314,13 @@ function CompanyDetail({
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={ordersPage}
+          pageSize={ordersPageSize}
+          totalItems={ordersTotal}
+          onPageChange={setOrdersPage}
+          onPageSizeChange={setOrdersPageSize}
+        />
       </div>
     </motion.div>
   );

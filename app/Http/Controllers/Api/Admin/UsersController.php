@@ -17,7 +17,10 @@ class UsersController extends Controller
     {
         $q = trim((string) $request->query('q', ''));
 
-        $users = User::query()
+        $page = max((int) $request->query('page', 1), 1);
+        $perPage = min(max((int) $request->query('per_page', 10), 1), 100);
+
+        $paginator = User::query()
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($inner) use ($q) {
                     $inner->where('name', 'like', "%{$q}%")
@@ -25,8 +28,9 @@ class UsersController extends Controller
                 });
             })
             ->orderBy('name')
-            ->limit(250)
-            ->get()
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $users = $paginator->getCollection()
             ->map(function (User $u) {
                 return [
                     'id' => $u->id,
@@ -39,7 +43,15 @@ class UsersController extends Controller
             })
             ->values();
 
-        return response()->json(['data' => $users]);
+        return response()->json([
+            'data' => $users,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
     }
 
     public function store(Request $request): JsonResponse

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Copy, RefreshCcw, ShieldCheck } from 'lucide-react';
 import { idempotencyEntries, type IdempotencyEntry } from '../data/idempotency';
-import { Card, Dot, KpiTile, PageHeader, Pill, TableShell, Td, Th } from '../components/ui';
+import { Card, Dot, KpiTile, PageHeader, PaginationBar, Pill, TableShell, Td, Th } from '../components/ui';
+import { useClientPagination } from '@/src/lib/pagination';
 
 const outcomeTone = (o: IdempotencyEntry['outcome']) => {
   if (o === 'first_write') return 'emerald' as const;
@@ -21,6 +22,14 @@ export default function IdempotencyPage() {
     () => (filter === 'all' ? idempotencyEntries : idempotencyEntries.filter((e) => e.outcome === filter)),
     [filter],
   );
+  const {
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    totalItems,
+    pagedItems: pagedList,
+  } = useClientPagination(list, [filter]);
 
   const stats = useMemo(() => {
     const total = idempotencyEntries.length;
@@ -94,7 +103,7 @@ export default function IdempotencyPage() {
             </tr>
           </thead>
           <tbody>
-            {list.map((e) => (
+            {pagedList.map((e) => (
               <tr key={e.id} className="border-t border-divider transition-colors hover:bg-subtle">
                 <Td>
                   <div className="flex items-center gap-2">
@@ -152,6 +161,13 @@ export default function IdempotencyPage() {
             ))}
           </tbody>
         </TableShell>
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </Card>
     </div>
   );

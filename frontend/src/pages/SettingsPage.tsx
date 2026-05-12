@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { PageHeader, Card, Pill, Empty, ModalFrame, PageLoader } from '../components/ui';
+import { PageHeader, Card, Pill, Empty, ModalFrame, PageLoader, PaginationBar } from '../components/ui';
+import { useClientPagination } from '@/src/lib/pagination';
 import { fetchJson, fetchWithFallback } from '../lib/api';
 import { ACCENT_OPTIONS, normalizeAccentId } from '../theme';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
@@ -114,6 +115,23 @@ export default function SettingsPage({
   const [activeSection, setActiveSection] = useState<
     'services' | 'inventory' | 'pickupBy' | 'industry' | 'accountManagers'
   >('services');
+
+  const sectionItems = useMemo(() => {
+    if (activeSection === 'services') return services;
+    if (activeSection === 'inventory') return inventoryTypes;
+    if (activeSection === 'pickupBy') return pickupByOptions;
+    if (activeSection === 'industry') return industryTypes;
+    return accountManagers;
+  }, [activeSection, services, inventoryTypes, pickupByOptions, industryTypes, accountManagers]);
+
+  const {
+    page: sectionPage,
+    setPage: setSectionPage,
+    pageSize: sectionPageSize,
+    setPageSize: setSectionPageSize,
+    totalItems: sectionTotal,
+    pagedItems: pagedSectionItems,
+  } = useClientPagination(sectionItems, [activeSection]);
 
   const loadSettings = async () => {
     setLoading(true);
@@ -760,8 +778,8 @@ export default function SettingsPage({
             {loading ? (
               <PageLoader label="Loading settings…" />
             ) : activeSection === 'services' ? (
-              services.length ? (
-                services.map((item) => (
+              sectionTotal > 0 ? (
+                pagedSectionItems.map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
@@ -793,8 +811,8 @@ export default function SettingsPage({
                 <Empty label="No services found." />
               )
             ) : activeSection === 'inventory' ? (
-              inventoryTypes.length ? (
-                inventoryTypes.map((item) => (
+              sectionTotal > 0 ? (
+                pagedSectionItems.map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
@@ -836,7 +854,7 @@ export default function SettingsPage({
                 <Empty label="No inventory types found." />
               )
             ) : activeSection === 'pickupBy' ? (
-              pickupByOptions.length ? (
+              sectionTotal > 0 ? (
                 <>
                   <div className="rounded-xl border border-divider bg-subtle/40 px-3 py-2 text-xs text-muted">
                     Used in <span className="font-semibold text-fg">Orders</span> → order details →{' '}
@@ -845,7 +863,7 @@ export default function SettingsPage({
                       Go to Orders
                     </a>
                   </div>
-                  {pickupByOptions.map((item) => (
+                  {pagedSectionItems.map((item) => (
                     <div
                       key={item.id}
                       className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
@@ -878,8 +896,8 @@ export default function SettingsPage({
                 <Empty label="No pickup by options found." />
               )
             ) : activeSection === 'industry' ? (
-              industryTypes.length ? (
-              industryTypes.map((item) => (
+              sectionTotal > 0 ? (
+              pagedSectionItems.map((item) => (
                 <div
                   key={item.id}
                   className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
@@ -910,7 +928,7 @@ export default function SettingsPage({
               ) : (
                 <Empty label="No industry types found." />
               )
-            ) : accountManagers.length ? (
+            ) : sectionTotal > 0 ? (
               <>
                 <div className="rounded-xl border border-divider bg-subtle/40 px-3 py-2 text-xs text-muted">
                   Used in <span className="font-semibold text-fg">Orders</span> → order details →{' '}
@@ -919,7 +937,7 @@ export default function SettingsPage({
                     Go to Orders
                   </a>
                 </div>
-                {accountManagers.map((item) => (
+                {pagedSectionItems.map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
@@ -951,6 +969,15 @@ export default function SettingsPage({
             ) : (
               <Empty label="No account managers found." />
             )}
+            {!loading ? (
+              <PaginationBar
+                page={sectionPage}
+                pageSize={sectionPageSize}
+                totalItems={sectionTotal}
+                onPageChange={setSectionPage}
+                onPageSizeChange={setSectionPageSize}
+              />
+            ) : null}
           </div>
         </Card>
         </div>

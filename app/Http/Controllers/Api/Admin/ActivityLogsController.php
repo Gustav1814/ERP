@@ -50,10 +50,14 @@ class ActivityLogsController extends Controller
             $query->where('created_at', '<=', $toTs);
         }
 
-        $items = $query
+        $page = max((int) $request->query('page', 1), 1);
+        $perPage = min(max((int) $request->query('per_page', 10), 1), 100);
+
+        $paginator = $query
             ->latest('id')
-            ->limit(500)
-            ->get()
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $items = $paginator->getCollection()
             ->map(function (ActivityLog $log) {
                 return [
                     'id' => $log->id,
@@ -73,6 +77,14 @@ class ActivityLogsController extends Controller
             })
             ->values();
 
-        return response()->json(['data' => $items]);
+        return response()->json([
+            'data' => $items,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
     }
 }

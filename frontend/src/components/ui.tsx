@@ -1,6 +1,12 @@
 import { forwardRef, useEffect, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, LoaderCircle } from 'lucide-react';
+import {
+  getPageRange,
+  normalizePageSize,
+  PAGE_SIZE_OPTIONS,
+  type PageSizeOption,
+} from '@/src/lib/pagination';
 
 type Tone = 'neutral' | 'accent' | 'emerald' | 'amber' | 'rose' | 'cyan' | 'pink' | 'sky' | 'indigo';
 const alignStyles = {
@@ -439,6 +445,76 @@ export function PageLoader({
     >
       <LoaderCircle className="h-9 w-9 animate-spin text-accent" strokeWidth={2} aria-hidden />
       <p className="text-sm font-medium text-muted">{label}</p>
+    </div>
+  );
+}
+
+export function PaginationBar({
+  page,
+  pageSize,
+  totalItems,
+  onPageChange,
+  onPageSizeChange,
+  disabled = false,
+  pageSizeOptions = PAGE_SIZE_OPTIONS,
+}: {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: PageSizeOption) => void;
+  disabled?: boolean;
+  pageSizeOptions?: readonly PageSizeOption[];
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(page, 1), totalPages);
+  const { start, end } = getPageRange(safePage, pageSize, totalItems);
+  const canGoPrev = safePage > 1;
+  const canGoNext = safePage < totalPages;
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-divider px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-xs text-muted">
+        {totalItems > 0 ? `Showing ${start}–${end} of ${totalItems}` : 'No results'}
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-xs text-muted">
+          <span>Rows per page</span>
+          <select
+            value={pageSize}
+            disabled={disabled}
+            onChange={(event) => onPageSizeChange(normalizePageSize(Number(event.target.value)))}
+            className="input-surface h-8 rounded-lg px-2 text-xs text-fg"
+          >
+            {pageSizeOptions.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="btn-secondary h-8 px-3 text-xs"
+            disabled={disabled || !canGoPrev}
+            onClick={() => onPageChange(safePage - 1)}
+          >
+            Previous
+          </button>
+          <span className="min-w-[4.5rem] text-center text-xs text-muted">
+            Page {safePage} of {totalPages}
+          </span>
+          <button
+            type="button"
+            className="btn-secondary h-8 px-3 text-xs"
+            disabled={disabled || !canGoNext}
+            onClick={() => onPageChange(safePage + 1)}
+          >
+            Next
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

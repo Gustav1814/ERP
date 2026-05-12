@@ -6,7 +6,8 @@ import {
   type FieldMapping,
   type MappingCategory,
 } from '../data/fieldMapping';
-import { Card, PageHeader, Pill } from '../components/ui';
+import { Card, PageHeader, PaginationBar, Pill } from '../components/ui';
+import { useClientPagination } from '@/src/lib/pagination';
 
 const categoryOrder: MappingCategory[] = [
   'company',
@@ -36,14 +37,23 @@ export default function FieldMappingPage() {
     });
   }, [q, cat]);
 
+  const {
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    totalItems,
+    pagedItems: pagedMappings,
+  } = useClientPagination(filtered, [q, cat]);
+
   const grouped = useMemo(() => {
     const map = new Map<MappingCategory, FieldMapping[]>();
-    for (const f of filtered) {
+    for (const f of pagedMappings) {
       if (!map.has(f.category)) map.set(f.category, []);
       map.get(f.category)!.push(f);
     }
     return map;
-  }, [filtered]);
+  }, [pagedMappings]);
 
   return (
     <div className="space-y-8">
@@ -132,6 +142,13 @@ export default function FieldMappingPage() {
               </section>
             ))}
         </div>
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </Card>
     </div>
   );

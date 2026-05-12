@@ -59,7 +59,7 @@ class CompanyLookupController extends Controller
 
     public function index(Request $request)
     {
-        $perPage = min(max((int) $request->input('per_page', 25), 1), 100);
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
         return Company::query()
             ->with(['addresses', 'orders.detailRows', 'users.pickupAddresses'])
             ->latest('id')

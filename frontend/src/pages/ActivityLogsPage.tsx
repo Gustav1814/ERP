@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Card, Empty, ModalFrame, PageHeader, PageLoader } from '../components/ui';
+import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
+import { DEFAULT_PAGE_SIZE, parsePaginationMeta, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
 import { fetchJson } from '../lib/api';
 import { Eye, ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -221,6 +222,9 @@ export default function ActivityLogsPage() {
   const [entityId, setEntityId] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [selectedLog, setSelectedLog] = useState<LogItem | null>(null);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
 
@@ -238,7 +242,7 @@ export default function ActivityLogsPage() {
     }
   };
 
-  const load = async () => {
+  const load = async (targetPage = page, targetPageSize = pageSize) => {
     setLoading(true);
     setError('');
     try {
@@ -250,8 +254,11 @@ export default function ActivityLogsPage() {
       if (entityId.trim()) params.set('entity_id', entityId.trim());
       if (dateFrom.trim()) params.set('date_from', dateFrom.trim());
       if (dateTo.trim()) params.set('date_to', dateTo.trim());
+      params.set('page', String(targetPage));
+      params.set('per_page', String(targetPageSize));
       const json = await fetchJson(`/api/v1/admin/activity-logs?${params.toString()}`);
       setItems(Array.isArray(json?.data) ? json.data : []);
+      setMeta(parsePaginationMeta(json?.meta));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load activity logs.');
       setItems([]);
@@ -262,9 +269,13 @@ export default function ActivityLogsPage() {
 
   useEffect(() => {
     void loadUsers();
-    void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, pageSize]);
 
   const actionOptions = useMemo(() => {
     const set = new Set<string>();
@@ -335,12 +346,22 @@ export default function ActivityLogsPage() {
                 setEntityId('');
                 setDateFrom('');
                 setDateTo('');
+                setPage(1);
+                void load(1, pageSize);
               }}
               disabled={loading}
             >
               Reset
             </button>
-            <button type="button" className="btn-primary h-9 px-3 text-xs" onClick={() => void load()} disabled={loading}>
+            <button
+              type="button"
+              className="btn-primary h-9 px-3 text-xs"
+              onClick={() => {
+                setPage(1);
+                void load(1, pageSize);
+              }}
+              disabled={loading}
+            >
               Apply
             </button>
           </div>
@@ -418,6 +439,14 @@ export default function ActivityLogsPage() {
             <Empty label="No activity yet." />
           )}
         </div>
+        <PaginationBar
+          page={meta?.current_page ?? page}
+          pageSize={meta?.per_page ?? pageSize}
+          totalItems={meta?.total ?? 0}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          disabled={loading}
+        />
       </Card>
 
       {selectedLog && (

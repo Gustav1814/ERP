@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Card, Empty, ModalFrame, PageHeader, PageLoader } from '../components/ui';
+import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
+import { DEFAULT_PAGE_SIZE, parsePaginationMeta, useClientPagination, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
 import { fetchJson, fetchWithFallback } from '../lib/api';
 
 type AdminUser = {
@@ -89,6 +90,9 @@ export default function UserManagementPage() {
   const [rolesIndex, setRolesIndex] = useState<RolesIndex>({ roles: [], permissions: [] });
 
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [usersMeta, setUsersMeta] = useState<PaginationMeta | null>(null);
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [formName, setFormName] = useState('');
@@ -116,7 +120,7 @@ export default function UserManagementPage() {
     sessionAccess != null &&
     (sessionAccess.roles.includes('Super Admin') || sessionAccess.permissions.includes('roles.manage'));
 
-  const load = async () => {
+  const load = async (targetPage = page, targetPageSize = pageSize) => {
     setLoading(true);
     setError('');
     try {
@@ -136,14 +140,20 @@ export default function UserManagementPage() {
       if (!canU && canR) setTab('roles');
       else if (canU && !canR) setTab('users');
 
+      const usersParams = new URLSearchParams();
+      if (query.trim()) usersParams.set('q', query.trim());
+      usersParams.set('page', String(targetPage));
+      usersParams.set('per_page', String(targetPageSize));
+
       const usersPromise = canU
-        ? fetchJson(`/api/v1/admin/users?q=${encodeURIComponent(query.trim())}`)
+        ? fetchJson(`/api/v1/admin/users?${usersParams.toString()}`)
         : Promise.resolve({ data: [] });
       const rolesPromise =
         canU || canR ? fetchJson('/api/v1/admin/roles') : Promise.resolve({ data: { roles: [], permissions: [] } });
 
       const [usersJson, rolesJson] = await Promise.all([usersPromise, rolesPromise]);
       setUsers(Array.isArray(usersJson?.data) ? usersJson.data : []);
+      setUsersMeta(parsePaginationMeta(usersJson?.meta));
       setRolesIndex(
         rolesJson?.data && Array.isArray(rolesJson.data.roles) && Array.isArray(rolesJson.data.permissions)
           ? rolesJson.data
@@ -162,7 +172,12 @@ export default function UserManagementPage() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [page, pageSize]);
+
+  const visibleUsers = useMemo(
+    () => users.filter((u) => !u.roles?.some((r) => isHiddenUiRole(r))),
+    [users],
+  );
 
   const roleOptions = useMemo(() => rolesIndex.roles.map((r) => r.name), [rolesIndex.roles]);
 
@@ -176,6 +191,15 @@ export default function UserManagementPage() {
     () => rolesIndex.roles.filter((r) => r.name !== HIDDEN_ROLE_LABEL),
     [rolesIndex.roles],
   );
+
+  const {
+    page: rolesPage,
+    setPage: setRolesPage,
+    pageSize: rolesPageSize,
+    setPageSize: setRolesPageSize,
+    totalItems: rolesTotal,
+    pagedItems: pagedRoles,
+  } = useClientPagination(visibleRolesForGrid, [rolesIndex.roles, tab]);
 
   const editingSelf =
     editingUser != null &&
@@ -400,7 +424,8 @@ export default function UserManagementPage() {
           {loading ? (
             <PageLoader />
           ) : tab === 'users' && canManageUsers ? (
-            users.filter((u) => !u.roles?.some((r) => isHiddenUiRole(r))).length ? (
+            visibleUsers.length ? (
+              <>
               <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:overflow-visible">
                 <div className="min-w-[680px] sm:min-w-0 overflow-hidden rounded-2xl bg-white/80 shadow-[0_1px_3px_rgba(0,0,0,0.04),0_8px_30px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.04] backdrop-blur sm:w-full">
                   <table className="w-full text-sm">
@@ -414,7 +439,7 @@ export default function UserManagementPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {users.filter((u) => !u.roles?.some((r) => isHiddenUiRole(r))).map((u, i) => (
+                      {visibleUsers.map((u, i) => (
                         <tr key={u.id} className={cn('group transition-colors duration-150 hover:bg-accent/[0.03]', i > 0 && 'border-t border-black/[0.04]')}>
                           <td className="px-4 sm:px-5 py-4">
                             <div className="flex items-center gap-3">
@@ -466,13 +491,23 @@ export default function UserManagementPage() {
                   </table>
                 </div>
               </div>
+              <PaginationBar
+                page={usersMeta?.current_page ?? page}
+                pageSize={usersMeta?.per_page ?? pageSize}
+                totalItems={usersMeta?.total ?? 0}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                disabled={loading}
+              />
+              </>
             ) : (
               <Empty label="No users found." />
             )
           ) : tab === 'roles' && canManageRoles ? (
-            visibleRolesForGrid.length ? (
+            rolesTotal > 0 ? (
+            <>
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-              {visibleRolesForGrid.map((r) => (
+              {pagedRoles.map((r) => (
                 <div key={r.id} className="rounded-2xl border border-divider bg-subtle/30 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -506,6 +541,15 @@ export default function UserManagementPage() {
                 </div>
               ))}
             </div>
+            <PaginationBar
+              page={rolesPage}
+              pageSize={rolesPageSize}
+              totalItems={rolesTotal}
+              onPageChange={setRolesPage}
+              onPageSizeChange={setRolesPageSize}
+              disabled={loading}
+            />
+            </>
             ) : (
               <Empty label="No roles found." />
             )

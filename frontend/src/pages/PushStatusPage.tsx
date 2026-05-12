@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Play, RefreshCcw } from 'lucide-react';
 import { leadPushRecords, type PushState } from '../data/pushStatus';
-import { Card, Dot, KpiTile, PageHeader, Pill, TableShell, Td, Th } from '../components/ui';
+import { Card, Dot, KpiTile, PageHeader, PaginationBar, Pill, TableShell, Td, Th } from '../components/ui';
+import { useClientPagination } from '@/src/lib/pagination';
 
 const stateTone = (s: PushState) => {
   if (s === 'pushed') return 'emerald' as const;
@@ -30,6 +31,14 @@ export default function PushStatusPage() {
     () => (filter === 'all' ? leadPushRecords : leadPushRecords.filter((r) => r.erp_push_status === filter)),
     [filter],
   );
+  const {
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    totalItems,
+    pagedItems: pagedList,
+  } = useClientPagination(list, [filter]);
 
   const counts = useMemo(() => {
     const base: Record<PushState, number> = { null: 0, queued: 0, pushed: 0, failed: 0 };
@@ -138,7 +147,7 @@ export default function PushStatusPage() {
             </tr>
           </thead>
           <tbody>
-            {list.map((r) => (
+            {pagedList.map((r) => (
               <tr key={r.lead_id} className="border-t border-divider transition-colors hover:bg-subtle">
                 <Td>
                   <div className="font-mono text-xs text-fg">#{r.lead_id}</div>
@@ -192,6 +201,13 @@ export default function PushStatusPage() {
             ))}
           </tbody>
         </TableShell>
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </Card>
     </div>
   );
