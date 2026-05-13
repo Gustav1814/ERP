@@ -1,5 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles } from 'lucide-react';
+import { MagicCard } from '../components/ui/magic-card';
 import { DEFAULT_ACCENT_ID, getTheme, normalizeAccentId, themeToCssVars } from '../theme';
 
 type LoginPageProps = {
@@ -54,10 +55,17 @@ export default function LoginPage({ darkMode, accentId, onLogin }: LoginPageProp
     >
       <div className="pointer-events-none absolute inset-0" style={{ background: nebula }} />
 
-      <div
-        className="relative grid w-full max-w-5xl overflow-hidden rounded-3xl border shadow-2xl lg:grid-cols-[1.05fr_1fr]"
+      <MagicCard
+        className="relative grid w-full max-w-5xl rounded-3xl shadow-2xl lg:grid-cols-[1.05fr_1fr]"
+        glowFrom={t.accent}
+        glowTo={t.chartB}
+        gradientFrom={`${t.accent}35`}
+        gradientTo={`${t.chartB}25`}
+        glowSize={500}
+        glowBlur={80}
+        glowOpacity={darkMode ? 0.7 : 0.4}
+        isDark={darkMode}
         style={{
-          borderColor: t.glassBorder,
           boxShadow: `0 28px 56px ${t.cardShadow}, 0 0 48px ${t.glow}, inset 0 1px 0 ${t.cardShine}`,
           backdropFilter: 'blur(20px)',
         }}
@@ -199,7 +207,7 @@ export default function LoginPage({ darkMode, accentId, onLogin }: LoginPageProp
             ) : null}
           </form>
         </section>
-      </div>
+      </MagicCard>
     </div>
   );
 }

@@ -1,4 +1,5 @@
-import { LogOut, Moon, Sun } from 'lucide-react';
+import { LogOut } from 'lucide-react';
+import { AnimatedThemeToggler } from './ui/animated-theme-toggler';
 
 export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }) {
   return (
@@ -8,9 +9,11 @@ export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }
 
       <div className="flex items-center gap-2">
         {/* Theme Toggle */}
-        <button
-          type="button"
-          onClick={() => setDarkMode((v) => !v)}
+        <AnimatedThemeToggler
+          isDark={darkMode}
+          onToggle={() => setDarkMode((v) => !v)}
+          variant="circle"
+          duration={500}
           className="flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 hover:scale-105"
           style={{
             borderColor: t.glassBorder,
@@ -20,9 +23,7 @@ export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }
             backdropFilter: 'blur(10px)',
           }}
           title={darkMode ? 'Light mode' : 'Dark mode'}
-        >
-          {darkMode ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
+        />
 
 
         {/* Profile */}
