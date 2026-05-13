@@ -62,6 +62,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     });
     Route::middleware('permission:companies.edit,sanctum')->group(function () {
         Route::patch('/companies/{company}', [CompanyLookupController::class, 'update']);
+        Route::delete('/companies/{company}', [CompanyLookupController::class, 'destroy']);
     });
 
     // Orders
@@ -73,6 +74,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     Route::middleware('permission:orders.edit,sanctum')->group(function () {
         Route::post('/orders', [OrderIngestController::class, 'store']);
         Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
+        Route::delete('/orders/{order}', [OrderIngestController::class, 'destroy']);
     });
     Route::middleware('permission:orders.edit|orders.upload_certificates,sanctum')->group(function () {
         Route::post('/orders/{order}/certificates/presign', [OrderIngestController::class, 'presignCertificateUploads']);

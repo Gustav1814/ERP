@@ -4,13 +4,14 @@ export type QueueNavItem = {
   id: string;
   label: string;
   statusFilter: ErpOrderStatus;
+  hidden?: boolean;
 };
 
 export const DOCK_SERIALIZATION_QUEUE_NAV_ITEMS: QueueNavItem[] = [
   { id: 'dock-serialization-scheduled', label: 'Scheduled', statusFilter: 'scheduled' },
   { id: 'dock-serialization-pending', label: 'Serialization Pending', statusFilter: 'serialization_pending' },
   { id: 'dock-serialization-in-progress', label: 'Serialization In Progress', statusFilter: 'serialization_in_progress' },
-  { id: 'dock-serialization-completed', label: 'Serialization Completed', statusFilter: 'serialization_completed' },
+  { id: 'dock-serialization-completed', label: 'Serialization Completed', statusFilter: 'serialization_completed', hidden: true },
 ];
 
 export const QUEUE_NAV_ITEMS: QueueNavItem[] = [...DOCK_SERIALIZATION_QUEUE_NAV_ITEMS];

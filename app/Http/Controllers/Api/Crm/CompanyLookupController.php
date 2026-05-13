@@ -66,6 +66,14 @@ class CompanyLookupController extends Controller
             ->paginate($perPage);
     }
 
+    public function destroy(Company $company)
+    {
+        $company->orders()->delete();
+        $company->delete();
+
+        return response()->json(['status' => 'ok']);
+    }
+
     public function update(Request $request, Company $company)
     {
         $before = [

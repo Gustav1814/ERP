@@ -1,4 +1,4 @@
-﻿import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+﻿import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   MapPin,
   Phone,
   Search,
+  Trash2,
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
@@ -87,7 +88,7 @@ function getCompanyOverallVolumeLbs(company: Company, weights: Map<string, numbe
   }, 0);
 }
 
-export default function CompaniesPage() {
+export default function CompaniesPage({ showDeleteColumn = false }: { showDeleteColumn?: boolean } = {}) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const { companies: companiesData, companiesLoaded, setCompanies: setCompaniesData } = useCompaniesSync();
@@ -121,6 +122,23 @@ export default function CompaniesPage() {
     }
     setSelectedId(companyId);
     setSelectedOrderId(orderId);
+  };
+
+  const [deletingCompanyId, setDeletingCompanyId] = useState<number | null>(null);
+
+  const softDeleteCompany = async (companyId: number) => {
+    setDeletingCompanyId(companyId);
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/companies/${companyId}`, {
+        method: 'DELETE',
+        headers: { 'Accept': 'application/json' },
+      });
+      if (res.ok) {
+        setCompaniesData((prev: Company[]) => prev.filter((c) => c.id !== companyId));
+      }
+    } finally {
+      setDeletingCompanyId(null);
+    }
   };
 
   const [query, setQuery] = useState('');
@@ -324,6 +342,7 @@ export default function CompaniesPage() {
                 <Th>Volume (lbs)</Th>
                 <Th>Created</Th>
                 <Th className="w-10" align="right" />
+                {showDeleteColumn && <Th className="w-10" align="right" />}
               </tr>
             </thead>
             <tbody>
@@ -410,6 +429,26 @@ export default function CompaniesPage() {
                       <Td align="right" className="pr-5">
                         <ChevronRight size={16} className="text-muted/60 transition-colors group-hover:text-accent" />
                       </Td>
+                      {showDeleteColumn && (
+                        <Td align="right" className="pr-3">
+                          <button
+                            type="button"
+                            disabled={deletingCompanyId === company.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (window.confirm(`Delete "${company.name}" and all its orders? This can be restored from the database.`)) {
+                                void softDeleteCompany(company.id);
+                              }
+                            }}
+                            className="flex h-6 w-6 items-center justify-center rounded-md text-muted/40 opacity-0 transition-all hover:bg-rose/10 hover:text-rose group-hover:opacity-100 group-hover:text-muted disabled:cursor-not-allowed"
+                            title="Soft delete company + orders"
+                          >
+                            {deletingCompanyId === company.id
+                              ? <span className="h-3 w-3 animate-spin rounded-full border border-rose border-t-transparent" />
+                              : <Trash2 size={13} />}
+                          </button>
+                        </Td>
+                      )}
                     </tr>
                   );
                 })
@@ -1865,16 +1904,31 @@ function formatIndustryType(value: string) {
 function IndustryTypeBadge({ value }: { value: string }) {
   const normalized = (value || '').trim().toLowerCase();
   const label = formatIndustryType(value);
-  const dotClass =
+
+  if (!label || label === '—') {
+    return <span className="text-xs text-muted">—</span>;
+  }
+
+  const style: CSSProperties =
     normalized === 'commercial'
-      ? 'bg-sky'
+      ? { backgroundColor: 'color-mix(in srgb, var(--sky) 12%, transparent)', color: 'var(--sky)', borderColor: 'color-mix(in srgb, var(--sky) 25%, transparent)' }
       : normalized === 'residential'
-        ? 'bg-emerald'
-        : 'bg-muted';
+        ? { backgroundColor: 'color-mix(in srgb, var(--emerald) 12%, transparent)', color: 'var(--emerald)', borderColor: 'color-mix(in srgb, var(--emerald) 25%, transparent)' }
+        : normalized === 'nonprofit' || normalized === 'ngo'
+          ? { backgroundColor: 'color-mix(in srgb, var(--indigo) 12%, transparent)', color: 'var(--indigo)', borderColor: 'color-mix(in srgb, var(--indigo) 25%, transparent)' }
+          : normalized === 'government'
+            ? { backgroundColor: 'color-mix(in srgb, var(--amber) 12%, transparent)', color: 'var(--amber)', borderColor: 'color-mix(in srgb, var(--amber) 25%, transparent)' }
+            : normalized.includes('itad') || normalized.includes('recycling')
+              ? { backgroundColor: 'color-mix(in srgb, var(--pink) 12%, transparent)', color: 'var(--pink)', borderColor: 'color-mix(in srgb, var(--pink) 25%, transparent)' }
+              : normalized === 'technology'
+                ? { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)', color: 'var(--accent)', borderColor: 'color-mix(in srgb, var(--accent) 25%, transparent)' }
+                : { backgroundColor: 'color-mix(in srgb, var(--muted) 10%, transparent)', color: 'var(--muted)', borderColor: 'color-mix(in srgb, var(--muted) 20%, transparent)' };
 
   return (
-    <span className="inline-flex items-center gap-2 rounded-lg border border-divider bg-subtle px-2.5 py-1 text-xs font-semibold text-fg">
-      <span className={cn('h-1.5 w-1.5 rounded-full', dotClass)} />
+    <span
+      className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide"
+      style={style}
+    >
       {label}
     </span>
   );

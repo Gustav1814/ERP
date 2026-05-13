@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap } from 'lucide-react';
+import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2 } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
@@ -236,9 +236,10 @@ function navigateOrdersHash(orderId: number | null, listRoute = 'orders') {
 
 type OrdersPageProps = {
   queueNavId?: string;
+  showDeleteColumn?: boolean;
 };
 
-export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
+export default function OrdersPage({ queueNavId, showDeleteColumn = false }: OrdersPageProps = {}) {
   const listRoute = queueNavId ?? 'orders';
   const queueStatusFilter = queueNavId ? queueStatusFilterForNav(queueNavId) : null;
   const { companies, setCompanies, refreshCompanies, companiesLoaded } = useCompaniesSync();
@@ -279,6 +280,20 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
   const [statusSelectValue, setStatusSelectValue] = useState<ErpOrderStatus | ''>('');
   const [statusPatchSaving, setStatusPatchSaving] = useState(false);
   const [statusPatchError, setStatusPatchError] = useState('');
+  const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
+
+  const softDeleteOrder = async (orderId: number) => {
+    setDeletingOrderId(orderId);
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${orderId}`, {
+        method: 'DELETE',
+        headers: { 'Accept': 'application/json' },
+      });
+      if (res.ok) refreshCompanies();
+    } finally {
+      setDeletingOrderId(null);
+    }
+  };
 
   useEffect(() => {
     const syncFromHash = () => setSelectedOrderId(parseOrdersDetailIdFromHash(listRoute));
@@ -923,6 +938,7 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
               <Th className="w-[90px]" align="right">Volume</Th>
               <Th className="w-[170px]">Dates</Th>
               <Th className="w-10" align="right">{' '}</Th>
+              {showDeleteColumn && <Th className="w-10" align="right">{' '}</Th>}
             </tr>
           </thead>
           <tbody>
@@ -945,7 +961,7 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
               return (
               <tr
                 key={r.id}
-                className="align-middle transition-colors hover:bg-subtle/60 cursor-pointer"
+                className="group align-middle transition-colors hover:bg-subtle/60 cursor-pointer"
                 onClick={() => {
                   if (queueNavId && isDockSerializationWorkflowNav(queueNavId)) {
                     setStatusPatchError('');
@@ -1008,6 +1024,26 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
                 <Td align="right" className="pr-5">
                   <ChevronRight size={16} className="text-muted/60 transition-colors group-hover:text-accent" />
                 </Td>
+                {showDeleteColumn && (
+                  <Td align="right" className="pr-3">
+                    <button
+                      type="button"
+                      disabled={deletingOrderId === r.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (window.confirm(`Delete order ${r.source_order_id || `#${r.id}`}? This can be restored from the database.`)) {
+                          void softDeleteOrder(r.id);
+                        }
+                      }}
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-muted/40 opacity-0 transition-all hover:bg-rose/10 hover:text-rose group-hover:opacity-100 group-hover:text-muted disabled:cursor-not-allowed"
+                      title="Soft delete"
+                    >
+                      {deletingOrderId === r.id
+                        ? <span className="h-3 w-3 animate-spin rounded-full border border-rose border-t-transparent" />
+                        : <Trash2 size={13} />}
+                    </button>
+                  </Td>
+                )}
               </tr>
             );
             })}

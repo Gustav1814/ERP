@@ -495,6 +495,13 @@ class OrderIngestController extends Controller
         ]);
     }
 
+    public function destroy(ErpOrder $order)
+    {
+        $order->delete();
+
+        return response()->json(['status' => 'ok']);
+    }
+
     public function uploadCertificates(Request $request, ErpOrder $order)
     {
         $files = $this->certificateService->collectUploadedFiles($request);

@@ -134,7 +134,7 @@ function ChartTooltip({ active, payload, label, t }) {
       {payload.map((entry) => (
         <div key={entry.dataKey} className="flex items-center gap-2 text-xs">
           <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
-          <span className="capitalize" style={{ color: t.textSecondary }}>{entry.dataKey}:</span>
+          <span style={{ color: t.textSecondary }}>{entry.dataKey === 'crm' ? 'Received' : entry.dataKey === 'validated' ? 'Validated' : 'Committed'}:</span>
           <span className="font-semibold" style={{ color: t.text }}>{entry.value}</span>
         </div>
       ))}
@@ -566,10 +566,16 @@ export default function App() {
       return <OrdersPage queueNavId={activeNav} />;
     }
     switch (activeNav) {
-      case 'companies':
-        return <CompaniesPage />;
-      case 'orders':
-        return <OrdersPage />;
+      case 'companies': {
+        const compHashRoute = getHashRoute();
+        const showCompDel = compHashRoute === 'companies/?del' || compHashRoute.startsWith('companies/?del');
+        return <CompaniesPage showDeleteColumn={showCompDel} />;
+      }
+      case 'orders': {
+        const hashRoute = getHashRoute();
+        const showDelete = hashRoute === 'orders/?del' || hashRoute.startsWith('orders/?del');
+        return <OrdersPage showDeleteColumn={showDelete} />;
+      }
       case 'users':
         return <UserManagementPage />;
       case 'activity':
@@ -854,7 +860,7 @@ function DashboardPage({ t, darkMode }) {
         value: completed,
         delta: 0,
         icon: CheckCircle2,
-        color: t.green,
+        color: t.chartC,
         points: last7Days.map((d) => ({ y: d.committed })),
       },
       {
@@ -862,7 +868,7 @@ function DashboardPage({ t, darkMode }) {
         value: newFromCrm24h,
         delta: 0,
         icon: Clock,
-        color: t.amber,
+        color: t.chartD,
         points: last7Days.map((d) => ({ y: d.crm })),
       },
     ];
@@ -878,7 +884,7 @@ function DashboardPage({ t, darkMode }) {
       industryData,
       kpiCardsLive,
     };
-  }, [companies, pendingIntakes, t.amber, t.green, t.chartA, t.chartB, t.chartC, t.chartD]);
+  }, [companies, pendingIntakes, t.chartA, t.chartB, t.chartC, t.chartD]);
 
   const latestImport = dashboardData.importFlowData[dashboardData.importFlowData.length - 1] ?? { committed: 0 };
   const previousImport = dashboardData.importFlowData[dashboardData.importFlowData.length - 2] ?? { committed: 0 };
@@ -928,7 +934,7 @@ function DashboardPage({ t, darkMode }) {
       {/* ── Charts Row ── */}
       <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Bar Chart */}
-        <GlassPanel className="lg:col-span-2">
+        <GlassPanel className="lg:col-span-2 flex flex-col">
           <div className="mb-4 flex items-center justify-between">
             <div>
               <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Order Pipeline</h3>
@@ -947,7 +953,7 @@ function DashboardPage({ t, darkMode }) {
               ))}
             </div>
           </div>
-          <div className="h-52">
+          <div className="flex-1 min-h-0">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={dashboardData.importFlowData} barGap={3}>
                 <defs>
@@ -966,8 +972,8 @@ function DashboardPage({ t, darkMode }) {
                 </defs>
                 <CartesianGrid vertical={false} strokeDasharray="3 3" stroke={t.border} opacity={0.4} />
                 <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: t.textSecondary }} />
-                <YAxis hide />
-                <Tooltip content={(props) => <ChartTooltip {...props} t={t} />} />
+                <YAxis hide domain={[0, 'dataMax']} />
+                <Tooltip content={(props) => <ChartTooltip {...props} t={t} />} cursor={{ fill: t.accent + '12', rx: 6 }} />
                 <Bar dataKey="crm" fill="url(#crmGrad)" radius={[5, 5, 0, 0]} />
                 <Bar dataKey="validated" fill="url(#valGrad)" radius={[5, 5, 0, 0]} />
                 <Bar dataKey="committed" fill="url(#comGrad)" radius={[5, 5, 0, 0]} />
