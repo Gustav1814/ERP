@@ -565,23 +565,26 @@ table tbody tr:hover td {
   opacity: 0.7;
 }
 
-/* Calendar grid lines in dark mode — visible but subtle */
+/* Calendar grid lines in dark mode */
 [data-erp-theme="dark"] .calendar-grid-gap {
-  background-color: rgba(255, 255, 255, 0.07) !important;
+  background-color: rgba(255, 255, 255, 0.05) !important;
 }
-/* Calendar cell backgrounds in dark — slightly elevated surfaces */
+/* Calendar cell backgrounds in dark — blend with glass-card navy */
 [data-erp-theme="dark"] .calendar-cell {
-  background-color: rgba(12, 14, 24, 0.95) !important;
+  background-color: var(--bg-card) !important;
 }
 [data-erp-theme="dark"] .calendar-cell-weekend {
-  background-color: rgba(8, 10, 18, 0.95) !important;
+  background-color: color-mix(in srgb, var(--bg-subtle) 30%, var(--bg-card)) !important;
 }
 [data-erp-theme="dark"] .calendar-cell-today {
-  background-color: color-mix(in srgb, var(--accent) 8%, rgba(12, 14, 24, 0.95)) !important;
+  background-color: color-mix(in srgb, var(--accent) 8%, var(--bg-card)) !important;
 }
 [data-erp-theme="dark"] .calendar-cell-muted {
-  background-color: rgba(6, 7, 14, 0.96) !important;
+  background-color: color-mix(in srgb, var(--bg-subtle) 50%, var(--bg-card)) !important;
 }
+
+/* ─── TABLE HEADERS — always visible ─── */
+thead th { color: var(--muted) !important; }
 
 /* ─── CHART GLOW ─── */
 .recharts-bar-rectangle rect { filter: drop-shadow(0 1px 3px color-mix(in srgb, var(--accent) 20%, transparent)); }

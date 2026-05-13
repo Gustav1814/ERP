@@ -151,7 +151,7 @@ export function PickupCalendar<T extends PickupCalendarOrderRow>({
       </div>
 
       {/* ── Calendar grid ── */}
-      <div className="calendar-card">
+      <div className="glass-card overflow-hidden">
         {/* Day-of-week header */}
         <div className="grid grid-cols-7 border-b border-white/[0.05]">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label, i) => (

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin } from 'lucide-react';
+import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
@@ -627,9 +627,9 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
         <DockWorkflowAnimatedKpiCards cards={dockMetricsCards} />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <KpiTile label="Total orders" value={String(totals.total)} tone="accent" />
-          <KpiTile label="Completed" value={String(totals.completed)} tone="emerald" />
-          <KpiTile label="New (24h)" value={String(totals.newFromCrm24h)} tone="amber" />
+          <KpiTile label="Total orders" value={String(totals.total)} tone="accent" icon={<Package size={18} />} />
+          <KpiTile label="Completed" value={String(totals.completed)} tone="emerald" icon={<CheckCircle2 size={18} />} />
+          <KpiTile label="New (24h)" value={String(totals.newFromCrm24h)} tone="amber" icon={<Zap size={18} />} />
         </div>
       )}
 

@@ -380,7 +380,7 @@ export default function ActivityLogsPage() {
             <PageLoader />
           ) : items.length ? (
             <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:overflow-visible">
-              <div className="min-w-[900px] sm:min-w-0 overflow-hidden rounded-xl border border-divider bg-white sm:w-full">
+              <div className="min-w-[900px] sm:min-w-0 overflow-hidden rounded-xl border border-divider bg-card sm:w-full">
                 <table className="w-full text-sm">
                   <thead className="bg-subtle/40">
                     <tr>
@@ -616,7 +616,7 @@ function ActivityDetailModal({
 
         {/* Entity Information - Context-aware display */}
         {log.entity_type && (
-          <div className="rounded-2xl border border-divider bg-white p-5 shadow-sm">
+          <div className="rounded-2xl border border-divider bg-card p-5">
             <div className="flex items-center gap-2 mb-4">
               <span className="h-2 w-2 rounded-full bg-accent" />
               <h4 className="font-display text-base font-semibold text-fg">
@@ -708,7 +708,7 @@ function ActivityDetailModal({
               Changes Made ({changes.length})
             </h4>
             {changes.map((change, idx) => (
-              <div key={idx} className="rounded-2xl border border-divider bg-white p-5 shadow-sm">
+              <div key={idx} className="rounded-2xl border border-divider bg-card p-5">
                 <div className="flex items-center gap-2 mb-4">
                   <h5 className="font-display text-base font-semibold text-fg">{formatFieldName(change.field)}</h5>
                 </div>
@@ -766,7 +766,7 @@ function ActivityDetailModal({
                   {isExpanded && (
                     <div className="px-5 pb-4 space-y-3 border-t border-divider/60 pt-3">
                       {section.items.map((item, itemIdx) => (
-                        <div key={itemIdx} className="rounded-xl border border-divider bg-white p-4">
+                        <div key={itemIdx} className="rounded-xl border border-divider bg-card p-4">
                           <div className="flex items-center justify-between gap-2 mb-2">
                             <span className="font-medium text-fg">{item.action}</span>
                             <span className="text-xs text-accent bg-accent/10 px-2 py-1 rounded-md">

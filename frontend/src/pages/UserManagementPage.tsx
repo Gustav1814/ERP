@@ -427,20 +427,20 @@ export default function UserManagementPage() {
             visibleUsers.length ? (
               <>
               <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:overflow-visible">
-                <div className="min-w-[680px] sm:min-w-0 overflow-hidden rounded-2xl bg-white/80 shadow-[0_1px_3px_rgba(0,0,0,0.04),0_8px_30px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.04] backdrop-blur sm:w-full">
+                <div className="min-w-[680px] sm:min-w-0 overflow-hidden rounded-2xl bg-card border border-divider sm:w-full">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-black/[0.06]">
-                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Name</th>
-                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Email</th>
-                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Role</th>
-                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Status</th>
-                        <th className="px-4 sm:px-5 py-3.5 text-right text-[10px] font-bold uppercase tracking-[0.18em] text-muted/70">Action</th>
+                      <tr className="border-b border-divider">
+                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Name</th>
+                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Email</th>
+                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Role</th>
+                        <th className="px-4 sm:px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Status</th>
+                        <th className="px-4 sm:px-5 py-3.5 text-right text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {visibleUsers.map((u, i) => (
-                        <tr key={u.id} className={cn('group transition-colors duration-150 hover:bg-accent/[0.03]', i > 0 && 'border-t border-black/[0.04]')}>
+                        <tr key={u.id} className={cn('group transition-colors duration-150 hover:bg-accent/[0.03]', i > 0 && 'border-t border-divider')}>
                           <td className="px-4 sm:px-5 py-4">
                             <div className="flex items-center gap-3">
                               <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-gradient-to-br from-accent/20 to-accent/5 text-xs sm:text-sm font-bold text-accent shrink-0">

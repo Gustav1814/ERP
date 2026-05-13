@@ -75,6 +75,22 @@ export function Card({
   padded?: boolean;
 }) {
   return (
+    <div className={`glass-card rounded-[20px] ${padded ? 'p-6 md:p-7' : ''} ${className}`}>
+      {children}
+    </div>
+  );
+}
+
+export function KpiCard({
+  children,
+  className = '',
+  padded = true,
+}: {
+  children: ReactNode;
+  className?: string;
+  padded?: boolean;
+}) {
+  return (
     <MagicCard className={`glass-card rounded-[20px] ${padded ? 'p-6 md:p-7' : ''} ${className}`}>
       {children}
     </MagicCard>
@@ -237,22 +253,35 @@ export function KpiTile({
       gradientTo={`${toneGlow[tone][1]}28`}
       glowOpacity={0.45}
     >
-      <div className="p-6">
+      {/* Accent left bar */}
+      <div
+        className="absolute left-0 top-3 bottom-3 w-[3px] rounded-full"
+        style={{ background: `linear-gradient(180deg, ${toneGlow[tone][0]}, ${toneGlow[tone][1]})`, opacity: 0.7 }}
+      />
+      <div className="p-6 pl-5">
         <div
-          className={`pointer-events-none absolute -left-12 -top-12 h-44 w-44 rounded-full bg-gradient-to-br ${toneBg[tone]} to-transparent blur-3xl opacity-60 transition-opacity duration-500 group-hover:opacity-80`}
+          className={`pointer-events-none absolute -right-8 -top-8 h-36 w-36 rounded-full bg-gradient-to-br ${toneBg[tone]} to-transparent blur-2xl opacity-40 transition-opacity duration-500 group-hover:opacity-70`}
         />
-        <div className="relative flex items-start justify-between">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted opacity-70">{label}</div>
+        <div className="relative flex items-start justify-between gap-3">
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted opacity-65">{label}</div>
+            <div className="mt-3 font-display text-3xl font-extrabold leading-none text-fg tracking-tight">{value}</div>
+            {delta ? (
+              <div className="mt-1.5 text-[12px] text-muted font-medium">{delta}</div>
+            ) : null}
+          </div>
           {icon ? (
-            <div className={`flex h-9 w-9 items-center justify-center rounded-xl border bg-subtle ${toneIcon[tone]}`}>
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${toneIcon[tone]}`}
+              style={{
+                background: `linear-gradient(135deg, color-mix(in srgb, ${toneGlow[tone][0]} 12%, transparent), color-mix(in srgb, ${toneGlow[tone][1]} 8%, transparent))`,
+                border: `1px solid color-mix(in srgb, ${toneGlow[tone][0]} 18%, transparent)`,
+              }}
+            >
               {icon}
             </div>
           ) : null}
         </div>
-        <div className="relative mt-5 font-display text-3xl font-bold leading-none text-fg tracking-tight">{value}</div>
-        {delta ? (
-          <div className="relative mt-2 text-[12px] text-muted font-medium">{delta}</div>
-        ) : null}
       </div>
     </MagicCard>
   );

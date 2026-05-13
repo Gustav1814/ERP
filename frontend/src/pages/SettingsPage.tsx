@@ -600,8 +600,8 @@ export default function SettingsPage({
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,2.8fr)]">
         {/* Left rail: appearance + quick summary */}
         <div className="space-y-3">
-          <Card className="px-3 py-3">
-            <div className="flex flex-wrap items-center gap-2">
+          <Card className="px-4 py-4">
+            <div className="flex flex-wrap items-center gap-3">
               {ACCENT_OPTIONS.map((opt) => {
                 const selected = normalizeAccentId(accentId) === opt.id;
                 return (
@@ -609,18 +609,36 @@ export default function SettingsPage({
                     key={opt.id}
                     type="button"
                     onClick={() => onAccentChange(opt.id)}
-                    className={`flex items-center justify-center rounded-full border p-[2px] transition-all duration-200 ${
+                    title={`${opt.label} — ${opt.hint}`}
+                    className={`group relative flex items-center justify-center rounded-full transition-all duration-200 ${
                       selected
-                        ? 'border-accent shadow-[0_6px_18px_var(--glow-accent)] ring-1 ring-accent/40'
-                        : 'border-divider bg-subtle/60 hover:border-divider hover:bg-subtle/80'
-                    } `}
+                        ? 'scale-[1.08]'
+                        : 'hover:scale-105 opacity-75 hover:opacity-100'
+                    }`}
                   >
                     <span
-                      className="h-6 w-6 shrink-0 rounded-full shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                      className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full"
                       style={{
-                        background: `linear-gradient(135deg, ${opt.swatch[0]}, ${opt.swatch[1]})`,
+                        background: `linear-gradient(135deg, ${opt.swatch[0]} 0%, ${opt.swatch[1]} 50%, ${opt.swatch[2]} 100%)`,
+                        boxShadow: selected
+                          ? `0 4px 14px ${opt.swatch[1]}55, inset 0 1px 0 rgba(255,255,255,0.25)`
+                          : 'inset 0 1px 0 rgba(255,255,255,0.2), 0 1px 3px rgba(0,0,0,0.1)',
                       }}
-                    />
+                    >
+                      <span
+                        className="absolute inset-0 rounded-full"
+                        style={{
+                          background: 'linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 50%)',
+                        }}
+                      />
+                    </span>
+                    {selected && (
+                      <span className="absolute inset-0 flex items-center justify-center">
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/90 shadow-sm">
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5.5L4 7.5L8 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ color: opt.swatch[1] }} /></svg>
+                        </span>
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -652,7 +670,7 @@ export default function SettingsPage({
 
         {/* Right: single tabbed card for CRUD */}
         <div id="crm-settings-inventory-types" className="scroll-mt-24">
-        <Card>
+        <div className="glass-card p-6 md:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider pb-3">
             <div>
               <h2 className="font-display text-xl font-semibold text-fg">Order & Company Options</h2>
@@ -979,7 +997,7 @@ export default function SettingsPage({
               />
             ) : null}
           </div>
-        </Card>
+        </div>
         </div>
       </div>
 

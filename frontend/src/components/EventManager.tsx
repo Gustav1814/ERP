@@ -541,7 +541,7 @@ export function EventManager({
     <div className={`flex flex-col gap-0 ${className}`}>
 
       {/* ══ TOOLBAR — glass container wrapping everything ══ */}
-      <div className="calendar-card">
+      <div className="glass-card overflow-hidden">
 
         {/* Row 1: Navigation + View switcher + New button */}
         <div className="flex flex-col gap-3 border-b border-white/[0.06] px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
