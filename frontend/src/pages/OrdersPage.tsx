@@ -200,8 +200,6 @@ function completedDateFromPayload(crm: Record<string, unknown> | null | undefine
   return String(raw).trim();
 }
 
-const STATUS_FILTERS: Array<{ key: 'all'; label: string }> = [{ key: 'all', label: 'All' }];
-
 const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
   label: string;
   value: ErpOrderStatus;
@@ -253,7 +251,6 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
   }, [companies]);
 
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]['key']>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(() => parseOrdersDetailIdFromHash(listRoute));
   const [fetchedOrder, setFetchedOrder] = useState<OrderRow | null>(null);
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
@@ -301,13 +298,12 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return queueRows.filter((r) => {
-      if (status !== 'all' && r.status !== status) return false;
       if (!q) return true;
       const companyName = String(r.company_name ?? '').toLowerCase();
       const sourceOrderId = String(r.source_order_id ?? '').toLowerCase();
       return companyName.includes(q) || sourceOrderId.includes(q);
     });
-  }, [search, status, queueRows]);
+  }, [search, queueRows]);
 
   const dockMetricsCards = useMemo(() => {
     if (!queueNavId) return null;
@@ -331,7 +327,7 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
     setPageSize: setOrdersPageSize,
     totalItems: ordersTotal,
     pagedItems: pagedOrders,
-  } = useClientPagination(filtered, [search, status, queueStatusFilter]);
+  } = useClientPagination(filtered, [search, queueStatusFilter]);
 
   const selectedOrder = useMemo(
     () =>
@@ -891,29 +887,16 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
                 </button>
               </div>
             ) : null}
-            <button
-              type="button"
-              onClick={() => setIsCreateModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-lg shadow-accent/30 transition-colors hover:bg-accent/90"
-            >
-              <Plus size={14} />
-              New Order
-            </button>
-            <div className="flex flex-wrap gap-1 rounded-xl border border-divider bg-subtle p-1">
-              {STATUS_FILTERS.map((s) => (
-                <button
-                  key={s.key}
-                  onClick={() => setStatus(s.key)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                    status === s.key
-                      ? 'bg-accent text-white shadow-lg shadow-accent/30'
-                      : 'text-muted hover:text-fg'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
+            {!queueNavId || !isDockSerializationWorkflowNav(queueNavId) ? (
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-lg shadow-accent/30 transition-colors hover:bg-accent/90"
+              >
+                <Plus size={14} />
+                New Order
+              </button>
+            ) : null}
           </div>
         </div>
 
