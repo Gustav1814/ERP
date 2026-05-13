@@ -19,6 +19,7 @@ import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import { ModalFrame, PageLoader, PaginationBar, Pill, TableCellPopover } from '@/src/components/ui';
+import { DiaTextReveal } from '@/src/components/ui/dia-text-reveal';
 import { useClientPagination } from '@/src/lib/pagination';
 import { erpOrderStatusTone, formatErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
@@ -276,8 +277,13 @@ export default function CompaniesPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="label-mono">Account Management</p>
-          <h1 className="font-display mt-2 text-4xl font-bold leading-tight tracking-tight text-fg">
-            Companies
+          <h1 className="font-display mt-2 text-5xl font-bold leading-none tracking-tight text-fg">
+            <DiaTextReveal
+              text="Companies"
+              textColor="var(--fg)"
+              colors={['var(--accent)', 'var(--sky)', 'var(--fg)']}
+              duration={1.2}
+            />
           </h1>
           <p className="mt-2 max-w-xl text-sm text-muted">
             Browse companies and open a record for details.
@@ -781,8 +787,13 @@ function CompanyDetail({
           </button>
           <div>
             <p className="label-mono">Company #{company.id}</p>
-            <h1 className="font-display mt-1 text-3xl font-bold leading-tight tracking-tight text-fg uppercase">
-              {company.name}
+            <h1 className="font-display mt-1 text-4xl font-bold leading-none tracking-tight text-fg">
+              <DiaTextReveal
+                text={company.name}
+                textColor="var(--fg)"
+                colors={['var(--accent)', 'var(--sky)', 'var(--fg)']}
+                duration={1.2}
+              />
             </h1>
             <p className="mt-1 text-sm text-muted">
               {company.primary_email} · {company.primary_phone}

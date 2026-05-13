@@ -34,6 +34,7 @@ import {
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
 import { PageLoader } from './components/ui';
+import { DiaTextReveal } from './components/ui/dia-text-reveal';
 import {
   getTheme,
   themeToCssVars,
@@ -892,8 +893,13 @@ function DashboardPage({ t, darkMode }) {
       {/* ── Page Header ── */}
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-display text-3xl font-extrabold tracking-tight" style={{ color: t.text }}>
-            Dashboard
+          <h1 className="font-display text-5xl font-bold tracking-tight leading-none">
+            <DiaTextReveal
+              text="Dashboard"
+              textColor={t.text}
+              colors={[t.accent, t.sky ?? t.accent, t.text]}
+              duration={1.2}
+            />
           </h1>
         </div>
         <div className="flex items-center gap-2">

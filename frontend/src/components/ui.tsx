@@ -1,4 +1,5 @@
 import React, { forwardRef, useEffect, useId, useState, type ReactNode } from 'react';
+import { DiaTextReveal } from '@/src/components/ui/dia-text-reveal';
 import { createPortal } from 'react-dom';
 import { MagicCard } from '@/src/components/ui/magic-card';
 import { Check, ChevronLeft, ChevronRight, Copy, LoaderCircle } from 'lucide-react';
@@ -18,15 +19,27 @@ const alignStyles = {
 } as const;
 
 const toneStyles: Record<Tone, string> = {
-  neutral: 'bg-subtle text-muted border border-divider',
-  accent: 'bg-accent/20 text-accent border border-accent/25',
-  emerald: 'bg-emerald/20 text-emerald border border-emerald/25',
-  amber: 'bg-amber/20 text-amber border border-amber/25',
-  rose: 'bg-rose/20 text-rose border border-rose/25',
-  cyan: 'bg-cyan/20 text-cyan border border-cyan/25',
-  pink: 'bg-pink/20 text-pink border border-pink/25',
-  sky: 'bg-sky/20 text-sky border border-sky/25',
-  indigo: 'bg-indigo/20 text-indigo border border-indigo/25',
+  neutral: 'text-muted',
+  accent:  'text-accent',
+  emerald: 'text-emerald',
+  amber:   'text-amber',
+  rose:    'text-rose',
+  cyan:    'text-cyan',
+  pink:    'text-pink',
+  sky:     'text-sky',
+  indigo:  'text-indigo',
+};
+
+const toneDotStyles: Record<Tone, string> = {
+  neutral: 'bg-muted',
+  accent:  'bg-accent',
+  emerald: 'bg-emerald',
+  amber:   'bg-amber',
+  rose:    'bg-rose',
+  cyan:    'bg-cyan',
+  pink:    'bg-pink',
+  sky:     'bg-sky',
+  indigo:  'bg-indigo',
 };
 
 export function Pill({
@@ -43,12 +56,14 @@ export function Pill({
 }) {
   return (
     <span
-      className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold tracking-wide ${nowrap ? 'whitespace-nowrap' : ''} ${toneStyles[tone]} ${className}`}
+      className={`inline-flex max-w-full items-center gap-1.5 ${nowrap ? 'whitespace-nowrap' : ''} ${toneStyles[tone]} ${className}`}
     >
-      {children}
+      <span className={`h-[6px] w-[6px] shrink-0 rounded-full ${toneDotStyles[tone]}`} />
+      <span className="text-[12px] font-medium">{children}</span>
     </span>
   );
 }
+
 
 export function Dot({ tone = 'accent' }: { tone?: Tone }) {
   const color: Record<Tone, string> = {
@@ -186,8 +201,13 @@ export function PageHeader({
             {eyebrow}
           </div>
         ) : null}
-        <h1 className="font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl">
-          {title}
+        <h1 className="font-display text-4xl font-bold tracking-tight leading-none sm:text-5xl">
+          <DiaTextReveal
+            text={title}
+            textColor="var(--fg)"
+            colors={['var(--accent)', 'var(--sky)', 'var(--fg)']}
+            duration={1.2}
+          />
         </h1>
         {description ? (
           <p className="mt-2 max-w-2xl text-[14px] text-muted leading-relaxed">{description}</p>

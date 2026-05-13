@@ -14,7 +14,6 @@ import {
   sortServiceLabelsByCatalogOrder,
   stripEquipmentOnlyServiceLabel,
 } from '@/src/lib/crmManualServices';
-import { normalizeSerializationServices } from '@/src/lib/serializationServices';
 import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
 import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus, orderHasCompletedStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import { flattenErpOrderCurrentStatuses, normalizeErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
@@ -928,14 +927,10 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
           </thead>
           <tbody>
             {pagedOrders.map((r) => {
-              const serializationLabels = normalizeSerializationServices(r.crm_payload_json ?? null);
-              const serviceLabels = [
-                ...stripEquipmentOnlyServiceLabel(
-                  sortServiceLabelsByCatalogOrder(normalizeManualServices(r.crm_payload_json), serviceCatalogOrder),
-                  r.type_of_equipment,
-                ),
-                ...serializationLabels,
-              ];
+              const serviceLabels = stripEquipmentOnlyServiceLabel(
+                sortServiceLabelsByCatalogOrder(normalizeManualServices(r.crm_payload_json), serviceCatalogOrder),
+                r.type_of_equipment,
+              );
               const serviceText = serviceLabels.join(' · ');
               const servicePreview =
                 serviceLabels.length > 2
