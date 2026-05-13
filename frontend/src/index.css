@@ -480,6 +480,23 @@ table tbody tr:hover td {
   }
 }
 
+/* ─── VIEW TRANSITION — Animated Theme Toggle ─── */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
+[data-magicui-theme-vt="active"]::view-transition-new(root) {
+  clip-path: var(--magicui-theme-vt-clip-from, circle(0px at 50% 50%));
+  animation-duration: var(--magicui-theme-toggle-vt-duration, 400ms) !important;
+}
+
 /* ─── CHART GLOW ─── */
 .recharts-bar-rectangle rect { filter: drop-shadow(0 1px 3px color-mix(in srgb, var(--accent) 20%, transparent)); }
 .recharts-pie-sector path { filter: drop-shadow(0 1px 4px rgba(0,0,0,0.15)); }

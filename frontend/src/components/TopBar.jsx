@@ -10,19 +10,12 @@ export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }
       <div className="flex items-center gap-2">
         {/* Theme Toggle */}
         <AnimatedThemeToggler
-          isDark={darkMode}
-          onToggle={() => setDarkMode((v) => !v)}
-          variant="circle"
-          duration={500}
-          className="flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 hover:scale-105"
-          style={{
-            borderColor: t.glassBorder,
-            color: t.textSecondary,
-            background: t.inputBg,
-            boxShadow: `inset 0 1px 0 ${t.cardShine}`,
-            backdropFilter: 'blur(10px)',
-          }}
-          title={darkMode ? 'Light mode' : 'Dark mode'}
+          darkMode={darkMode}
+          setDarkMode={setDarkMode}
+          glassBorder={t.glassBorder}
+          inputBg={t.inputBg}
+          cardShine={t.cardShine}
+          textSecondary={t.textSecondary}
         />
 
 

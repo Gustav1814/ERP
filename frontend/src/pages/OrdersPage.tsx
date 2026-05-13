@@ -845,7 +845,7 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
         </ModalFrame>
       )}
 
-      <Card padded={false}>
+      <div className="glass-card rounded-[20px]">
         <div
           className={`flex flex-col gap-3 border-b border-divider p-5 ${
             queueNavId && isDockSerializationWorkflowNav(queueNavId)
@@ -1051,7 +1051,7 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
         />
           </>
         )}
-      </Card>
+      </div>
 
       {statusDialogOrder ? (
         <ModalFrame

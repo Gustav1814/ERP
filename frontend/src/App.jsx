@@ -50,6 +50,7 @@ import IdempotencyPage from './pages/IdempotencyPage';
 import PushStatusPage from './pages/PushStatusPage';
 import FieldMappingPage from './pages/FieldMappingPage';
 import SettingsPage from './pages/SettingsPage';
+import CalendarPage from './pages/CalendarPage';
 import LoginPage from './pages/LoginPage';
 import UserManagementPage from './pages/UserManagementPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
@@ -104,6 +105,7 @@ function getActiveNavFromHash() {
     'push',
     'mapping',
     'settings',
+    'calendar',
   ]);
   return validRoutes.has(section) ? section : DEFAULT_NAV;
 }
@@ -162,8 +164,8 @@ function KpiCard({ card, t, darkMode, index }) {
       glowFrom={card.color || t.accent}
       glowTo={t.chartB}
       gradientFrom={`${card.color || t.accent}40`}
-      gradientTo={`${t.chartB}30`}
-      glowOpacity={darkMode ? 0.6 : 0.35}
+      gradientTo={`${t.chartB}28`}
+      glowOpacity={darkMode ? 0.55 : 0.35}
       isDark={darkMode}
       style={{
         animation: `float-gentle ${6 + index * 0.7}s ease-in-out infinite`,
@@ -171,6 +173,11 @@ function KpiCard({ card, t, darkMode, index }) {
       }}
     >
       <div className="p-5 transition-all duration-300 ease-out motion-safe:hover:scale-[1.02] motion-safe:hover:-translate-y-0.5">
+      <div
+        className="absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-[0.07] blur-2xl transition-opacity duration-500 group-hover:opacity-[0.14]"
+        style={{ backgroundColor: card.color || t.accent }}
+      />
+      <div className="relative">
         <div className="flex items-center gap-2">
           {card.icon && (
             <div className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ backgroundColor: `${card.color || t.accent}15` }}>
@@ -211,6 +218,7 @@ function KpiCard({ card, t, darkMode, index }) {
             </AreaChart>
           </ResponsiveContainer>
         </div>
+      </div>
       </div>
     </MagicCard>
   );
@@ -452,7 +460,7 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
-    
+
     // Apply theme variables globally so that portals (like modals) receive them
     document.documentElement.setAttribute('data-erp-theme', darkMode ? 'dark' : 'light');
     Object.entries(cssVars).forEach(([key, value]) => {
@@ -573,6 +581,8 @@ export default function App() {
         return <PushStatusPage />;
       case 'mapping':
         return <FieldMappingPage />;
+      case 'calendar':
+        return <CalendarPage />;
       case 'settings':
         return <SettingsPage accentId={accentId} onAccentChange={setAccentId} />;
       default:

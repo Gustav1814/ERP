@@ -446,7 +446,7 @@ export default function ScheduledPage() {
 
       <DockWorkflowAnimatedKpiCards cards={metrics} />
 
-      <Card padded={false}>
+      <div className="glass-card rounded-[20px]">
         <div className="flex flex-col gap-3 border-b border-divider p-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-1 items-center gap-2 rounded-xl border border-divider bg-subtle px-3">
             <Search size={14} className="text-muted" />
@@ -609,7 +609,7 @@ export default function ScheduledPage() {
             />
           </>
         )}
-      </Card>
+      </div>
 
       {statusDialogOrder ? (
         <ModalFrame

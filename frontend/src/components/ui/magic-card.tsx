@@ -1,38 +1,36 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import {
-  motion,
-  useMotionTemplate,
-  useMotionValue,
-  useSpring,
-} from 'motion/react';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { motion, useMotionTemplate, useMotionValue, useSpring } from 'motion/react';
 import { clsx } from 'clsx';
 
 interface MagicCardProps {
   children?: React.ReactNode;
   className?: string;
-  /** Mouse-follow spotlight size in px */
+  style?: React.CSSProperties;
+  onClick?: React.MouseEventHandler<HTMLDivElement>;
+  role?: string;
+  'aria-modal'?: boolean | 'true' | 'false';
+  'aria-label'?: string;
   gradientSize?: number;
-  /** Orb glow start color (uses theme accent by default) */
+  gradientFrom?: string;
+  gradientTo?: string;
   glowFrom?: string;
-  /** Orb glow end color (uses theme secondary by default) */
   glowTo?: string;
   glowAngle?: number;
   glowSize?: number;
   glowBlur?: number;
   glowOpacity?: number;
-  /** Whether the app is in dark mode — affects blend mode */
   isDark?: boolean;
-  /** Border gradient start color */
-  gradientFrom?: string;
-  /** Border gradient end color */
-  gradientTo?: string;
-  style?: React.CSSProperties;
 }
 
 export function MagicCard({
   children,
   className,
-  gradientSize = 200,
+  style,
+  onClick,
+  role,
+  'aria-modal': ariaModal,
+  'aria-label': ariaLabel,
+  gradientSize = 220,
   gradientFrom = 'var(--accent)',
   gradientTo = 'var(--indigo)',
   glowFrom = 'var(--accent)',
@@ -40,24 +38,21 @@ export function MagicCard({
   glowAngle = 90,
   glowSize = 320,
   glowBlur = 55,
-  glowOpacity = 0.55,
+  glowOpacity = 0.5,
   isDark = false,
-  style,
 }: MagicCardProps) {
   const mouseX = useMotionValue(-gradientSize);
   const mouseY = useMotionValue(-gradientSize);
-
   const orbX = useSpring(mouseX, { stiffness: 250, damping: 30, mass: 0.6 });
   const orbY = useSpring(mouseY, { stiffness: 250, damping: 30, mass: 0.6 });
   const orbVisible = useSpring(0, { stiffness: 300, damping: 35 });
-
   const glowOpacityRef = useRef(glowOpacity);
+
   useEffect(() => { glowOpacityRef.current = glowOpacity; }, [glowOpacity]);
 
   const reset = useCallback(
     (reason: 'enter' | 'leave' | 'global' | 'init' = 'leave') => {
-      if (reason === 'enter') orbVisible.set(glowOpacityRef.current);
-      else orbVisible.set(0);
+      orbVisible.set(reason === 'enter' ? glowOpacityRef.current : 0);
     },
     [orbVisible],
   );
@@ -91,16 +86,17 @@ export function MagicCard({
 
   return (
     <motion.div
-      className={clsx(
-        'group relative isolate overflow-hidden rounded-[inherit]',
-        className,
-      )}
+      className={clsx('group relative isolate overflow-hidden rounded-[inherit]', className)}
       onPointerMove={handlePointerMove}
       onPointerLeave={() => reset('leave')}
       onPointerEnter={() => reset('enter')}
+      onClick={onClick}
+      role={role}
+      aria-modal={ariaModal}
+      aria-label={ariaLabel}
       style={style}
     >
-      {/* Animated border overlay — 1px ring using mask, never touches card background */}
+      {/* Animated 1px border ring — mask punches out interior so only border shows */}
       <motion.div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-10 rounded-[inherit]"
@@ -112,7 +108,7 @@ export function MagicCard({
           maskComposite: 'exclude',
         }}
       />
-      {/* Orb glow that follows cursor */}
+      {/* Cursor-following orb glow */}
       <motion.div
         aria-hidden="true"
         className="pointer-events-none absolute z-20"

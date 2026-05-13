@@ -1,7 +1,6 @@
-import { forwardRef, useEffect, useId, useState, type ReactNode } from 'react';
+import React, { forwardRef, useEffect, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MagicCard } from '@/src/components/ui/magic-card';
-import { Meteors } from '@/src/components/ui/meteors';
 import { Check, ChevronLeft, ChevronRight, Copy, LoaderCircle } from 'lucide-react';
 import {
   getPageRange,
@@ -76,7 +75,9 @@ export function Card({
   padded?: boolean;
 }) {
   return (
-    <div className={`glass-card ${padded ? 'p-6 md:p-7' : ''} ${className}`}>{children}</div>
+    <MagicCard className={`glass-card rounded-[20px] ${padded ? 'p-6 md:p-7' : ''} ${className}`}>
+      {children}
+    </MagicCard>
   );
 }
 
@@ -104,14 +105,15 @@ export function ModalFrame({
       ) : (
         <div className="modal-backdrop absolute inset-0" aria-hidden />
       )}
-      <div
+      <MagicCard
         className={`modal-panel animate-modal-in relative z-10 max-h-[min(90vh,48rem)] w-full overflow-y-auto ${panelClassName}`}
+        glowOpacity={0.45}
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
       >
         {children}
-      </div>
+      </MagicCard>
     </div>
   );
 }
@@ -136,12 +138,13 @@ export const ModalFrameSplit = forwardRef<
         ref={ref}
         className={`fixed inset-0 ${shellZClass} flex items-center justify-center p-4 pointer-events-none`}
       >
-        <div
+        <MagicCard
           className={`modal-panel animate-modal-in pointer-events-auto relative max-h-[min(90vh,48rem)] w-full overflow-y-auto ${panelClassName}`}
+          glowOpacity={0.45}
           onClick={(e) => e.stopPropagation()}
         >
           {children}
-        </div>
+        </MagicCard>
       </div>
     </>
   );
@@ -214,54 +217,42 @@ export function KpiTile({
     sky: 'text-sky border-sky/25',
     indigo: 'text-indigo border-indigo/25',
   };
-  const toneColor: Record<Tone, string> = {
-    neutral: 'var(--divider)',
-    accent:  'var(--accent)',
-    emerald: 'var(--emerald)',
-    amber:   'var(--amber)',
-    rose:    'var(--rose)',
-    cyan:    'var(--cyan)',
-    pink:    'var(--pink)',
-    sky:     'var(--sky)',
-    indigo:  'var(--indigo)',
-  };
   const toneGlow: Record<Tone, [string, string]> = {
-    neutral: ['var(--divider)', 'var(--muted)'],
-    accent:  ['var(--accent)', 'var(--indigo)'],
-    emerald: ['var(--emerald)', 'var(--accent)'],
-    amber:   ['var(--amber)', 'var(--rose)'],
-    rose:    ['var(--rose)', 'var(--amber)'],
-    cyan:    ['var(--cyan)', 'var(--sky)'],
-    pink:    ['var(--pink)', 'var(--indigo)'],
-    sky:     ['var(--sky)', 'var(--cyan)'],
-    indigo:  ['var(--indigo)', 'var(--pink)'],
+    neutral: ['var(--divider)',  'var(--muted)'],
+    accent:  ['var(--accent)',   'var(--indigo)'],
+    emerald: ['var(--emerald)',  'var(--accent)'],
+    amber:   ['var(--amber)',    'var(--rose)'],
+    rose:    ['var(--rose)',     'var(--amber)'],
+    cyan:    ['var(--cyan)',     'var(--sky)'],
+    pink:    ['var(--pink)',     'var(--indigo)'],
+    sky:     ['var(--sky)',      'var(--cyan)'],
+    indigo:  ['var(--indigo)',   'var(--pink)'],
   };
   return (
     <MagicCard
       className="glass-card group rounded-[20px] transition-all duration-300 hover:scale-[1.02]"
       glowFrom={toneGlow[tone][0]}
       glowTo={toneGlow[tone][1]}
-      gradientFrom={`${toneGlow[tone][0]}38`}
+      gradientFrom={`${toneGlow[tone][0]}40`}
       gradientTo={`${toneGlow[tone][1]}28`}
       glowOpacity={0.45}
     >
-      <Meteors number={4} minDuration={4} maxDuration={9} color={toneColor[tone]} />
       <div className="p-6">
-      <div
-        className={`pointer-events-none absolute -left-12 -top-12 h-44 w-44 rounded-full bg-gradient-to-br ${toneBg[tone]} to-transparent blur-3xl opacity-60 transition-opacity duration-500 group-hover:opacity-80`}
-      />
-      <div className="relative flex items-start justify-between">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted opacity-70">{label}</div>
-        {icon ? (
-          <div className={`flex h-9 w-9 items-center justify-center rounded-xl border bg-subtle ${toneIcon[tone]}`}>
-            {icon}
-          </div>
+        <div
+          className={`pointer-events-none absolute -left-12 -top-12 h-44 w-44 rounded-full bg-gradient-to-br ${toneBg[tone]} to-transparent blur-3xl opacity-60 transition-opacity duration-500 group-hover:opacity-80`}
+        />
+        <div className="relative flex items-start justify-between">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted opacity-70">{label}</div>
+          {icon ? (
+            <div className={`flex h-9 w-9 items-center justify-center rounded-xl border bg-subtle ${toneIcon[tone]}`}>
+              {icon}
+            </div>
+          ) : null}
+        </div>
+        <div className="relative mt-5 font-display text-3xl font-bold leading-none text-fg tracking-tight">{value}</div>
+        {delta ? (
+          <div className="relative mt-2 text-[12px] text-muted font-medium">{delta}</div>
         ) : null}
-      </div>
-      <div className="relative mt-5 font-display text-3xl font-bold leading-none text-fg tracking-tight">{value}</div>
-      {delta ? (
-        <div className="relative mt-2 text-[12px] text-muted font-medium">{delta}</div>
-      ) : null}
       </div>
     </MagicCard>
   );
