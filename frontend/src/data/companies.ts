@@ -48,8 +48,13 @@ export type ErpOrder = {
   message?: string;
   start_date: string;
   pickup_date: string;
+  /** Set when the order first enters serialization_pending (picked up). */
+  serialization_pending_at?: string | null;
+  /** Wall time when marked picked up / serialization pending. */
+  picked_up_at?: string | null;
   attachments: string[];
   created_at: string;
+  updated_at?: string;
   detail_rows: OrderDetailRow[];
 };
 

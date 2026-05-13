@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronRight, Copy, Download, Filter, Plus, Search, X, Building2, User, Mail, Phone, MapPin } from 'lucide-react';
+import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
@@ -18,10 +18,23 @@ import { normalizeSerializationServices } from '@/src/lib/serializationServices'
 import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
 import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus, orderHasCompletedStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import { flattenErpOrderCurrentStatuses, normalizeErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
-import { queuePageDescription, queuePageTitle, queueStatusFilterForNav } from '@/src/lib/queueNav';
+import {
+  isDockSerializationWorkflowNav,
+  queuePageDescription,
+  queuePageTitle,
+  queueStatusFilterForNav,
+  serializationWorkflowKpiVariantFromNav,
+} from '@/src/lib/queueNav';
 import {
   computeVolumeLbsFromOrderPayload,
 } from '@/src/lib/orderInventoryVolume';
+import {
+  buildDockWorkflowMetricsCards,
+  buildSerializationWorkflowQueueMetricsCards,
+  startOfDay,
+} from '@/src/lib/dockWorkflowMetrics';
+import { DockWorkflowAnimatedKpiCards } from '@/src/components/dock/DockWorkflowAnimatedKpiCards';
+import { PickupCalendar } from '@/src/components/dock/PickupCalendar';
 
 type OrderRow = ErpOrder & {
   company_name: string;
@@ -59,6 +72,9 @@ function buildOrderRow(order: any, company: any): OrderRow {
     qualify_status: String(order?.qualify_status ?? 'pending'),
     start_date: String(order?.start_date ?? ''),
     pickup_date: String(order?.pickup_date ?? ''),
+    serialization_pending_at: order?.serialization_pending_at != null ? String(order.serialization_pending_at) : undefined,
+    picked_up_at: order?.picked_up_at != null ? String(order.picked_up_at) : undefined,
+    updated_at: order?.updated_at != null ? String(order.updated_at) : undefined,
     services: stripEquipmentOnlyServiceLabel(
       normalizeManualServices(order?.crm_payload_json ?? null),
       String(order?.type_of_equipment ?? ''),
@@ -186,6 +202,17 @@ function completedDateFromPayload(crm: Record<string, unknown> | null | undefine
 
 const STATUS_FILTERS: Array<{ key: 'all'; label: string }> = [{ key: 'all', label: 'All' }];
 
+const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
+  label: string;
+  value: ErpOrderStatus;
+}> = [
+  { label: 'Picked Up', value: 'serialization_pending' },
+  { label: 'Serialization In Progress', value: 'serialization_in_progress' },
+  { label: 'Serialization Completed', value: 'serialization_completed' },
+];
+
+type SerializationViewMode = 'table' | 'calendar';
+
 /** `#/orders/123` or `#/dock-scheduled/123` → detail id; list routes → null. */
 function parseOrdersDetailIdFromHash(listRoute = 'orders'): number | null {
   if (typeof window === 'undefined') return null;
@@ -249,6 +276,13 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
     pickup_date: '',
     source_order_id: '',
   });
+  const [serializationViewMode, setSerializationViewMode] = useState<SerializationViewMode>('calendar');
+  const [serializationCalendarMonth, setSerializationCalendarMonth] = useState(() => startOfDay(new Date()));
+  const serializationStatusSelectId = useId();
+  const [statusDialogOrder, setStatusDialogOrder] = useState<OrderRow | null>(null);
+  const [statusSelectValue, setStatusSelectValue] = useState<ErpOrderStatus | ''>('');
+  const [statusPatchSaving, setStatusPatchSaving] = useState(false);
+  const [statusPatchError, setStatusPatchError] = useState('');
 
   useEffect(() => {
     const syncFromHash = () => setSelectedOrderId(parseOrdersDetailIdFromHash(listRoute));
@@ -256,20 +290,39 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, [listRoute]);
 
+  const queueRows = useMemo(() => {
+    if (!queueStatusFilter) return rows;
+    return rows.filter((r) => {
+      const statusLabels = r.statuses?.length ? r.statuses : [r.status];
+      return statusLabels.includes(queueStatusFilter);
+    });
+  }, [rows, queueStatusFilter]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (queueStatusFilter) {
-        const statusLabels = r.statuses?.length ? r.statuses : [r.status];
-        if (!statusLabels.includes(queueStatusFilter)) return false;
-      }
+    return queueRows.filter((r) => {
       if (status !== 'all' && r.status !== status) return false;
       if (!q) return true;
       const companyName = String(r.company_name ?? '').toLowerCase();
       const sourceOrderId = String(r.source_order_id ?? '').toLowerCase();
       return companyName.includes(q) || sourceOrderId.includes(q);
     });
-  }, [search, status, rows, queueStatusFilter]);
+  }, [search, status, queueRows]);
+
+  const dockMetricsCards = useMemo(() => {
+    if (!queueNavId) return null;
+    const wfVariant = serializationWorkflowKpiVariantFromNav(queueNavId);
+    if (wfVariant) {
+      return buildSerializationWorkflowQueueMetricsCards(queueRows, {
+        monthFocus: serializationViewMode === 'calendar' ? serializationCalendarMonth : undefined,
+        totalLabel: queuePageTitle(queueNavId),
+        variant: wfVariant,
+      });
+    }
+    return buildDockWorkflowMetricsCards(queueRows, { totalLabel: queuePageTitle(queueNavId) });
+  }, [queueNavId, queueRows, serializationViewMode, serializationCalendarMonth]);
+
+  const totalsScopeRows = queueStatusFilter ? queueRows : rows;
 
   const {
     page: ordersPage,
@@ -278,7 +331,7 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
     setPageSize: setOrdersPageSize,
     totalItems: ordersTotal,
     pagedItems: pagedOrders,
-  } = useClientPagination(filtered, [search, status]);
+  } = useClientPagination(filtered, [search, status, queueStatusFilter]);
 
   const selectedOrder = useMemo(
     () =>
@@ -332,13 +385,64 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
     };
   }, [selectedOrderId, selectedOrder, companiesLoaded, setCompanies]);
 
+  useEffect(() => {
+    if (!statusDialogOrder) return;
+    const allowed = CALENDAR_SERIALIZATION_STATUS_OPTIONS.map((o) => o.value);
+    const cur = statusDialogOrder.current_statuses?.serialization;
+    if (cur && allowed.includes(cur)) {
+      setStatusSelectValue(cur);
+    } else {
+      setStatusSelectValue('');
+    }
+  }, [statusDialogOrder]);
+
+  const applySerializationStatus = async (nextSerialization: ErpOrderStatus) => {
+    if (!statusDialogOrder) return;
+    setStatusPatchSaving(true);
+    setStatusPatchError('');
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${statusDialogOrder.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          current_statuses: {
+            serialization: nextSerialization,
+          },
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          typeof payload?.message === 'string'
+            ? payload.message
+            : payload?.errors && typeof payload.errors === 'object'
+              ? Object.values(payload.errors as Record<string, string[]>).flat().join(' ')
+              : 'Unable to update status.';
+        throw new Error(msg);
+      }
+      const data = payload?.data;
+      if (data && typeof data === 'object') {
+        const companyPayload = (data as { company?: unknown }).company ?? {};
+        setCompanies((prev) => mergeOrderIntoCompanies(prev, data, companyPayload));
+      }
+      setStatusDialogOrder(null);
+    } catch (e) {
+      setStatusPatchError(e instanceof Error ? e.message : 'Unable to update status.');
+    } finally {
+      setStatusPatchSaving(false);
+    }
+  };
+
   const totals = useMemo(() => {
     const now = Date.now();
-    const total = rows.length;
-    const completed = rows.filter((r) =>
+    const total = totalsScopeRows.length;
+    const completed = totalsScopeRows.filter((r) =>
       orderHasCompletedStatus(r.statuses?.length ? r.statuses : [r.status]),
     ).length;
-    const newFromCrm24h = rows.filter((r) => {
+    const newFromCrm24h = totalsScopeRows.filter((r) => {
       const source = String((r as any)?.source_system ?? '').toLowerCase();
       const isCrm = source.includes('crm');
       if (!isCrm) return false;
@@ -347,7 +451,7 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
       return now - createdMs <= 24 * 60 * 60 * 1000;
     }).length;
     return { total, completed, newFromCrm24h };
-  }, [rows]);
+  }, [totalsScopeRows]);
 
   const resetCreateForm = () => {
     setCompanyMode('existing');
@@ -523,11 +627,15 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
         description={queueNavId ? queuePageDescription() : 'View, search, and manage orders.'}
       />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <KpiTile label="Total orders" value={String(totals.total)} tone="accent" />
-        <KpiTile label="Completed" value={String(totals.completed)} tone="emerald" />
-        <KpiTile label="New (24h)" value={String(totals.newFromCrm24h)} tone="amber" />
-      </div>
+      {dockMetricsCards ? (
+        <DockWorkflowAnimatedKpiCards cards={dockMetricsCards} />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <KpiTile label="Total orders" value={String(totals.total)} tone="accent" />
+          <KpiTile label="Completed" value={String(totals.completed)} tone="emerald" />
+          <KpiTile label="New (24h)" value={String(totals.newFromCrm24h)} tone="amber" />
+        </div>
+      )}
 
       {/* Create Order Modal */}
       {isCreateModalOpen && (
@@ -738,7 +846,13 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
       )}
 
       <Card padded={false}>
-        <div className="flex flex-col gap-3 border-b border-divider p-5 md:flex-row md:items-center md:justify-between">
+        <div
+          className={`flex flex-col gap-3 border-b border-divider p-5 ${
+            queueNavId && isDockSerializationWorkflowNav(queueNavId)
+              ? 'lg:flex-row lg:items-center lg:justify-between'
+              : 'md:flex-row md:items-center md:justify-between'
+          }`}
+        >
           <div className="flex flex-1 items-center gap-2 rounded-xl border border-divider bg-subtle px-3">
             <Search size={14} className="text-muted" />
             <input
@@ -748,7 +862,35 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
               className="w-full bg-transparent py-2.5 text-sm text-fg outline-none placeholder:text-muted"
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {queueNavId && isDockSerializationWorkflowNav(queueNavId) ? (
+              <div className="flex rounded-xl border border-divider bg-subtle p-1">
+                <button
+                  type="button"
+                  onClick={() => setSerializationViewMode('calendar')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    serializationViewMode === 'calendar'
+                      ? 'bg-accent text-white shadow-lg shadow-accent/30'
+                      : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  <LayoutGrid size={14} />
+                  Calendar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSerializationViewMode('table')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    serializationViewMode === 'table'
+                      ? 'bg-accent text-white shadow-lg shadow-accent/30'
+                      : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  <List size={14} />
+                  Table
+                </button>
+              </div>
+            ) : null}
             <button
               type="button"
               onClick={() => setIsCreateModalOpen(true)}
@@ -775,6 +917,20 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
           </div>
         </div>
 
+        {queueNavId && isDockSerializationWorkflowNav(queueNavId) && serializationViewMode === 'calendar' ? (
+          <div className="p-5">
+            <PickupCalendar
+              month={serializationCalendarMonth}
+              onMonthChange={setSerializationCalendarMonth}
+              orders={filtered}
+              onOrderChipClick={(order) => {
+                setStatusPatchError('');
+                setStatusDialogOrder(order as OrderRow);
+              }}
+            />
+          </div>
+        ) : (
+          <>
         <TableShell tableClassName="text-[13px] table-fixed font-medium">
           <thead>
             <tr>
@@ -813,6 +969,11 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
                 key={r.id}
                 className="align-middle transition-colors hover:bg-subtle/60 cursor-pointer"
                 onClick={() => {
+                  if (queueNavId && isDockSerializationWorkflowNav(queueNavId)) {
+                    setStatusPatchError('');
+                    setStatusDialogOrder(r);
+                    return;
+                  }
                   setSelectedOrderId(r.id);
                   navigateOrdersHash(r.id, listRoute);
                 }}
@@ -857,6 +1018,13 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
                     <span className="font-medium text-fg">
                       {fmtDate(completedDateFromPayload(r.crm_payload_json))}
                     </span>
+                    {serializationWorkflowKpiVariantFromNav(queueNavId ?? '') === 'serialization_pending' &&
+                    r.picked_up_at ? (
+                      <>
+                        <span className="font-medium">Picked up:</span>
+                        <span className="font-medium text-fg">{fmtDate(String(r.picked_up_at))}</span>
+                      </>
+                    ) : null}
                   </div>
                 </Td>
                 <Td align="right" className="pr-5">
@@ -881,7 +1049,125 @@ export default function OrdersPage({ queueNavId }: OrdersPageProps = {}) {
           onPageChange={setOrdersPage}
           onPageSizeChange={setOrdersPageSize}
         />
+          </>
+        )}
       </Card>
+
+      {statusDialogOrder ? (
+        <ModalFrame
+          onBackdropClick={() => {
+            if (!statusPatchSaving) setStatusDialogOrder(null);
+          }}
+          panelClassName="max-w-md"
+        >
+          <div className="modal-panel rounded-2xl border border-divider bg-card p-0 shadow-[0_8px_24px_var(--card-shadow)]">
+            <div className="border-b border-divider bg-subtle/70 px-6 py-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-fg">Update status</h2>
+                  <p className="mt-1 text-sm text-muted">
+                    {statusDialogOrder.source_order_id || `ERP-${statusDialogOrder.id}`} ·{' '}
+                    {statusDialogOrder.company_name}
+                  </p>
+                  {statusDialogOrder.current_statuses?.serialization ? (
+                    <p className="mt-2 text-xs text-muted">
+                      Serialization:{' '}
+                      <span className="font-semibold text-fg">
+                        {formatErpOrderStatus(statusDialogOrder.current_statuses.serialization)}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-muted">Serialization: not set yet</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!statusPatchSaving) setStatusDialogOrder(null);
+                  }}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-card hover:text-fg"
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-5 px-6 py-5">
+              {statusPatchError ? (
+                <div className="rounded-lg bg-rose/10 px-3 py-2 text-sm text-rose">{statusPatchError}</div>
+              ) : null}
+
+              <div className="rounded-xl border border-divider bg-subtle/60 p-4">
+                <label htmlFor={serializationStatusSelectId} className="mb-2 block text-sm font-medium text-fg">
+                  New status
+                </label>
+                <select
+                  id={serializationStatusSelectId}
+                  className="input-surface w-full py-2.5 text-sm font-medium"
+                  value={statusSelectValue}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setStatusSelectValue(v === '' ? '' : (v as ErpOrderStatus));
+                    setStatusPatchError('');
+                  }}
+                  disabled={statusPatchSaving}
+                >
+                  <option value="">Select status</option>
+                  {CALENDAR_SERIALIZATION_STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-3 text-xs leading-relaxed text-muted">
+                  Updates the serialization stage for this order. The change is saved on the order record and appears in
+                  the activity log.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={statusPatchSaving || !statusSelectValue}
+                onClick={() => {
+                  if (!statusSelectValue) {
+                    setStatusPatchError('Select a status.');
+                    return;
+                  }
+                  void applySerializationStatus(statusSelectValue);
+                }}
+                className="btn-primary w-full py-2.5 text-sm font-semibold shadow-lg shadow-accent/25"
+              >
+                {statusPatchSaving ? 'Saving…' : 'Save status'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider bg-subtle/40 px-6 py-4">
+              <button
+                type="button"
+                disabled={statusPatchSaving}
+                onClick={() => {
+                  const id = statusDialogOrder.id;
+                  setStatusDialogOrder(null);
+                  setSelectedOrderId(id);
+                  navigateOrdersHash(id, listRoute);
+                }}
+                className="btn-secondary text-sm"
+              >
+                Open full order
+              </button>
+              <button
+                type="button"
+                disabled={statusPatchSaving}
+                onClick={() => setStatusDialogOrder(null)}
+                className="text-sm font-medium text-muted hover:text-fg"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </ModalFrame>
+      ) : null}
     </div>
   );
 }

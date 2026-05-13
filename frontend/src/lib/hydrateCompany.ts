@@ -40,6 +40,9 @@ export function hydrateCompany(company: any): Company {
       qualify_status: order?.qualify_status ?? 'pending',
       start_date: order?.start_date ?? '',
       pickup_date: order?.pickup_date ?? '',
+      serialization_pending_at: order?.serialization_pending_at != null ? String(order.serialization_pending_at) : undefined,
+      picked_up_at: order?.picked_up_at != null ? String(order.picked_up_at) : undefined,
+      updated_at: order?.updated_at != null ? String(order.updated_at) : undefined,
       services: stripEquipmentOnlyServiceLabel(
         normalizeManualServices(order?.crm_payload_json ?? null),
         String(order?.type_of_equipment ?? ''),

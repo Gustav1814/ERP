@@ -37,6 +37,8 @@ class ErpOrder extends Model
         'crm_payload_json',
         'start_date',
         'pickup_date',
+        'serialization_pending_at',
+        'picked_up_at',
     ];
 
     protected $casts = [
@@ -49,6 +51,8 @@ class ErpOrder extends Model
         'current_statuses' => 'array',
         'start_date' => 'date:Y-m-d',
         'pickup_date' => 'date:Y-m-d',
+        'serialization_pending_at' => 'datetime',
+        'picked_up_at' => 'datetime',
     ];
 
     public function company(): BelongsTo

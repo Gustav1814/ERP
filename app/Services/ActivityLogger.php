@@ -14,13 +14,15 @@ class ActivityLogger
         ?int $entityId = null,
         array $metadata = [],
         ?Request $request = null,
+        ?int $actorUserId = null,
     ): void {
         try {
             $req = $request ?? request();
             $user = Auth::user();
+            $resolvedActorId = $actorUserId ?? $user?->id;
 
             ActivityLog::query()->create([
-                'actor_user_id' => $user?->id,
+                'actor_user_id' => $resolvedActorId,
                 'action' => $action,
                 'entity_type' => $entityType,
                 'entity_id' => $entityId,

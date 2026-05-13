@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Crm\IngestOrderRequest;
 use App\Models\Crm\ErpOrder;
 use App\Models\Crm\ErpOrderDetail;
+use App\Services\ActivityLogger;
 use App\Services\Crm\CompanyAccountManagerSyncService;
 use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\ErpOrderStatusService;
@@ -179,7 +180,7 @@ class OrderIngestController extends Controller
             || array_key_exists('serialization_services', $data);
         $actingUser = $request->user();
 
-        DB::transaction(function () use ($order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $actingUser) {
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $actingUser) {
             $services = collect((array) ($data['services'] ?? []))
                 ->map(fn ($s) => trim((string) $s))
                 ->filter()
@@ -373,6 +374,45 @@ class OrderIngestController extends Controller
                 ? (string) $data['status']
                 : $this->orderStatusService->primaryStatus($nextStatuses);
 
+            $encodeCurrent = static function (array $a): string {
+                ksort($a);
+
+                return json_encode($a);
+            };
+            $oldFlatNormalized = $this->orderStatusService->normalize(
+                is_array($order->statuses) ? $order->statuses : [
+                    $order->status instanceof ErpOrderStatus
+                        ? $order->status->value
+                        : (string) ($order->status ?? ErpOrderStatus::Scheduled->value),
+                ],
+            );
+            $statusPayloadChanged = $shouldSyncStatuses && (
+                $encodeCurrent($existingCurrentStatuses) !== $encodeCurrent($nextCurrentStatuses)
+                || json_encode($oldFlatNormalized) !== json_encode($nextStatuses)
+            );
+
+            $serializationPendingAt = $order->serialization_pending_at;
+            $pickedUpAt = $order->picked_up_at;
+            $resolvedPickupDate = array_key_exists('pickup_date', $data)
+                ? $data['pickup_date']
+                : $order->pickup_date;
+            $prevSerialization = $existingCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
+            $nextSerialization = $nextCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
+            if ($shouldSyncStatuses && $nextSerialization === ErpOrderStatus::SerializationPending->value) {
+                if ($prevSerialization !== ErpOrderStatus::SerializationPending->value) {
+                    $serializationPendingAt = now();
+                    $pickedUpAt = now();
+                    if (! array_key_exists('pickup_date', $data) && blank($order->pickup_date)) {
+                        $resolvedPickupDate = now()->toDateString();
+                    }
+                } elseif ($serializationPendingAt === null) {
+                    $serializationPendingAt = now();
+                    if ($pickedUpAt === null) {
+                        $pickedUpAt = now();
+                    }
+                }
+            }
+
             $order->update([
                 'title' => $data['title'] ?? $order->title,
                 'type_of_equipment' => $data['type_of_equipment'] ?? $order->type_of_equipment,
@@ -384,8 +424,10 @@ class OrderIngestController extends Controller
                 'statuses' => $nextStatuses,
                 'current_statuses' => $nextCurrentStatuses,
                 'qualify_status' => $data['qualify_status'] ?? $order->qualify_status,
-                'pickup_date' => $data['pickup_date'] ?? $order->pickup_date,
+                'pickup_date' => array_key_exists('pickup_date', $data) ? $data['pickup_date'] : $resolvedPickupDate,
                 'start_date' => $data['start_date'] ?? $order->start_date,
+                'serialization_pending_at' => $serializationPendingAt,
+                'picked_up_at' => $pickedUpAt,
                 'pickup_address_id' => array_key_exists('pickup_address_id', $data)
                     ? ((int) ($data['pickup_address_id'] ?? 0) ?: null)
                     : $order->pickup_address_id,
@@ -395,6 +437,24 @@ class OrderIngestController extends Controller
                     'inventory_detail' => $normalizedInventoryDetail,
                 ]),
             ]);
+
+            if ($statusPayloadChanged) {
+                ActivityLogger::record(
+                    'erp_order.status_updated',
+                    'erp_order',
+                    (int) $order->id,
+                    [
+                        'source_order_id' => (string) $order->source_order_id,
+                        'erp_order_id' => (int) $order->id,
+                        'from_current_statuses' => $existingCurrentStatuses,
+                        'to_current_statuses' => $nextCurrentStatuses,
+                        'from_statuses' => $oldFlatNormalized,
+                        'to_statuses' => $nextStatuses,
+                    ],
+                    $request,
+                    $actingUser?->id,
+                );
+            }
 
             if ($shouldSyncAccountManager) {
                 $this->accountManagerSync->propagateFromOrder(

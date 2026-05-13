@@ -36,13 +36,24 @@ function trackForStatusValue(status: ErpOrderStatus): ErpOrderWorkflowTrack | nu
   return null;
 }
 
+function serializationWorkflowActive(serializationStatus: ErpOrderStatus | undefined): boolean {
+  if (!serializationStatus) return false;
+  return (
+    serializationStatus === 'serialization_pending' ||
+    serializationStatus === 'serialization_in_progress' ||
+    serializationStatus === 'serialization_completed'
+  );
+}
+
+function hasNonScheduledTrack(out: ErpOrderCurrentStatuses): boolean {
+  return ERP_ORDER_WORKFLOW_TRACKS.some((t) => t !== 'scheduled' && Boolean(out[t]));
+}
+
 export function normalizeErpOrderCurrentStatuses(
   raw: unknown,
   fallbackStatuses?: unknown,
 ): ErpOrderCurrentStatuses {
-  const out: ErpOrderCurrentStatuses = {
-    scheduled: 'scheduled',
-  };
+  const out: ErpOrderCurrentStatuses = {};
 
   const assign = (track: ErpOrderWorkflowTrack, value: unknown) => {
     const status = String(value ?? '').trim().toLowerCase() as ErpOrderStatus;
@@ -58,7 +69,7 @@ export function normalizeErpOrderCurrentStatuses(
     }
   }
 
-  if (Object.keys(out).length <= 1) {
+  if (!hasNonScheduledTrack(out) && fallbackStatuses != null) {
     normalizeErpOrderStatuses(fallbackStatuses).forEach((status) => {
       if (status === 'scheduled') {
         out.scheduled = status;
@@ -69,7 +80,9 @@ export function normalizeErpOrderCurrentStatuses(
     });
   }
 
-  if (!out.scheduled) {
+  if (serializationWorkflowActive(out.serialization)) {
+    delete out.scheduled;
+  } else if (!out.scheduled) {
     out.scheduled = ERP_ORDER_STATUS_DEFAULT;
   }
 
@@ -77,8 +90,10 @@ export function normalizeErpOrderCurrentStatuses(
 }
 
 export function flattenErpOrderCurrentStatuses(current: ErpOrderCurrentStatuses): ErpOrderStatus[] {
+  const serializationActive = serializationWorkflowActive(current.serialization);
   const values: ErpOrderStatus[] = [];
   for (const track of ERP_ORDER_WORKFLOW_TRACKS) {
+    if (track === 'scheduled' && serializationActive) continue;
     const status = current[track];
     if (status) values.push(status);
   }

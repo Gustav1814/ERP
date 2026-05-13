@@ -130,6 +130,7 @@ function getHumanReadableModelName(entityType: string | null): string {
     'App\\Models\\CustomField': 'custom field',
     'Spatie\\Permission\\Models\\Role': 'role',
     'Spatie\\Permission\\Models\\Permission': 'permission',
+    erp_order: 'order',
   };
   
   // Check exact match first
@@ -197,6 +198,13 @@ function getHumanReadableDescription(it: LogItem): string {
     return `${actorName} ${action} company "${entityName || 'Unknown'}"`;
   }
   
+  // ERP CRM order status
+  if (it.action === 'erp_order.status_updated' || it.entity_type === 'erp_order') {
+    const soid = it.metadata?.source_order_id;
+    const oid = it.metadata?.erp_order_id ?? it.entity_id;
+    return `${actorName} updated order status${soid ? ` (${soid})` : oid ? ` (ERP #${oid})` : ''}`;
+  }
+
   // Generic description for other entities
   if (modelName && entityName) {
     return `${actorName} ${action} ${modelName} "${entityName}"`;

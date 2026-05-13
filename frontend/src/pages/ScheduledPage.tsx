@@ -1,22 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import {
-  Area,
-  AreaChart,
-  ResponsiveContainer,
-} from 'recharts';
-import {
-  CalendarDays,
-  CalendarRange,
-  ChevronLeft,
-  ChevronRight,
-  LayoutGrid,
-  List,
-  Search,
-  Truck,
-} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
 import { type Company, type ErpOrder } from '@/src/data/companies';
 import {
   Card,
+  ModalFrame,
   PageHeader,
   PageLoader,
   PaginationBar,
@@ -30,7 +17,8 @@ import { useClientPagination } from '@/src/lib/pagination';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
-import { fetchJson } from '@/src/lib/api';
+import { fetchJson, fetchWithFallback } from '@/src/lib/api';
+import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import {
   normalizeManualServices,
   sortServiceLabelsByCatalogOrder,
@@ -38,11 +26,17 @@ import {
 } from '@/src/lib/crmManualServices';
 import { normalizeSerializationServices } from '@/src/lib/serializationServices';
 import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
-import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus } from '@/src/lib/erpOrderStatus';
+import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import { flattenErpOrderCurrentStatuses, normalizeErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
 import { queuePageDescription, queuePageTitle } from '@/src/lib/queueNav';
 import { orderIsInScheduledQueue, SCHEDULED_QUEUE_NAV_ID } from '@/src/lib/scheduledOrders';
 import { computeVolumeLbsFromOrderPayload } from '@/src/lib/orderInventoryVolume';
+import {
+  buildDockWorkflowMetricsCards,
+  startOfDay,
+} from '@/src/lib/dockWorkflowMetrics';
+import { DockWorkflowAnimatedKpiCards } from '@/src/components/dock/DockWorkflowAnimatedKpiCards';
+import { PickupCalendar } from '@/src/components/dock/PickupCalendar';
 
 type OrderRow = ErpOrder & {
   company_name: string;
@@ -53,18 +47,50 @@ type OrderRow = ErpOrder & {
 
 type ViewMode = 'table' | 'calendar';
 
-type KpiCardConfig = {
+const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
   label: string;
-  value: number;
-  tone: 'accent' | 'emerald' | 'amber' | 'sky';
-  icon: typeof Truck;
-  points: Array<{ y: number }>;
-};
+  value: ErpOrderStatus;
+}> = [
+  { label: 'Picked Up', value: 'serialization_pending' },
+  { label: 'Serialization In Progress', value: 'serialization_in_progress' },
+  { label: 'Serialization Completed', value: 'serialization_completed' },
+];
 
 function orderIdsMatch(left: unknown, right: unknown): boolean {
   const a = Number(left);
   const b = Number(right);
   return Number.isFinite(a) && Number.isFinite(b) && a > 0 && a === b;
+}
+
+function mergeOrderIntoCompanies(companies: Company[], orderData: any, companyData: any): Company[] {
+  const companyId = Number(orderData?.company_id ?? companyData?.id ?? 0);
+  if (!Number.isFinite(companyId) || companyId <= 0) return companies;
+
+  const hydratedCompany = hydrateCompany({
+    ...companyData,
+    id: companyId,
+    orders: [orderData],
+  });
+  const hydratedOrder = hydratedCompany.orders[0];
+  if (!hydratedOrder) return companies;
+
+  const companyIndex = companies.findIndex((company) => company.id === companyId);
+  if (companyIndex < 0) {
+    return [...companies, hydratedCompany];
+  }
+
+  const existingCompany = companies[companyIndex];
+  const orderIndex = existingCompany.orders.findIndex((order) => orderIdsMatch(order.id, hydratedOrder.id));
+  const nextOrders =
+    orderIndex < 0
+      ? [...existingCompany.orders, hydratedOrder]
+      : existingCompany.orders.map((order, index) =>
+          index === orderIndex ? { ...order, ...hydratedOrder } : order,
+        );
+
+  return companies.map((company, index) =>
+    index === companyIndex ? { ...company, ...hydratedCompany, orders: nextOrders } : company,
+  );
 }
 
 function toPanelCompany(raw: any): Company {
@@ -110,6 +136,8 @@ function buildOrderRow(order: any, company: any): OrderRow {
     qualify_status: String(order?.qualify_status ?? 'pending'),
     start_date: String(order?.start_date ?? ''),
     pickup_date: String(order?.pickup_date ?? ''),
+    serialization_pending_at: order?.serialization_pending_at != null ? String(order.serialization_pending_at) : undefined,
+    picked_up_at: order?.picked_up_at != null ? String(order.picked_up_at) : undefined,
     services: stripEquipmentOnlyServiceLabel(
       normalizeManualServices(order?.crm_payload_json ?? null),
       String(order?.type_of_equipment ?? ''),
@@ -143,368 +171,6 @@ function fmtDate(d: string) {
   return date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
 }
 
-function pickupDateKey(value: string): string | null {
-  const raw = String(value ?? '').trim();
-  if (!raw) return null;
-  const isoPrefix = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
-  if (isoPrefix) return isoPrefix[1];
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) return null;
-  return dateKeyLocal(date);
-}
-
-function dateKeyLocal(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function startOfDay(date: Date): Date {
-  const next = new Date(date);
-  next.setHours(0, 0, 0, 0);
-  return next;
-}
-
-function isSameDay(left: Date, right: Date): boolean {
-  return left.getFullYear() === right.getFullYear()
-    && left.getMonth() === right.getMonth()
-    && left.getDate() === right.getDate();
-}
-
-function buildSparkline(values: number[]): Array<{ y: number }> {
-  if (values.length === 0) {
-    return [{ y: 0 }, { y: 0 }, { y: 0 }, { y: 0 }, { y: 0 }, { y: 0 }];
-  }
-  return values.map((value) => ({ y: value }));
-}
-
-function isSameMonth(left: Date, right: Date): boolean {
-  return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth();
-}
-
-function isPickupInMonth(pickupDate: string, month: Date): boolean {
-  const key = pickupDateKey(pickupDate);
-  if (!key) return false;
-  const [year, monthValue] = key.split('-').map(Number);
-  return year === month.getFullYear() && monthValue === month.getMonth() + 1;
-}
-
-function startOfWeek(date: Date): Date {
-  const next = startOfDay(date);
-  next.setDate(next.getDate() - next.getDay());
-  return next;
-}
-
-function endOfWeekExclusive(date: Date): Date {
-  const end = startOfWeek(date);
-  end.setDate(end.getDate() + 7);
-  return end;
-}
-
-function buildScheduledMetricsCards(
-  sourceRows: OrderRow[],
-  options: { monthFocus?: Date } = {},
-): KpiCardConfig[] {
-  const monthFocus = options.monthFocus;
-  const today = startOfDay(new Date());
-  const viewingCurrentMonth = monthFocus != null && isSameMonth(today, monthFocus);
-  const weekStart = startOfWeek(today);
-  const weekEnd = endOfWeekExclusive(today);
-
-  const rowsInMonth =
-    monthFocus == null
-      ? sourceRows
-      : sourceRows.filter((row) => isPickupInMonth(row.pickup_date, monthFocus));
-
-  const last7Days = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(today);
-    date.setDate(date.getDate() - (6 - index));
-    return dateKeyLocal(date);
-  });
-
-  const pickupsByDay = new Map<string, number>(last7Days.map((key) => [key, 0]));
-  let pickupsToday = 0;
-  let pickupsThisWeek = 0;
-
-  sourceRows.forEach((row) => {
-    const key = pickupDateKey(row.pickup_date);
-    if (!key) return;
-
-    const pickupDate = startOfDay(new Date(key));
-    if (monthFocus == null) {
-      if (isSameDay(pickupDate, today)) pickupsToday += 1;
-      const rollingWeekEnd = new Date(today);
-      rollingWeekEnd.setDate(rollingWeekEnd.getDate() + 7);
-      if (pickupDate >= today && pickupDate < rollingWeekEnd) pickupsThisWeek += 1;
-      if (pickupsByDay.has(key)) {
-        pickupsByDay.set(key, (pickupsByDay.get(key) ?? 0) + 1);
-      }
-      return;
-    }
-
-    if (!isPickupInMonth(row.pickup_date, monthFocus)) return;
-
-    if (viewingCurrentMonth && isSameDay(pickupDate, today)) pickupsToday += 1;
-    if (viewingCurrentMonth && pickupDate >= weekStart && pickupDate < weekEnd) pickupsThisWeek += 1;
-  });
-
-  let pickupSeries: number[];
-  let totalSeries: number[];
-
-  if (monthFocus == null) {
-    pickupSeries = last7Days.map((key) => pickupsByDay.get(key) ?? 0);
-    totalSeries = last7Days.map((_, index) =>
-      Math.max(1, Math.round(sourceRows.length * (0.72 + index * 0.04))),
-    );
-  } else {
-    const daysInMonth = new Date(monthFocus.getFullYear(), monthFocus.getMonth() + 1, 0).getDate();
-    const monthCounts = Array.from({ length: daysInMonth }, (_, index) => {
-      const key = dateKeyLocal(new Date(monthFocus.getFullYear(), monthFocus.getMonth(), index + 1));
-      return rowsInMonth.filter((row) => pickupDateKey(row.pickup_date) === key).length;
-    });
-    pickupSeries = monthCounts.slice(-7);
-    totalSeries = monthCounts.length > 7
-      ? monthCounts.slice(0, 7)
-      : monthCounts.length > 0
-        ? monthCounts
-        : [0];
-  }
-
-  const scheduledCount = monthFocus == null ? sourceRows.length : rowsInMonth.length;
-
-  return [
-    {
-      label: 'Scheduled orders',
-      value: scheduledCount,
-      tone: 'accent',
-      icon: Truck,
-      points: buildSparkline(totalSeries),
-    },
-    {
-      label: 'Pickups this week',
-      value: pickupsThisWeek,
-      tone: 'sky',
-      icon: CalendarRange,
-      points: buildSparkline(pickupSeries),
-    },
-    {
-      label: 'Pickups today',
-      value: pickupsToday,
-      tone: 'emerald',
-      icon: CalendarDays,
-      points: buildSparkline(pickupSeries.slice(-4)),
-    },
-  ];
-}
-
-function AnimatedKpiCard({ card, index }: { card: KpiCardConfig; index: number }) {
-  const Icon = card.icon;
-  const gradientId = `scheduled-kpi-${index}`;
-  const toneColor: Record<KpiCardConfig['tone'], string> = {
-    accent: 'var(--accent)',
-    emerald: 'var(--emerald)',
-    amber: 'var(--amber)',
-    sky: 'var(--sky)',
-  };
-
-  return (
-    <div
-      className="glass-card kpi-float-animated group relative overflow-hidden rounded-2xl p-5 scheduled-kpi-enter"
-      style={{
-        animation: `float-gentle ${6 + index * 0.7}s ease-in-out infinite, scheduled-fade-up 0.55s ease-out forwards`,
-        animationDelay: `${index * 90}ms, ${index * 90}ms`,
-      }}
-    >
-      <motionEnterCardGlow tone={toneColor[card.tone]} />
-      <div className="relative">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-subtle text-accent">
-            <Icon size={16} />
-          </div>
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">{card.label}</span>
-        </div>
-        <motionEnterCardValue>{card.value.toLocaleString()}</motionEnterCardValue>
-        <div className="mt-3 h-10">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={card.points}>
-              <defs>
-                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={toneColor[card.tone]} stopOpacity={0.3} />
-                  <stop offset="100%" stopColor={toneColor[card.tone]} stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <Area dataKey="y" type="monotone" stroke={toneColor[card.tone]} strokeWidth={1.5} fill={`url(#${gradientId})`} />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function motionEnterCardGlow({ tone }: { tone: string }) {
-  return (
-    <div
-      className="absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-[0.08] blur-2xl transition-opacity duration-500 group-hover:opacity-[0.16]"
-      style={{ backgroundColor: tone }}
-    />
-  );
-}
-
-function motionEnterCardValue({ children }: { children: ReactNode }) {
-  return <div className="mt-3 font-display text-3xl font-bold leading-none text-fg">{children}</div>;
-}
-
-const CALENDAR_VISIBLE_ORDERS = 4;
-
-function PickupCalendar({
-  month,
-  onMonthChange,
-  orders,
-  onSelectOrder,
-}: {
-  month: Date;
-  onMonthChange: (next: Date) => void;
-  orders: OrderRow[];
-  onSelectOrder: (orderId: number) => void;
-}) {
-  const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
-  const monthEnd = new Date(month.getFullYear(), month.getMonth() + 1, 0);
-  const startOffset = monthStart.getDay();
-  const daysInMonth = monthEnd.getDate();
-  const today = startOfDay(new Date());
-
-  const ordersByDay = useMemo(() => {
-    const map = new Map<string, OrderRow[]>();
-    orders.forEach((order) => {
-      const key = pickupDateKey(order.pickup_date);
-      if (!key) return;
-      const bucket = map.get(key) ?? [];
-      bucket.push(order);
-      map.set(key, bucket);
-    });
-    return map;
-  }, [orders]);
-
-  const cells: Array<{ key: string; day: number | null; date: Date | null }> = [];
-  for (let i = 0; i < startOffset; i += 1) {
-    cells.push({ key: `pad-${i}`, day: null, date: null });
-  }
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    const date = new Date(month.getFullYear(), month.getMonth(), day);
-    cells.push({ key: dateKeyLocal(date), day, date });
-  }
-
-  return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-divider bg-subtle/70 px-4 py-3 shadow-[inset_0_1px_0_var(--card-shine)]">
-        <button
-          type="button"
-          onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-divider bg-card text-fg transition-colors hover:border-accent/35 hover:bg-accent/10 hover:text-accent"
-          aria-label="Previous month"
-        >
-          <ChevronLeft size={18} strokeWidth={2.25} aria-hidden="true" />
-        </button>
-        <div className="min-w-0 flex-1 text-center">
-          <div className="font-display text-lg font-semibold text-fg">
-            {month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-          </div>
-          <div className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-muted">Pickup schedule</div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-divider bg-card text-fg transition-colors hover:border-accent/35 hover:bg-accent/10 hover:text-accent"
-          aria-label="Next month"
-        >
-          <ChevronRight size={18} strokeWidth={2.25} aria-hidden="true" />
-        </button>
-      </div>
-
-      <div className="overflow-hidden rounded-2xl border border-divider bg-card shadow-[0_8px_24px_var(--card-shadow)]">
-        <div className="grid grid-cols-7 border-b border-divider bg-subtle/80">
-          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label) => (
-            <div key={label} className="px-2 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-muted">
-              {label}
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 gap-px bg-divider/70 p-px">
-          {cells.map((cell) => {
-            if (!cell.date || cell.day == null) {
-              return <div key={cell.key} className="min-h-[8.5rem] bg-subtle/35" />;
-            }
-
-            const key = dateKeyLocal(cell.date);
-            const dayOrders = ordersByDay.get(key) ?? [];
-            const isToday = isSameDay(cell.date, today);
-                        return (
-              <div
-                key={cell.key}
-                className={`flex min-h-[8.5rem] flex-col bg-card p-2 transition-colors ${
-                  isToday ? 'bg-accent/5 ring-1 ring-inset ring-accent/25' : ''
-                }`}
-              >
-                <div className="mb-2 flex items-center justify-between gap-1">
-                  <div
-                    className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-semibold ${
-                      isToday ? 'bg-accent text-white shadow-sm shadow-accent/30' : 'text-muted'
-                    }`}
-                  >
-                    {cell.day}
-                  </div>
-                  {dayOrders.length > 0 ? (
-                    <span className="rounded-full border border-divider bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-muted">
-                      {dayOrders.length}
-                    </span>
-                  ) : null}
-                </div>
-                <CalendarDayOrders dayOrders={dayOrders} onSelectOrder={onSelectOrder} />
-                {dayOrders.length > CALENDAR_VISIBLE_ORDERS ? (
-                  <div className="mt-1 px-1 text-[10px] font-semibold text-accent">
-                    Scroll for more orders
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CalendarDayOrders({
-  dayOrders,
-  onSelectOrder,
-}: {
-  dayOrders: OrderRow[];
-  onSelectOrder: (orderId: number) => void;
-}) {
-  return (
-    <div
-      className={`min-h-0 flex-1 space-y-1 ${
-        dayOrders.length > CALENDAR_VISIBLE_ORDERS ? 'scheduled-calendar-scroll max-h-28 overflow-y-auto pr-0.5' : ''
-      }`}
-    >
-      {dayOrders.map((order) => (
-        <button
-          key={order.id}
-          type="button"
-          onClick={() => onSelectOrder(order.id)}
-          className="block w-full truncate rounded-lg border border-divider bg-subtle/80 px-2 py-1 text-left text-[11px] font-medium text-fg transition-colors hover:border-accent/35 hover:bg-accent/10"
-          title={`${order.source_order_id} · ${order.company_name}`}
-        >
-          {order.source_order_id || `ERP-${order.id}`}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-
 export default function ScheduledPage() {
   const listRoute = SCHEDULED_QUEUE_NAV_ID;
   const { companies, setCompanies, companiesLoaded } = useCompaniesSync();
@@ -516,6 +182,10 @@ export default function ScheduledPage() {
   const [fetchedOrder, setFetchedOrder] = useState<OrderRow | null>(null);
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
   const [orderDetailError, setOrderDetailError] = useState('');
+  const [statusDialogOrder, setStatusDialogOrder] = useState<OrderRow | null>(null);
+  const [statusPatchSaving, setStatusPatchSaving] = useState(false);
+  const [statusPatchError, setStatusPatchError] = useState('');
+  const [statusSelectValue, setStatusSelectValue] = useState<ErpOrderStatus | ''>('');
 
   const rows = useMemo(
     () =>
@@ -528,7 +198,7 @@ export default function ScheduledPage() {
   const scheduledRows = useMemo(
     () =>
       rows.filter((row) =>
-        orderIsInScheduledQueue(row.statuses, row.current_statuses?.scheduled),
+        orderIsInScheduledQueue(row.statuses, row.current_statuses?.scheduled, row.current_statuses?.serialization),
       ),
     [rows],
   );
@@ -609,12 +279,64 @@ export default function ScheduledPage() {
     };
   }, [companiesLoaded, selectedOrder, selectedOrderId]);
 
-  const metrics = useMemo(() => {
-    if (viewMode === 'calendar') {
-      return buildScheduledMetricsCards(filtered, { monthFocus: calendarMonth });
+  useEffect(() => {
+    if (!statusDialogOrder) return;
+    const allowed = CALENDAR_SERIALIZATION_STATUS_OPTIONS.map((o) => o.value);
+    const cur = statusDialogOrder.current_statuses?.serialization;
+    if (cur && allowed.includes(cur)) {
+      setStatusSelectValue(cur);
+    } else {
+      setStatusSelectValue('');
     }
-    return buildScheduledMetricsCards(scheduledRows);
+  }, [statusDialogOrder]);
+
+  const metrics = useMemo(() => {
+    const totalLabel = 'Scheduled orders';
+    if (viewMode === 'calendar') {
+      return buildDockWorkflowMetricsCards(filtered, { monthFocus: calendarMonth, totalLabel });
+    }
+    return buildDockWorkflowMetricsCards(scheduledRows, { totalLabel });
   }, [calendarMonth, filtered, scheduledRows, viewMode]);
+
+  const applySerializationStatus = async (nextSerialization: ErpOrderStatus) => {
+    if (!statusDialogOrder) return;
+    setStatusPatchSaving(true);
+    setStatusPatchError('');
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${statusDialogOrder.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          current_statuses: {
+            serialization: nextSerialization,
+          },
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          typeof payload?.message === 'string'
+            ? payload.message
+            : payload?.errors && typeof payload.errors === 'object'
+              ? Object.values(payload.errors as Record<string, string[]>).flat().join(' ')
+              : 'Unable to update status.';
+        throw new Error(msg);
+      }
+      const data = payload?.data;
+      if (data && typeof data === 'object') {
+        const companyPayload = (data as { company?: unknown }).company ?? {};
+        setCompanies((prev) => mergeOrderIntoCompanies(prev, data, companyPayload));
+      }
+      setStatusDialogOrder(null);
+    } catch (e) {
+      setStatusPatchError(e instanceof Error ? e.message : 'Unable to update status.');
+    } finally {
+      setStatusPatchSaving(false);
+    }
+  };
 
   if (!companiesLoaded) {
     return <PageLoader label="Loading scheduled orders…" layout="screen" />;
@@ -722,11 +444,7 @@ export default function ScheduledPage() {
         description={queuePageDescription()}
       />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {metrics.map((card, index) => (
-          <AnimatedKpiCard key={card.label} card={card} index={index} />
-        ))}
-      </div>
+      <DockWorkflowAnimatedKpiCards cards={metrics} />
 
       <Card padded={false}>
         <div className="flex flex-col gap-3 border-b border-divider p-5 lg:flex-row lg:items-center lg:justify-between">
@@ -771,9 +489,9 @@ export default function ScheduledPage() {
               month={calendarMonth}
               onMonthChange={setCalendarMonth}
               orders={filtered}
-              onSelectOrder={(orderId) => {
-                setSelectedOrderId(orderId);
-                navigateOrdersHash(orderId, listRoute);
+              onOrderChipClick={(order) => {
+                setStatusPatchError('');
+                setStatusDialogOrder(order);
               }}
             />
           </div>
@@ -892,6 +610,122 @@ export default function ScheduledPage() {
           </>
         )}
       </Card>
+
+      {statusDialogOrder ? (
+        <ModalFrame
+          onBackdropClick={() => {
+            if (!statusPatchSaving) setStatusDialogOrder(null);
+          }}
+          panelClassName="max-w-md"
+        >
+          <div className="modal-panel rounded-2xl border border-divider bg-card p-0 shadow-[0_8px_24px_var(--card-shadow)]">
+            <div className="border-b border-divider bg-subtle/70 px-6 py-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-fg">Update status</h2>
+                  <p className="mt-1 text-sm text-muted">
+                    {statusDialogOrder.source_order_id || `ERP-${statusDialogOrder.id}`} · {statusDialogOrder.company_name}
+                  </p>
+                  {statusDialogOrder.current_statuses?.serialization ? (
+                    <p className="mt-2 text-xs text-muted">
+                      Serialization:{' '}
+                      <span className="font-semibold text-fg">
+                        {formatErpOrderStatus(statusDialogOrder.current_statuses.serialization)}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-muted">Serialization: not set yet</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!statusPatchSaving) setStatusDialogOrder(null);
+                  }}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-card hover:text-fg"
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-5 px-6 py-5">
+              {statusPatchError ? (
+                <div className="rounded-lg bg-rose/10 px-3 py-2 text-sm text-rose">{statusPatchError}</div>
+              ) : null}
+
+              <div className="rounded-xl border border-divider bg-subtle/60 p-4">
+                <label htmlFor="scheduled-status-select" className="mb-2 block text-sm font-medium text-fg">
+                  New status
+                </label>
+                <select
+                  id="scheduled-status-select"
+                  className="input-surface w-full py-2.5 text-sm font-medium"
+                  value={statusSelectValue}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setStatusSelectValue(v === '' ? '' : (v as ErpOrderStatus));
+                    setStatusPatchError('');
+                  }}
+                  disabled={statusPatchSaving}
+                >
+                  <option value="">Select status</option>
+                  {CALENDAR_SERIALIZATION_STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-3 text-xs leading-relaxed text-muted">
+                  <span className="font-medium text-fg">Picked Up</span> updates serialization to{' '}
+                  <span className="font-medium text-fg">serialization pending</span> so the order moves into the serialization
+                  queue (and leaves the Dock & Serialization → Scheduled list when it is no longer scheduled-only).
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={statusPatchSaving || !statusSelectValue}
+                onClick={() => {
+                  if (!statusSelectValue) {
+                    setStatusPatchError('Select a status.');
+                    return;
+                  }
+                  void applySerializationStatus(statusSelectValue);
+                }}
+                className="btn-primary w-full py-2.5 text-sm font-semibold shadow-lg shadow-accent/25"
+              >
+                {statusPatchSaving ? 'Saving…' : 'Save status'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider bg-subtle/40 px-6 py-4">
+              <button
+                type="button"
+                disabled={statusPatchSaving}
+                onClick={() => {
+                  const id = statusDialogOrder.id;
+                  setStatusDialogOrder(null);
+                  setSelectedOrderId(id);
+                  navigateOrdersHash(id, listRoute);
+                }}
+                className="btn-secondary text-sm"
+              >
+                Open full order
+              </button>
+              <button
+                type="button"
+                disabled={statusPatchSaving}
+                onClick={() => setStatusDialogOrder(null)}
+                className="text-sm font-medium text-muted hover:text-fg"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </ModalFrame>
+      ) : null}
     </div>
   );
 }

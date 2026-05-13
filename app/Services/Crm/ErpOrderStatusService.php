@@ -100,9 +100,7 @@ class ErpOrderStatusService
 
     public function normalizeCurrentStatuses(array $currentStatuses): array
     {
-        $normalized = [
-            self::TRACK_SCHEDULED => ErpOrderStatus::Scheduled->value,
-        ];
+        $normalized = [];
 
         foreach ($currentStatuses as $track => $status) {
             $trackKey = trim((string) $track);
@@ -111,6 +109,12 @@ class ErpOrderStatusService
                 continue;
             }
             $normalized[$trackKey] = $statusValue;
+        }
+
+        if ($this->serializationWorkflowActive($normalized[self::TRACK_SERIALIZATION] ?? null)) {
+            unset($normalized[self::TRACK_SCHEDULED]);
+        } elseif (! isset($normalized[self::TRACK_SCHEDULED])) {
+            $normalized[self::TRACK_SCHEDULED] = ErpOrderStatus::Scheduled->value;
         }
 
         return $normalized;
@@ -125,10 +129,29 @@ class ErpOrderStatusService
             if (! array_key_exists($track, $current)) {
                 continue;
             }
+            if ($track === self::TRACK_SCHEDULED && $this->serializationWorkflowActive($current[self::TRACK_SERIALIZATION] ?? null)) {
+                continue;
+            }
             $flat[] = $current[$track];
         }
 
         return $this->normalize($flat);
+    }
+
+    /**
+     * Serialization track has started (picked up → pending, or later).
+     */
+    private function serializationWorkflowActive(?string $serializationStatus): bool
+    {
+        if ($serializationStatus === null || $serializationStatus === '') {
+            return false;
+        }
+
+        return in_array($serializationStatus, [
+            ErpOrderStatus::SerializationPending->value,
+            ErpOrderStatus::SerializationInProgress->value,
+            ErpOrderStatus::SerializationCompleted->value,
+        ], true);
     }
 
     public function normalize(array $statuses): array
