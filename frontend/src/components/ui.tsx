@@ -1,5 +1,7 @@
 import { forwardRef, useEffect, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { MagicCard } from '@/src/components/ui/magic-card';
+import { Meteors } from '@/src/components/ui/meteors';
 import { Check, ChevronLeft, ChevronRight, Copy, LoaderCircle } from 'lucide-react';
 import {
   getPageRange,
@@ -212,8 +214,39 @@ export function KpiTile({
     sky: 'text-sky border-sky/25',
     indigo: 'text-indigo border-indigo/25',
   };
+  const toneColor: Record<Tone, string> = {
+    neutral: 'var(--divider)',
+    accent:  'var(--accent)',
+    emerald: 'var(--emerald)',
+    amber:   'var(--amber)',
+    rose:    'var(--rose)',
+    cyan:    'var(--cyan)',
+    pink:    'var(--pink)',
+    sky:     'var(--sky)',
+    indigo:  'var(--indigo)',
+  };
+  const toneGlow: Record<Tone, [string, string]> = {
+    neutral: ['var(--divider)', 'var(--muted)'],
+    accent:  ['var(--accent)', 'var(--indigo)'],
+    emerald: ['var(--emerald)', 'var(--accent)'],
+    amber:   ['var(--amber)', 'var(--rose)'],
+    rose:    ['var(--rose)', 'var(--amber)'],
+    cyan:    ['var(--cyan)', 'var(--sky)'],
+    pink:    ['var(--pink)', 'var(--indigo)'],
+    sky:     ['var(--sky)', 'var(--cyan)'],
+    indigo:  ['var(--indigo)', 'var(--pink)'],
+  };
   return (
-    <div className="glass-card group relative overflow-hidden p-6 transition-all duration-300 hover:scale-[1.02]">
+    <MagicCard
+      className="glass-card group rounded-[20px] transition-all duration-300 hover:scale-[1.02]"
+      glowFrom={toneGlow[tone][0]}
+      glowTo={toneGlow[tone][1]}
+      gradientFrom={`${toneGlow[tone][0]}38`}
+      gradientTo={`${toneGlow[tone][1]}28`}
+      glowOpacity={0.45}
+    >
+      <Meteors number={4} minDuration={4} maxDuration={9} color={toneColor[tone]} />
+      <div className="p-6">
       <div
         className={`pointer-events-none absolute -left-12 -top-12 h-44 w-44 rounded-full bg-gradient-to-br ${toneBg[tone]} to-transparent blur-3xl opacity-60 transition-opacity duration-500 group-hover:opacity-80`}
       />
@@ -229,7 +262,8 @@ export function KpiTile({
       {delta ? (
         <div className="relative mt-2 text-[12px] text-muted font-medium">{delta}</div>
       ) : null}
-    </div>
+      </div>
+    </MagicCard>
   );
 }
 

@@ -119,6 +119,14 @@ code, pre, .font-mono, kbd {
 @keyframes antigravity-float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-4px)} }
 @keyframes antigravity-float-alt { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-5px)} }
 @keyframes antigravity-float-slow { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-3px)} }
+@keyframes meteor {
+  0%   { transform: rotate(var(--angle, 215deg)) translateX(0); opacity: 1; }
+  70%  { opacity: 1; }
+  100% { transform: rotate(var(--angle, 215deg)) translateX(600px); opacity: 0; }
+}
+.animate-meteor {
+  animation: meteor var(--duration, 5s) var(--delay, 0s) linear infinite;
+}
 
 /* ─── TYPOGRAPHY UTILS ─── */
 .metric-label {
