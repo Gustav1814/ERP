@@ -538,144 +538,152 @@ export function EventManager({
   };
 
   return (
-    <div className={`flex flex-col gap-5 ${className}`}>
+    <div className={`flex flex-col gap-0 ${className}`}>
 
-      {/* ── Header ── */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3">
-          <h2 className="font-display text-xl font-bold text-fg lg:text-2xl">{headingLabel}</h2>
-          <div className="flex items-center gap-1">
-            <IconBtn onClick={() => navigate('prev')} title="Previous">
-              <ChevronLeft size={16} />
-            </IconBtn>
+      {/* ══ TOOLBAR — glass container wrapping everything ══ */}
+      <div className="calendar-card">
+
+        {/* Row 1: Navigation + View switcher + New button */}
+        <div className="flex flex-col gap-3 border-b border-white/[0.06] px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+          {/* Left: month label + nav arrows */}
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <IconBtn onClick={() => navigate('prev')} title="Previous">
+                <ChevronLeft size={16} />
+              </IconBtn>
+              <IconBtn onClick={() => navigate('next')} title="Next">
+                <ChevronRight size={16} />
+              </IconBtn>
+            </div>
+            <h2 className="font-display text-xl font-bold tracking-tight text-fg lg:text-2xl">{headingLabel}</h2>
             <button
               type="button"
               onClick={() => setCurrentDate(new Date())}
-              className="rounded-xl border border-divider bg-card px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:border-accent/35 hover:bg-accent/10 hover:text-accent"
+              className="rounded-lg border border-accent/30 bg-accent/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-accent transition-all hover:bg-accent/20 hover:scale-105"
             >
               Today
             </button>
-            <IconBtn onClick={() => navigate('next')} title="Next">
-              <ChevronRight size={16} />
-            </IconBtn>
+          </div>
+
+          {/* Right: View toggle + New event */}
+          <div className="flex items-center gap-3">
+            <div className="flex items-center rounded-xl border border-divider bg-card p-1 shadow-[inset_0_1px_0_var(--card-shine)]">
+              <ViewBtn active={view === 'month'} onClick={() => setView('month')}><Calendar size={13} />Month</ViewBtn>
+              <ViewBtn active={view === 'week'}  onClick={() => setView('week')}> <Grid3x3 size={13} />Week</ViewBtn>
+              <ViewBtn active={view === 'day'}   onClick={() => setView('day')}>  <Clock size={13} />Day</ViewBtn>
+              <ViewBtn active={view === 'list'}  onClick={() => setView('list')}> <List size={13} />List</ViewBtn>
+            </div>
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-white shadow-lg shadow-accent/25 transition-all hover:scale-[1.03] hover:brightness-110"
+            >
+              <Plus size={15} strokeWidth={2.5} />
+              New Event
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-px rounded-xl border border-divider bg-subtle/70 p-1 shadow-[inset_0_1px_0_var(--card-shine)]">
-            <ViewBtn active={view === 'month'} onClick={() => setView('month')}><Calendar size={13} />Month</ViewBtn>
-            <ViewBtn active={view === 'week'}  onClick={() => setView('week')}> <Grid3x3 size={13} />Week</ViewBtn>
-            <ViewBtn active={view === 'day'}   onClick={() => setView('day')}>  <Clock size={13} />Day</ViewBtn>
-            <ViewBtn active={view === 'list'}  onClick={() => setView('list')}> <List size={13} />List</ViewBtn>
-          </div>
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white shadow-md shadow-accent/30 transition-all hover:scale-[1.02] hover:brightness-110"
-          >
-            <Plus size={15} />
-            New Event
-          </button>
-        </div>
-      </div>
+        {/* Row 2: Search + Filters */}
+        <div className="flex flex-col gap-2 border-b border-white/[0.04] px-5 py-3">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search events…"
+                className="w-full rounded-xl border border-divider bg-subtle/60 py-2 pl-9 pr-8 text-sm text-fg outline-none transition-all placeholder:text-muted focus:border-accent/50 focus:bg-card focus:ring-2 focus:ring-accent/15"
+              />
+              {searchQuery && (
+                <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-fg">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
 
-      {/* ── Search + Filters ── */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search events…"
-              className="w-full rounded-xl border border-divider bg-subtle py-2 pl-9 pr-8 text-sm text-fg outline-none transition-colors placeholder:text-muted focus:border-accent/50 focus:ring-1 focus:ring-accent/25"
-            />
-            {searchQuery && (
-              <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-fg">
-                <X size={14} />
+            <Dropdown label="Colors" badge={filterColors.length || undefined}>
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Filter by Color</div>
+              {colors.map((c) => (
+                <DropdownCheckItem
+                  key={c.value}
+                  checked={filterColors.includes(c.value)}
+                  onToggle={() => setFilterColors((p) => p.includes(c.value) ? p.filter((x) => x !== c.value) : [...p, c.value])}
+                  dotColor={c.hex}
+                >
+                  {c.name}
+                </DropdownCheckItem>
+              ))}
+            </Dropdown>
+
+            <Dropdown label="Tags" badge={filterTags.length || undefined}>
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Filter by Tag</div>
+              {availableTags.map((t) => (
+                <DropdownCheckItem
+                  key={t}
+                  checked={filterTags.includes(t)}
+                  onToggle={() => setFilterTags((p) => p.includes(t) ? p.filter((x) => x !== t) : [...p, t])}
+                >
+                  {t}
+                </DropdownCheckItem>
+              ))}
+            </Dropdown>
+
+            <Dropdown label="Categories" badge={filterCategories.length || undefined}>
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Filter by Category</div>
+              {categories.map((c) => (
+                <DropdownCheckItem
+                  key={c}
+                  checked={filterCategories.includes(c)}
+                  onToggle={() => setFilterCategories((p) => p.includes(c) ? p.filter((x) => x !== c) : [...p, c])}
+                >
+                  {c}
+                </DropdownCheckItem>
+              ))}
+            </Dropdown>
+
+            {hasFilters && (
+              <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1.5 rounded-xl border border-rose/30 bg-rose/8 px-3 py-2 text-xs font-medium text-rose transition-colors hover:bg-rose/15">
+                <X size={13} /> Clear
               </button>
             )}
           </div>
 
-          <Dropdown label="Colors" badge={filterColors.length || undefined}>
-            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Filter by Color</div>
-            {colors.map((c) => (
-              <DropdownCheckItem
-                key={c.value}
-                checked={filterColors.includes(c.value)}
-                onToggle={() => setFilterColors((p) => p.includes(c.value) ? p.filter((x) => x !== c.value) : [...p, c.value])}
-                dotColor={c.hex}
-              >
-                {c.name}
-              </DropdownCheckItem>
-            ))}
-          </Dropdown>
-
-          <Dropdown label="Tags" badge={filterTags.length || undefined}>
-            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Filter by Tag</div>
-            {availableTags.map((t) => (
-              <DropdownCheckItem
-                key={t}
-                checked={filterTags.includes(t)}
-                onToggle={() => setFilterTags((p) => p.includes(t) ? p.filter((x) => x !== t) : [...p, t])}
-              >
-                {t}
-              </DropdownCheckItem>
-            ))}
-          </Dropdown>
-
-          <Dropdown label="Categories" badge={filterCategories.length || undefined}>
-            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Filter by Category</div>
-            {categories.map((c) => (
-              <DropdownCheckItem
-                key={c}
-                checked={filterCategories.includes(c)}
-                onToggle={() => setFilterCategories((p) => p.includes(c) ? p.filter((x) => x !== c) : [...p, c])}
-              >
-                {c}
-              </DropdownCheckItem>
-            ))}
-          </Dropdown>
-
+          {/* Active filter pills */}
           {hasFilters && (
-            <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1.5 rounded-xl border border-divider px-3 py-2 text-xs font-medium text-muted transition-colors hover:border-rose/35 hover:bg-rose/8 hover:text-rose">
-              <X size={13} /> Clear
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5 pb-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">Active:</span>
+              {filterColors.map((v) => {
+                const c = getColor(v);
+                return (
+                  <span key={v} className="inline-flex items-center gap-1 rounded-full border border-divider bg-card px-2 py-0.5 text-[11px] font-semibold text-fg shadow-sm">
+                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.hex }} />{c.name}
+                    <button type="button" onClick={() => setFilterColors((p) => p.filter((x) => x !== v))} className="ml-0.5 text-muted hover:text-rose"><X size={10} /></button>
+                  </span>
+                );
+              })}
+              {filterTags.map((t) => (
+                <span key={t} className="inline-flex items-center gap-1 rounded-full border border-divider bg-card px-2 py-0.5 text-[11px] font-semibold text-fg shadow-sm">
+                  {t}<button type="button" onClick={() => setFilterTags((p) => p.filter((x) => x !== t))} className="ml-0.5 text-muted hover:text-rose"><X size={10} /></button>
+                </span>
+              ))}
+              {filterCategories.map((c) => (
+                <span key={c} className="inline-flex items-center gap-1 rounded-full border border-divider bg-card px-2 py-0.5 text-[11px] font-semibold text-fg shadow-sm">
+                  {c}<button type="button" onClick={() => setFilterCategories((p) => p.filter((x) => x !== c))} className="ml-0.5 text-muted hover:text-rose"><X size={10} /></button>
+                </span>
+              ))}
+            </div>
           )}
         </div>
 
-        {/* Active filter pills */}
-        {hasFilters && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-muted">Active filters:</span>
-            {filterColors.map((v) => {
-              const c = getColor(v);
-              return (
-                <span key={v} className="inline-flex items-center gap-1 rounded-full border border-divider bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-fg">
-                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.hex }} />{c.name}
-                  <button type="button" onClick={() => setFilterColors((p) => p.filter((x) => x !== v))} className="ml-0.5 text-muted hover:text-fg"><X size={10} /></button>
-                </span>
-              );
-            })}
-            {filterTags.map((t) => (
-              <span key={t} className="inline-flex items-center gap-1 rounded-full border border-divider bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-fg">
-                {t}<button type="button" onClick={() => setFilterTags((p) => p.filter((x) => x !== t))} className="ml-0.5 text-muted hover:text-fg"><X size={10} /></button>
-              </span>
-            ))}
-            {filterCategories.map((c) => (
-              <span key={c} className="inline-flex items-center gap-1 rounded-full border border-divider bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-fg">
-                {c}<button type="button" onClick={() => setFilterCategories((p) => p.filter((x) => x !== c))} className="ml-0.5 text-muted hover:text-fg"><X size={10} /></button>
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* ── Calendar Views ── */}
-      {view === 'month' && <MonthView currentDate={currentDate} events={filtered} onEventClick={openEvent} onDragStart={(e) => setDraggedEvent(e)} onDragEnd={() => setDraggedEvent(null)} onDrop={handleDrop} getColor={getColor} />}
-      {view === 'week'  && <WeekView  currentDate={currentDate} events={filtered} onEventClick={openEvent} onDragStart={(e) => setDraggedEvent(e)} onDragEnd={() => setDraggedEvent(null)} onDrop={handleDrop} getColor={getColor} />}
-      {view === 'day'   && <DayView   currentDate={currentDate} events={filtered} onEventClick={openEvent} onDragStart={(e) => setDraggedEvent(e)} onDragEnd={() => setDraggedEvent(null)} onDrop={handleDrop} getColor={getColor} />}
-      {view === 'list'  && <ListView  events={filtered} onEventClick={openEvent} getColor={getColor} />}
+        {/* ── Calendar Views — rendered INSIDE the card ── */}
+        <div className="p-0">
+          {view === 'month' && <MonthView currentDate={currentDate} events={filtered} onEventClick={openEvent} onDragStart={(e) => setDraggedEvent(e)} onDragEnd={() => setDraggedEvent(null)} onDrop={handleDrop} getColor={getColor} />}
+          {view === 'week'  && <WeekView  currentDate={currentDate} events={filtered} onEventClick={openEvent} onDragStart={(e) => setDraggedEvent(e)} onDragEnd={() => setDraggedEvent(null)} onDrop={handleDrop} getColor={getColor} />}
+          {view === 'day'   && <DayView   currentDate={currentDate} events={filtered} onEventClick={openEvent} onDragStart={(e) => setDraggedEvent(e)} onDragEnd={() => setDraggedEvent(null)} onDrop={handleDrop} getColor={getColor} />}
+          {view === 'list'  && <ListView  events={filtered} onEventClick={openEvent} getColor={getColor} />}
+        </div>
+      </div>{/* end outer card */}
 
       {/* ── Event Dialog ── */}
       <Modal
@@ -820,15 +828,14 @@ function MonthView({
   const fmt = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-divider bg-card shadow-[0_8px_24px_var(--card-shadow)]">
+    <div>
       {/* Day-of-week header */}
-      <div className="grid grid-cols-7 border-b border-divider bg-subtle/60">
+      <div className="grid grid-cols-7 border-b border-white/[0.05]">
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => (
           <div
             key={d}
-            className={`px-2 py-3 text-center text-[11px] font-bold uppercase tracking-widest ${
-              i === 0 || i === 6 ? 'text-muted/60' : 'text-muted'
-            }`}
+            className="px-2 py-2.5 text-center text-[10px] font-bold uppercase tracking-[0.12em]"
+            style={{ color: 'var(--muted)', opacity: i === 0 || i === 6 ? 0.55 : 0.85 }}
           >
             <span className="hidden sm:inline">{d}</span>
             <span className="sm:hidden">{d[0]}</span>
@@ -837,7 +844,7 @@ function MonthView({
       </div>
 
       {/* Day grid */}
-      <div className="grid grid-cols-7 divide-x divide-y divide-divider/60">
+      <div className="calendar-grid-gap grid grid-cols-7 gap-px" style={{ backgroundColor: 'color-mix(in srgb, var(--divider) 45%, transparent)' }}>
         {days.map((day, i) => {
           const dayEvs = eventsForDay(day);
           const isCurrentMonth = day.getMonth() === currentDate.getMonth();
@@ -848,46 +855,48 @@ function MonthView({
           return (
             <div
               key={i}
-              className="group relative flex min-h-[7.5rem] flex-col transition-colors duration-150 sm:min-h-[9rem]"
+              className={`group relative flex min-h-[8rem] flex-col transition-colors duration-100 sm:min-h-[9.5rem] ${
+                isToday ? 'calendar-cell-today' : !isCurrentMonth ? 'calendar-cell-muted' : isWeekend ? 'calendar-cell-weekend' : 'calendar-cell'
+              }`}
               style={{
                 backgroundColor: isToday
-                  ? 'color-mix(in srgb, var(--accent) 5%, var(--bg-card))'
+                  ? 'color-mix(in srgb, var(--accent) 4%, var(--bg-card))'
                   : isWeekend && isCurrentMonth
-                  ? 'color-mix(in srgb, var(--bg-subtle) 55%, var(--bg-card))'
+                  ? 'color-mix(in srgb, var(--bg-subtle) 40%, var(--bg-card))'
                   : !isCurrentMonth
-                  ? 'color-mix(in srgb, var(--bg-subtle) 70%, var(--bg-card))'
+                  ? 'color-mix(in srgb, var(--bg-subtle) 60%, var(--bg-card))'
                   : 'var(--bg-card)',
               }}
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => onDrop(day)}
             >
-              {/* Today accent line */}
+              {/* Today accent bar */}
               {isToday && (
-                <div className="absolute inset-x-0 top-0 h-0.5 rounded-b bg-accent shadow-sm shadow-accent/40" />
+                <div className="absolute inset-x-0 top-0 h-[2px]" style={{ background: 'var(--accent)', boxShadow: '0 1px 8px var(--glow-accent)' }} />
               )}
 
               {/* Date number */}
-              <div className="flex items-center justify-between px-2 pt-2 pb-1">
+              <div className="flex items-center justify-between px-2 pt-2 pb-0.5">
                 <span
-                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold transition-colors ${
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold transition-colors ${
                     isToday
-                      ? 'bg-accent text-white shadow-md shadow-accent/40'
-                      : isCurrentMonth
-                      ? 'text-fg group-hover:bg-accent/10 group-hover:text-accent'
-                      : 'text-muted/50'
+                      ? 'bg-accent text-white shadow-sm shadow-accent/30'
+                      : 'group-hover:bg-accent/10 group-hover:text-accent'
                   }`}
+                  style={{ color: isToday ? undefined : isCurrentMonth ? 'var(--fg)' : 'var(--muted)' }}
                 >
                   {day.getDate()}
                 </span>
                 {dayEvs.length > 0 && (
-                  <span className="rounded-full border border-divider bg-subtle/80 px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-muted">
-                    {dayEvs.length}
-                  </span>
+                  <span
+                    className="h-[5px] w-[5px] rounded-full"
+                    style={{ backgroundColor: isToday ? 'var(--accent)' : 'var(--text-muted)', opacity: isToday ? 1 : 0.35 }}
+                  />
                 )}
               </div>
 
               {/* Events */}
-              <div className="min-h-0 flex-1 space-y-0.5 px-1 pb-1">
+              <div className="min-h-0 flex-1 space-y-[2px] px-1 pb-1">
                 {dayEvs.slice(0, VISIBLE).map((ev) => {
                   const color = getColor(ev.color);
                   return (
@@ -898,30 +907,24 @@ function MonthView({
                       onDragStart={() => onDragStart(ev)}
                       onDragEnd={onDragEnd}
                       onClick={() => onEventClick(ev)}
-                      className="group/chip flex w-full items-center gap-1.5 overflow-hidden rounded-md py-0.5 pl-1.5 pr-1 text-left transition-all duration-150 hover:scale-[1.02] hover:shadow-sm"
-                      style={{ backgroundColor: `color-mix(in srgb, ${color.hex} 14%, transparent)` }}
+                      className="group/chip flex w-full items-center gap-1 overflow-hidden rounded-[5px] py-[3px] pl-[5px] pr-1.5 text-left transition-all duration-100 hover:brightness-95"
+                      style={{ backgroundColor: `color-mix(in srgb, ${color.hex} 15%, var(--bg-card))` }}
                       title={`${ev.title} · ${fmt(ev.startTime)}`}
                     >
                       <span
-                        className="h-3.5 w-1 shrink-0 rounded-full"
+                        className="h-3 w-[3px] shrink-0 rounded-full"
                         style={{ backgroundColor: color.hex }}
                       />
-                      <span className="truncate text-[11px] font-semibold" style={{ color: color.hex }}>
+                      <span className="truncate text-[10px] font-semibold leading-tight" style={{ color: `color-mix(in srgb, ${color.hex} 85%, var(--text-fg))` }}>
                         {ev.title}
-                      </span>
-                      <span className="ml-auto shrink-0 text-[10px] text-muted opacity-0 transition-opacity group-hover/chip:opacity-100">
-                        {fmt(ev.startTime)}
                       </span>
                     </button>
                   );
                 })}
                 {overflow > 0 && (
-                  <button
-                    type="button"
-                    className="w-full rounded-md px-2 py-0.5 text-left text-[10px] font-bold text-accent transition-colors hover:bg-accent/10"
-                  >
+                  <div className="pl-1 text-[10px] font-semibold text-accent/70">
                     +{overflow} more
-                  </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -965,19 +968,19 @@ function WeekView({
   const fmt = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
   return (
-    <div className="overflow-auto rounded-2xl border border-divider bg-card shadow-[0_8px_24px_var(--card-shadow)]">
+    <div className="overflow-auto">
       {/* Sticky header */}
-      <div className="sticky top-0 z-20 grid border-b border-divider bg-subtle/90 backdrop-blur-sm" style={{ gridTemplateColumns: '3.5rem repeat(7, 1fr)' }}>
-        <div className="border-r border-divider/40" />
+      <div className="sticky top-0 z-20 grid border-b border-white/[0.05] bg-black/20 backdrop-blur-md" style={{ gridTemplateColumns: '3.5rem repeat(7, 1fr)' }}>
+        <div />
         {weekDays.map((day) => {
           const isToday = day.getTime() === today.getTime();
           return (
-            <div key={day.toISOString()} className={`border-r border-divider/40 px-2 py-3 text-center last:border-r-0 ${isToday ? '' : ''}`}>
-              <div className={`text-[10px] font-bold uppercase tracking-widest ${isToday ? 'text-accent' : 'text-muted'}`}>
+            <div key={day.toISOString()} className="px-1 py-2.5 text-center">
+              <div className={`text-[10px] font-bold uppercase tracking-[0.12em] ${isToday ? 'text-accent' : 'text-muted/70'}`}>
                 {day.toLocaleDateString('en-US', { weekday: 'short' })}
               </div>
-              <div className={`mx-auto mt-1 flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold ${
-                isToday ? 'bg-accent text-white shadow-md shadow-accent/40' : 'text-fg'
+              <div className={`mx-auto mt-1 flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
+                isToday ? 'bg-accent text-white shadow-sm shadow-accent/30' : 'text-fg/80'
               }`}>
                 {day.getDate()}
               </div>
@@ -987,42 +990,40 @@ function WeekView({
       </div>
 
       {/* Time grid */}
-      <div className="relative" style={{ gridTemplateColumns: '3.5rem repeat(7, 1fr)' }}>
+      <div className="relative">
         {/* Current time indicator */}
         <div
           className="pointer-events-none absolute inset-x-0 z-10 flex items-center"
           style={{ top: `${currentMinutePercent}%` }}
         >
-          <div className="ml-14 h-px flex-1 bg-rose" style={{ boxShadow: '0 0 4px var(--rose)' }} />
-          <div className="h-2 w-2 rounded-full bg-rose" style={{ marginLeft: '-4px', boxShadow: '0 0 6px var(--rose)' }} />
+          <div className="ml-14 h-px flex-1 bg-rose/70" style={{ boxShadow: '0 0 4px var(--rose)' }} />
+          <div className="h-1.5 w-1.5 rounded-full bg-rose" style={{ marginLeft: '-3px', boxShadow: '0 0 6px var(--rose)' }} />
         </div>
 
         <div className="grid" style={{ gridTemplateColumns: '3.5rem repeat(7, 1fr)' }}>
           {hours.map((hour) => (
             <React.Fragment key={hour}>
-              {/* Time label */}
               <div
-                className="border-r border-b border-divider/40 pr-2 text-right text-[10px] text-muted"
-                style={{ height: `${ROW_H}px`, lineHeight: `${ROW_H}px` }}
+                className="pr-2 text-right text-[9px] font-medium text-muted/60"
+                style={{ height: `${ROW_H}px`, lineHeight: `${ROW_H}px`, borderBottom: '1px solid color-mix(in srgb, var(--divider) 25%, transparent)' }}
               >
-                {hour === 0 ? '' : `${hour < 10 ? '0' : ''}${hour}:00`}
+                {hour === 0 ? '' : `${String(hour).padStart(2, '0')}:00`}
               </div>
 
-              {/* Day columns */}
               {weekDays.map((day) => {
                 const isToday = day.getTime() === today.getTime();
                 const slotEvs = eventsForDay(day).filter((ev) => new Date(ev.startTime).getHours() === hour);
                 return (
                   <div
                     key={`${day.toISOString()}-${hour}`}
-                    className={`relative border-r border-b border-divider/30 last:border-r-0 transition-colors hover:bg-accent/4 ${
+                    className={`relative transition-colors ${
                       isToday ? 'bg-accent/[0.02]' : ''
                     }`}
-                    style={{ height: `${ROW_H}px` }}
+                    style={{ height: `${ROW_H}px`, borderBottom: '1px solid color-mix(in srgb, var(--divider) 25%, transparent)' }}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => onDrop(day, hour)}
                   >
-                    <div className="absolute inset-x-1 inset-y-0.5 space-y-0.5 overflow-hidden">
+                    <div className="absolute inset-x-0.5 inset-y-0.5 space-y-0.5 overflow-hidden">
                       {slotEvs.map((ev) => {
                         const color = getColor(ev.color);
                         const durH = (ev.endTime.getTime() - ev.startTime.getTime()) / 3600000;
@@ -1034,17 +1035,16 @@ function WeekView({
                             onDragStart={() => onDragStart(ev)}
                             onDragEnd={onDragEnd}
                             onClick={() => onEventClick(ev)}
-                            className="flex w-full items-start gap-1 overflow-hidden rounded-md px-1.5 py-1 text-left transition-all hover:scale-[1.02] hover:shadow-md"
+                            className="flex w-full items-start gap-1 overflow-hidden rounded-[4px] px-1 py-0.5 text-left transition-all duration-100 hover:brightness-95"
                             style={{
-                              backgroundColor: `color-mix(in srgb, ${color.hex} 18%, transparent)`,
-                              borderLeft: `3px solid ${color.hex}`,
-                              minHeight: `${Math.max(20, durH * ROW_H - 4)}px`,
+                              backgroundColor: `color-mix(in srgb, ${color.hex} 16%, var(--bg-card))`,
+                              borderLeft: `2px solid ${color.hex}`,
+                              minHeight: `${Math.max(18, durH * ROW_H - 4)}px`,
                             }}
                           >
-                            <span className="truncate text-[11px] font-semibold leading-tight" style={{ color: color.hex }}>
+                            <span className="truncate text-[10px] font-semibold leading-tight" style={{ color: `color-mix(in srgb, ${color.hex} 85%, var(--text-fg))` }}>
                               {ev.title}
                             </span>
-                            <span className="ml-auto shrink-0 text-[9px] text-muted">{fmt(ev.startTime)}</span>
                           </button>
                         );
                       })}
@@ -1098,22 +1098,27 @@ function DayView({
   };
 
   return (
-    <div className="overflow-auto rounded-2xl border border-divider bg-card shadow-[0_8px_24px_var(--card-shadow)]">
+    <div className="overflow-auto">
       {/* Day header */}
-      <div className="sticky top-0 z-20 border-b border-divider bg-subtle/90 px-5 py-4 backdrop-blur-sm">
+      <div className="sticky top-0 z-20 border-b border-white/[0.05] bg-black/20 px-5 py-3 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div className={`flex h-11 w-11 items-center justify-center rounded-2xl text-xl font-bold ${
-            isToday ? 'bg-accent text-white shadow-lg shadow-accent/40' : 'bg-subtle text-fg'
+          <div className={`flex h-10 w-10 items-center justify-center rounded-xl text-lg font-bold ${
+            isToday ? 'bg-accent text-white shadow-sm shadow-accent/30' : 'bg-card text-fg'
           }`}>
             {currentDate.getDate()}
           </div>
           <div>
-            <div className={`text-base font-bold ${isToday ? 'text-accent' : 'text-fg'}`}>
+            <div className={`text-sm font-bold ${isToday ? 'text-accent' : 'text-fg'}`}>
               {currentDate.toLocaleDateString('en-US', { weekday: 'long' })}
             </div>
-            <div className="text-xs text-muted">
+            <div className="text-[11px] text-muted">
               {currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-              {dayEvents.length > 0 && ` · ${dayEvents.length} event${dayEvents.length !== 1 ? 's' : ''}`}
+              {dayEvents.length > 0 && (
+                <span className="ml-1.5 inline-flex items-center gap-0.5">
+                  <span className="h-1 w-1 rounded-full bg-accent" />
+                  {dayEvents.length} event{dayEvents.length !== 1 ? 's' : ''}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1127,8 +1132,8 @@ function DayView({
             className="pointer-events-none absolute inset-x-0 z-10 flex items-center gap-1"
             style={{ top: `${currentMinutePercent}%` }}
           >
-            <div className="ml-16 h-2 w-2 rounded-full bg-rose shadow-[0_0_6px_var(--rose)]" style={{ marginRight: '-4px' }} />
-            <div className="h-px flex-1 bg-rose opacity-70" style={{ boxShadow: '0 0 4px var(--rose)' }} />
+            <div className="ml-16 h-1.5 w-1.5 rounded-full bg-rose" style={{ marginRight: '-3px', boxShadow: '0 0 6px var(--rose)' }} />
+            <div className="h-px flex-1 bg-rose/60" style={{ boxShadow: '0 0 4px var(--rose)' }} />
           </div>
         )}
 
@@ -1138,21 +1143,19 @@ function DayView({
           return (
             <div
               key={hour}
-              className="flex border-b border-divider/30 last:border-b-0"
-              style={{ minHeight: `${ROW_H}px` }}
+              className="flex"
+              style={{ minHeight: `${ROW_H}px`, borderBottom: '1px solid color-mix(in srgb, var(--divider) 20%, transparent)' }}
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => onDrop(currentDate, hour)}
             >
-              {/* Time */}
-              <div className={`w-16 shrink-0 border-r border-divider/30 pt-2 pr-3 text-right text-[11px] font-medium ${
-                isCurHour ? 'text-rose' : 'text-muted'
+              <div className={`w-14 shrink-0 pt-2 pr-2 text-right text-[9px] font-medium ${
+                isCurHour ? 'text-rose' : 'text-muted/60'
               }`} style={{ minHeight: `${ROW_H}px` }}>
                 {hour === 0 ? '' : `${String(hour).padStart(2, '0')}:00`}
               </div>
 
-              {/* Events column */}
-              <div className={`flex-1 space-y-1.5 p-2 transition-colors hover:bg-accent/4 ${
-                isCurHour ? 'bg-rose/[0.03]' : ''
+              <div className={`flex-1 space-y-1 p-1.5 transition-colors ${
+                isCurHour ? 'bg-rose/[0.02]' : ''
               }`}>
                 {slotEvs.map((ev) => {
                   const color = getColor(ev.color);
@@ -1164,38 +1167,32 @@ function DayView({
                       onDragStart={() => onDragStart(ev)}
                       onDragEnd={onDragEnd}
                       onClick={() => onEventClick(ev)}
-                      className="group/ev flex w-full items-start gap-3 overflow-hidden rounded-xl p-3 text-left transition-all hover:scale-[1.01] hover:shadow-lg"
+                      className="group/ev flex w-full items-start gap-3 overflow-hidden rounded-lg p-2.5 text-left transition-all duration-100 hover:brightness-[0.97]"
                       style={{
-                        backgroundColor: `color-mix(in srgb, ${color.hex} 12%, transparent)`,
-                        borderLeft: `4px solid ${color.hex}`,
+                        backgroundColor: `color-mix(in srgb, ${color.hex} 10%, var(--bg-card))`,
+                        borderLeft: `3px solid ${color.hex}`,
                       }}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-fg">{ev.title}</span>
+                          <span className="text-[13px] font-bold text-fg">{ev.title}</span>
                           {ev.category && (
-                            <span className="rounded-full border border-divider bg-subtle px-2 py-0.5 text-[10px] font-semibold text-muted">
+                            <span className="rounded-full bg-subtle px-2 py-0.5 text-[9px] font-semibold text-muted">
                               {ev.category}
                             </span>
                           )}
                         </div>
                         {ev.description && (
-                          <p className="mt-0.5 truncate text-xs text-muted">{ev.description}</p>
+                          <p className="mt-0.5 truncate text-[11px] text-muted/80">{ev.description}</p>
                         )}
-                        <div className="mt-1.5 flex items-center gap-3 text-[11px] text-muted">
-                          <span className="flex items-center gap-1">
-                            <Clock size={11} />
-                            {fmt(ev.startTime)} – {fmt(ev.endTime)}
-                          </span>
-                          <span className="rounded-full bg-subtle px-2 py-0.5 text-[10px] font-semibold">
+                        <div className="mt-1 flex items-center gap-2 text-[10px] text-muted/70">
+                          <Clock size={10} />
+                          {fmt(ev.startTime)} – {fmt(ev.endTime)}
+                          <span className="rounded bg-subtle px-1.5 py-0.5 text-[9px] font-semibold">
                             {durLabel(ev)}
                           </span>
                         </div>
                       </div>
-                      <div
-                        className="h-2.5 w-2.5 shrink-0 rounded-full mt-0.5 shadow-sm"
-                        style={{ backgroundColor: color.hex, boxShadow: `0 0 6px ${color.hex}80` }}
-                      />
                     </button>
                   );
                 })}
@@ -1232,23 +1229,23 @@ function ListView({
 
   if (sorted.length === 0) {
     return (
-      <div className="rounded-2xl border border-divider bg-card py-16 text-center shadow-[0_8px_24px_var(--card-shadow)]">
-        <Calendar size={32} className="mx-auto mb-3 text-muted opacity-40" />
-        <p className="text-sm font-medium text-muted">No events found</p>
+      <div className="py-20 text-center">
+        <Calendar size={28} className="mx-auto mb-2 text-muted/30" />
+        <p className="text-sm font-medium text-muted/60">No events found</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="divide-y divide-divider/30">
       {Object.entries(grouped).map(([date, dayEvs]) => (
-        <div key={date}>
+        <div key={date} className="px-5 py-4">
           <div className="mb-3 flex items-center gap-3">
-            <div className="h-px flex-1 bg-divider" />
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">{date}</span>
-            <div className="h-px flex-1 bg-divider" />
+            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted/60">{date}</span>
+            <div className="h-px flex-1 bg-divider/40" />
+            <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-muted/60">{dayEvs.length}</span>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {dayEvs.map((ev) => {
               const color = getColor(ev.color);
               return (
@@ -1256,42 +1253,35 @@ function ListView({
                   key={ev.id}
                   type="button"
                   onClick={() => onEventClick(ev)}
-                  className="group w-full cursor-pointer overflow-hidden rounded-2xl border border-divider bg-card p-4 text-left shadow-sm transition-all hover:scale-[1.01] hover:border-accent/30 hover:shadow-md"
+                  className="group flex w-full items-start gap-3 rounded-lg p-3 text-left transition-all duration-100 hover:brightness-[0.97]"
+                  style={{ backgroundColor: `color-mix(in srgb, ${color.hex} 6%, var(--bg-card))`, borderLeft: `3px solid ${color.hex}` }}
                 >
-                  <div className="flex items-start gap-3">
-                    <div
-                      className="mt-1 h-3 w-3 shrink-0 rounded-full shadow-sm"
-                      style={{ backgroundColor: color.hex, boxShadow: `0 0 6px ${color.hex}60` }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h4 className="text-sm font-semibold text-fg transition-colors group-hover:text-accent">{ev.title}</h4>
-                          {ev.description && (
-                            <p className="mt-0.5 text-xs text-muted line-clamp-2">{ev.description}</p>
-                          )}
-                        </div>
-                        {ev.category && (
-                          <span className="shrink-0 rounded-full border border-divider bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-muted">
-                            {ev.category}
-                          </span>
-                        )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="text-[13px] font-bold text-fg">{ev.title}</h4>
+                      {ev.category && (
+                        <span className="shrink-0 rounded bg-subtle px-2 py-0.5 text-[9px] font-semibold text-muted">
+                          {ev.category}
+                        </span>
+                      )}
+                    </div>
+                    {ev.description && (
+                      <p className="mt-0.5 text-[11px] text-muted/70 line-clamp-1">{ev.description}</p>
+                    )}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      <div className="flex items-center gap-1 text-[10px] text-muted/60">
+                        <Clock size={10} />
+                        {fmt(ev.startTime)} – {fmt(ev.endTime)}
                       </div>
-                      <div className="mt-2 flex flex-wrap items-center gap-3">
-                        <div className="flex items-center gap-1 text-[11px] text-muted">
-                          <Clock size={11} />
-                          {fmt(ev.startTime)} – {fmt(ev.endTime)}
+                      {ev.tags && ev.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {ev.tags.map((t) => (
+                            <span key={t} className="rounded bg-subtle px-1.5 py-0.5 text-[9px] font-semibold text-muted/60">
+                              {t}
+                            </span>
+                          ))}
                         </div>
-                        {ev.tags && ev.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1">
-                            {ev.tags.map((t) => (
-                              <span key={t} className="rounded-full border border-divider bg-subtle px-2 py-0.5 text-[10px] font-semibold text-muted">
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                      )}
                     </div>
                   </div>
                 </button>
