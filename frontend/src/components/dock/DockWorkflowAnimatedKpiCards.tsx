@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import type { DockWorkflowKpiCardConfig } from '@/src/lib/dockWorkflowMetrics';
+import { MagicCard } from '@/src/components/ui/magic-card';
 
 function MotionEnterCardGlow({ tone }: { tone: string }) {
   return (
@@ -26,13 +27,19 @@ function DockWorkflowKpiCard({ card, index }: { card: DockWorkflowKpiCardConfig;
   };
 
   return (
-    <div
-      className="glass-card kpi-float-animated group relative overflow-hidden rounded-2xl p-5 scheduled-kpi-enter"
+    <MagicCard
+      className="glass-card kpi-float-animated rounded-2xl scheduled-kpi-enter"
+      glowFrom={toneColor[card.tone]}
+      glowTo="var(--indigo)"
+      gradientFrom={`${toneColor[card.tone]}40`}
+      gradientTo="var(--indigo)28"
+      glowOpacity={0.5}
       style={{
         animation: `float-gentle ${6 + index * 0.7}s ease-in-out infinite, scheduled-fade-up 0.55s ease-out forwards`,
         animationDelay: `${index * 90}ms, ${index * 90}ms`,
       }}
     >
+      <div className="p-5">
       <MotionEnterCardGlow tone={toneColor[card.tone]} />
       <div className="relative">
         <div className="flex items-center gap-2">
@@ -56,7 +63,8 @@ function DockWorkflowKpiCard({ card, index }: { card: DockWorkflowKpiCardConfig;
           </ResponsiveContainer>
         </div>
       </div>
-    </div>
+      </div>
+    </MagicCard>
   );
 }
 

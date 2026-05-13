@@ -11,6 +11,7 @@ export const navItems = [
   },
   { id: 'users', label: 'User Management', requireAnyPermission: ['users.manage', 'roles.manage'] },
   { id: 'activity', label: 'Activity Logs', requireAnyPermission: ['auditlogs.view'] },
+  { id: 'calendar', label: 'Calendar' },
   { id: 'settings', label: 'Settings' },
 ];
 

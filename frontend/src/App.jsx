@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { MagicCard } from './components/ui/magic-card';
 import { Menu, X } from 'lucide-react';
 import {
   Area,
@@ -49,6 +50,7 @@ import IdempotencyPage from './pages/IdempotencyPage';
 import PushStatusPage from './pages/PushStatusPage';
 import FieldMappingPage from './pages/FieldMappingPage';
 import SettingsPage from './pages/SettingsPage';
+import CalendarPage from './pages/CalendarPage';
 import LoginPage from './pages/LoginPage';
 import UserManagementPage from './pages/UserManagementPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
@@ -103,6 +105,7 @@ function getActiveNavFromHash() {
     'push',
     'mapping',
     'settings',
+    'calendar',
   ]);
   return validRoutes.has(section) ? section : DEFAULT_NAV;
 }
@@ -156,13 +159,20 @@ function KpiCard({ card, t, darkMode, index }) {
   const positive = card.delta >= 0;
   const gradientId = `kpi-gradient-${index}`;
   return (
-    <div
-      className="glass-card kpi-float-animated group relative overflow-hidden rounded-2xl p-5 transition-all duration-300 ease-out motion-safe:hover:scale-[1.02] motion-safe:hover:-translate-y-0.5"
+    <MagicCard
+      className="glass-card kpi-float-animated rounded-2xl"
+      glowFrom={card.color || t.accent}
+      glowTo={t.chartB}
+      gradientFrom={`${card.color || t.accent}40`}
+      gradientTo={`${t.chartB}28`}
+      glowOpacity={darkMode ? 0.55 : 0.35}
+      isDark={darkMode}
       style={{
         animation: `float-gentle ${6 + index * 0.7}s ease-in-out infinite`,
         animationDelay: `${index * -1.2}s`,
       }}
     >
+      <div className="p-5 transition-all duration-300 ease-out motion-safe:hover:scale-[1.02] motion-safe:hover:-translate-y-0.5">
       <div
         className="absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-[0.07] blur-2xl transition-opacity duration-500 group-hover:opacity-[0.14]"
         style={{ backgroundColor: card.color || t.accent }}
@@ -209,7 +219,8 @@ function KpiCard({ card, t, darkMode, index }) {
           </ResponsiveContainer>
         </div>
       </div>
-    </div>
+      </div>
+    </MagicCard>
   );
 }
 
@@ -570,6 +581,8 @@ export default function App() {
         return <PushStatusPage />;
       case 'mapping':
         return <FieldMappingPage />;
+      case 'calendar':
+        return <CalendarPage />;
       case 'settings':
         return <SettingsPage accentId={accentId} onAccentChange={setAccentId} />;
       default:
