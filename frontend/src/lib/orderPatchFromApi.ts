@@ -6,6 +6,10 @@ export type OrderSavedPatch = {
   crm_payload_json?: Record<string, unknown> | null;
   pickup_address_id?: number | null;
   pickup_date?: string | null;
+  pickup_inbound_source?: 'pallets' | 'bins' | null;
+  pickup_inbound_count?: number | null;
+  pickup_total_weight_lbs?: number | null;
+  pickup_photos_json?: unknown[] | null;
 };
 
 export function orderPatchFromApiData(data: unknown): OrderSavedPatch {
@@ -32,6 +36,41 @@ export function orderPatchFromApiData(data: unknown): OrderSavedPatch {
       patch.pickup_date = null;
     } else {
       patch.pickup_date = String(d).slice(0, 10);
+    }
+  }
+  if ('pickup_inbound_source' in o) {
+    const s = o.pickup_inbound_source;
+    if (s === null || s === undefined || s === '') {
+      patch.pickup_inbound_source = null;
+    } else {
+      const t = String(s).trim();
+      patch.pickup_inbound_source = t === 'pallets' || t === 'bins' ? t : null;
+    }
+  }
+  if ('pickup_inbound_count' in o) {
+    const n = o.pickup_inbound_count;
+    if (n === null || n === undefined || n === '') {
+      patch.pickup_inbound_count = null;
+    } else {
+      const v = Number(n);
+      patch.pickup_inbound_count = Number.isFinite(v) ? v : null;
+    }
+  }
+  if ('pickup_total_weight_lbs' in o) {
+    const w = o.pickup_total_weight_lbs;
+    if (w === null || w === undefined || w === '') {
+      patch.pickup_total_weight_lbs = null;
+    } else {
+      const v = Number(w);
+      patch.pickup_total_weight_lbs = Number.isFinite(v) ? v : null;
+    }
+  }
+  if ('pickup_photos_json' in o) {
+    const p = o.pickup_photos_json;
+    if (p === null || p === undefined) {
+      patch.pickup_photos_json = null;
+    } else if (Array.isArray(p)) {
+      patch.pickup_photos_json = p;
     }
   }
 

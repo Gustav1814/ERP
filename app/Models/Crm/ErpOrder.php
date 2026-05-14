@@ -18,6 +18,10 @@ class ErpOrder extends Model
         'company_user_id',
         'billing_address_id',
         'pickup_address_id',
+        'pickup_inbound_source',
+        'pickup_inbound_count',
+        'pickup_total_weight_lbs',
+        'pickup_photos_json',
         'source_system',
         'source_lead_id',
         'source_order_id',
@@ -43,8 +47,11 @@ class ErpOrder extends Model
 
     protected $casts = [
         'attachments_json' => 'array',
+        'pickup_photos_json' => 'array',
         'crm_payload_json' => 'array',
         'estimate_value' => 'float',
+        'pickup_inbound_count' => 'integer',
+        'pickup_total_weight_lbs' => 'float',
         'pickup_cost' => 'float',
         'status' => ErpOrderStatus::class,
         'statuses' => 'array',

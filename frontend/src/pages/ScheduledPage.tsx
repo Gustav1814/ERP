@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
 import { type Company, type ErpOrder } from '@/src/data/companies';
 import {
@@ -171,8 +171,17 @@ function fmtDate(d: string) {
   return date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
 }
 
-export default function ScheduledPage() {
-  const listRoute = SCHEDULED_QUEUE_NAV_ID;
+export default function ScheduledPage({
+  embedded = false,
+  hashListRoute: hashListRouteProp,
+  afterDockMetrics,
+}: {
+  embedded?: boolean;
+  hashListRoute?: string;
+  /** Rendered directly under KPI cards (e.g. serialization stage pills). */
+  afterDockMetrics?: ReactNode;
+} = {}) {
+  const listRoute = hashListRouteProp ?? SCHEDULED_QUEUE_NAV_ID;
   const { companies, setCompanies, companiesLoaded } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
   const [search, setSearch] = useState('');
@@ -368,6 +377,18 @@ export default function ScheduledPage() {
               ...(patch.pickup_date !== undefined && {
                 pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
               }),
+              ...(patch.pickup_inbound_source !== undefined && {
+                pickup_inbound_source: patch.pickup_inbound_source,
+              }),
+              ...(patch.pickup_inbound_count !== undefined && {
+                pickup_inbound_count: patch.pickup_inbound_count,
+              }),
+              ...(patch.pickup_total_weight_lbs !== undefined && {
+                pickup_total_weight_lbs: patch.pickup_total_weight_lbs,
+              }),
+              ...(patch.pickup_photos_json !== undefined && {
+                pickup_photos_json: patch.pickup_photos_json ?? [],
+              }),
               ...(patch.crm_payload_json !== undefined && {
                 crm_payload_json: patch.crm_payload_json,
                 services: stripEquipmentOnlyServiceLabel(
@@ -389,6 +410,18 @@ export default function ScheduledPage() {
                         ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
                         ...(patch.pickup_date !== undefined && {
                           pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
+                        }),
+                        ...(patch.pickup_inbound_source !== undefined && {
+                          pickup_inbound_source: patch.pickup_inbound_source,
+                        }),
+                        ...(patch.pickup_inbound_count !== undefined && {
+                          pickup_inbound_count: patch.pickup_inbound_count,
+                        }),
+                        ...(patch.pickup_total_weight_lbs !== undefined && {
+                          pickup_total_weight_lbs: patch.pickup_total_weight_lbs,
+                        }),
+                        ...(patch.pickup_photos_json !== undefined && {
+                          pickup_photos_json: patch.pickup_photos_json ?? [],
                         }),
                         ...(patch.crm_payload_json !== undefined && {
                           crm_payload_json: patch.crm_payload_json,
@@ -439,12 +472,11 @@ export default function ScheduledPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        title={queuePageTitle(listRoute)}
-        description={queuePageDescription()}
-      />
+      {!embedded ? <PageHeader title={queuePageTitle(listRoute)} description={queuePageDescription()} /> : null}
 
       <DockWorkflowAnimatedKpiCards cards={metrics} />
+
+      {afterDockMetrics ? <div className="space-y-4">{afterDockMetrics}</div> : null}
 
       <div className="glass-card rounded-[20px]">
         <div className="flex flex-col gap-3 border-b border-divider p-5 lg:flex-row lg:items-center lg:justify-between">

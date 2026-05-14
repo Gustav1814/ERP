@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2 } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
@@ -34,6 +34,7 @@ import {
 } from '@/src/lib/dockWorkflowMetrics';
 import { DockWorkflowAnimatedKpiCards } from '@/src/components/dock/DockWorkflowAnimatedKpiCards';
 import { PickupCalendar } from '@/src/components/dock/PickupCalendar';
+import type { OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 
 type OrderRow = ErpOrder & {
   company_name: string;
@@ -114,11 +115,7 @@ function mergeOrderIntoCompanies(companies: Company[], orderData: any, companyDa
   );
 }
 
-function applyOrderSavedPatch(order: OrderRow, orderId: number, patch: {
-  crm_payload_json?: Record<string, unknown> | null;
-  pickup_address_id?: number | null;
-  pickup_date?: string | null;
-}): OrderRow {
+function applyOrderSavedPatch(order: OrderRow, orderId: number, patch: OrderSavedPatch): OrderRow {
   if (!orderIdsMatch(order.id, orderId)) return order;
   return {
     ...order,
@@ -126,6 +123,10 @@ function applyOrderSavedPatch(order: OrderRow, orderId: number, patch: {
     ...(patch.pickup_date !== undefined && {
       pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
     }),
+    ...(patch.pickup_inbound_source !== undefined && { pickup_inbound_source: patch.pickup_inbound_source }),
+    ...(patch.pickup_inbound_count !== undefined && { pickup_inbound_count: patch.pickup_inbound_count }),
+    ...(patch.pickup_total_weight_lbs !== undefined && { pickup_total_weight_lbs: patch.pickup_total_weight_lbs }),
+    ...(patch.pickup_photos_json !== undefined && { pickup_photos_json: patch.pickup_photos_json ?? [] }),
     ...(patch.crm_payload_json !== undefined && {
       crm_payload_json: patch.crm_payload_json,
       services: stripEquipmentOnlyServiceLabel(
@@ -210,6 +211,11 @@ const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
 
 type SerializationViewMode = 'table' | 'calendar';
 
+/** Pending / in-progress serialization queues use table only (no calendar). */
+function isSerializationTableOnlyQueue(navId: string | undefined): boolean {
+  return navId === 'dock-serialization-pending' || navId === 'dock-serialization-in-progress';
+}
+
 /** `#/orders/123` or `#/dock-scheduled/123` → detail id; list routes → null. */
 function parseOrdersDetailIdFromHash(listRoute = 'orders'): number | null {
   if (typeof window === 'undefined') return null;
@@ -237,10 +243,22 @@ function navigateOrdersHash(orderId: number | null, listRoute = 'orders') {
 type OrdersPageProps = {
   queueNavId?: string;
   showDeleteColumn?: boolean;
+  /** When true, omit page title row (used inside Serialization hub). */
+  embedded?: boolean;
+  /** Hash prefix for order detail routes (e.g. `serialization/pending`). Defaults to `queueNavId` or `orders`. */
+  hashListRoute?: string;
+  /** Rendered directly under KPI / metrics cards (e.g. serialization stage pills). */
+  afterDockMetrics?: ReactNode;
 };
 
-export default function OrdersPage({ queueNavId, showDeleteColumn = false }: OrdersPageProps = {}) {
-  const listRoute = queueNavId ?? 'orders';
+export default function OrdersPage({
+  queueNavId,
+  showDeleteColumn = false,
+  embedded = false,
+  hashListRoute: hashListRouteProp,
+  afterDockMetrics,
+}: OrdersPageProps = {}) {
+  const listRoute = hashListRouteProp ?? queueNavId ?? 'orders';
   const queueStatusFilter = queueNavId ? queueStatusFilterForNav(queueNavId) : null;
   const { companies, setCompanies, refreshCompanies, companiesLoaded } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
@@ -273,7 +291,9 @@ export default function OrdersPage({ queueNavId, showDeleteColumn = false }: Ord
     pickup_date: '',
     source_order_id: '',
   });
-  const [serializationViewMode, setSerializationViewMode] = useState<SerializationViewMode>('calendar');
+  const [serializationViewMode, setSerializationViewMode] = useState<SerializationViewMode>(() =>
+    isSerializationTableOnlyQueue(queueNavId) ? 'table' : 'calendar',
+  );
   const [serializationCalendarMonth, setSerializationCalendarMonth] = useState(() => startOfDay(new Date()));
   const serializationStatusSelectId = useId();
   const [statusDialogOrder, setStatusDialogOrder] = useState<OrderRow | null>(null);
@@ -294,6 +314,12 @@ export default function OrdersPage({ queueNavId, showDeleteColumn = false }: Ord
       setDeletingOrderId(null);
     }
   };
+
+  useEffect(() => {
+    if (isSerializationTableOnlyQueue(queueNavId)) {
+      setSerializationViewMode('table');
+    }
+  }, [queueNavId]);
 
   useEffect(() => {
     const syncFromHash = () => setSelectedOrderId(parseOrdersDetailIdFromHash(listRoute));
@@ -584,6 +610,18 @@ export default function OrdersPage({ queueNavId, showDeleteColumn = false }: Ord
                         ...(patch.pickup_date !== undefined && {
                           pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
                         }),
+                        ...(patch.pickup_inbound_source !== undefined && {
+                          pickup_inbound_source: patch.pickup_inbound_source,
+                        }),
+                        ...(patch.pickup_inbound_count !== undefined && {
+                          pickup_inbound_count: patch.pickup_inbound_count,
+                        }),
+                        ...(patch.pickup_total_weight_lbs !== undefined && {
+                          pickup_total_weight_lbs: patch.pickup_total_weight_lbs,
+                        }),
+                        ...(patch.pickup_photos_json !== undefined && {
+                          pickup_photos_json: patch.pickup_photos_json ?? [],
+                        }),
                         ...(patch.crm_payload_json !== undefined && {
                           crm_payload_json: patch.crm_payload_json,
                           services: stripEquipmentOnlyServiceLabel(
@@ -632,10 +670,12 @@ export default function OrdersPage({ queueNavId, showDeleteColumn = false }: Ord
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        title={queueNavId ? queuePageTitle(queueNavId) : 'Orders'}
-        description={queueNavId ? queuePageDescription() : 'View, search, and manage orders.'}
-      />
+      {!embedded ? (
+        <PageHeader
+          title={queueNavId ? queuePageTitle(queueNavId) : 'Orders'}
+          description={queueNavId ? queuePageDescription() : 'View, search, and manage orders.'}
+        />
+      ) : null}
 
       {dockMetricsCards ? (
         <DockWorkflowAnimatedKpiCards cards={dockMetricsCards} />
@@ -646,6 +686,8 @@ export default function OrdersPage({ queueNavId, showDeleteColumn = false }: Ord
           <KpiTile label="New (24h)" value={String(totals.newFromCrm24h)} tone="amber" icon={<Zap size={18} />} />
         </div>
       )}
+
+      {afterDockMetrics ? <div className="space-y-4">{afterDockMetrics}</div> : null}
 
       {/* Create Order Modal */}
       {isCreateModalOpen && (
@@ -873,7 +915,9 @@ export default function OrdersPage({ queueNavId, showDeleteColumn = false }: Ord
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {queueNavId && isDockSerializationWorkflowNav(queueNavId) ? (
+            {queueNavId &&
+            isDockSerializationWorkflowNav(queueNavId) &&
+            !isSerializationTableOnlyQueue(queueNavId) ? (
               <div className="flex rounded-xl border border-divider bg-subtle p-1">
                 <button
                   type="button"
@@ -914,7 +958,10 @@ export default function OrdersPage({ queueNavId, showDeleteColumn = false }: Ord
           </div>
         </div>
 
-        {queueNavId && isDockSerializationWorkflowNav(queueNavId) && serializationViewMode === 'calendar' ? (
+        {queueNavId &&
+        isDockSerializationWorkflowNav(queueNavId) &&
+        serializationViewMode === 'calendar' &&
+        !isSerializationTableOnlyQueue(queueNavId) ? (
           <div className="p-5">
             <PickupCalendar
               month={serializationCalendarMonth}

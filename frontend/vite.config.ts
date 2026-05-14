@@ -38,9 +38,16 @@ export default defineConfig(({mode}) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
+      // Default matches `php artisan serve` (port 8000). Override with VITE_ERP_PROXY_TARGET only if needed.
       proxy: {
+        // SPA may be opened under `base` (`/build/`); api.ts tries `/build/api/...` first — proxy that too.
+        '/build/api': {
+          target: env.VITE_ERP_PROXY_TARGET || 'http://127.0.0.1:8000',
+          changeOrigin: true,
+          rewrite: (p) => p.replace(/^\/build/, ''),
+        },
         '/api': {
-          target: env.VITE_ERP_PROXY_TARGET || 'http://127.0.0.1:8001',
+          target: env.VITE_ERP_PROXY_TARGET || 'http://127.0.0.1:8000',
           changeOrigin: true,
         },
       },

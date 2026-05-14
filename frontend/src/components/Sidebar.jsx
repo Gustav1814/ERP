@@ -8,7 +8,7 @@ const iconMap = {
   dashboard: LayoutDashboard,
   companies: Building2,
   orders: ListOrdered,
-  'dock-serialization': Warehouse,
+  serialization: Warehouse,
   tokens: Key,
   idempotency: Shield,
   push: Workflow,

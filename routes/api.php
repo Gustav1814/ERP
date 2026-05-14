@@ -70,6 +70,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
         Route::get('/orders/{order}/certificates/{certificateIndex}/link', [OrderIngestController::class, 'certificateLink']);
         Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
+        Route::get('/orders/{order}/pickup-photos/{photoIndex}/link', [OrderIngestController::class, 'pickupPhotoLink']);
     });
     Route::middleware('permission:orders.edit,sanctum')->group(function () {
         Route::post('/orders', [OrderIngestController::class, 'store']);
@@ -80,6 +81,11 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::post('/orders/{order}/certificates/presign', [OrderIngestController::class, 'presignCertificateUploads']);
         Route::post('/orders/{order}/certificates/register', [OrderIngestController::class, 'registerCertificates']);
         Route::post('/orders/{order}/certificates', [OrderIngestController::class, 'uploadCertificates']);
+        Route::post('/orders/{order}/pickup-photos/presign', [OrderIngestController::class, 'presignPickupPhotoUploads']);
+        Route::post('/orders/{order}/pickup-photos/register', [OrderIngestController::class, 'registerPickupPhotos']);
+        Route::post('/orders/{order}/pickup-photos', [OrderIngestController::class, 'uploadPickupPhotos']);
+        Route::delete('/orders/{order}/pickup-photos/{photoIndex}', [OrderIngestController::class, 'deletePickupPhoto'])
+            ->whereNumber('photoIndex');
     });
 
     // Settings (CRM options used in ERP)

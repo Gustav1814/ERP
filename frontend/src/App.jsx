@@ -45,7 +45,7 @@ import {
 import { navItems } from './data/chartData';
 import CompaniesPage from './pages/CompaniesPage';
 import OrdersPage from './pages/OrdersPage';
-import ScheduledPage from './pages/ScheduledPage';
+import SerializationPage from './pages/SerializationPage';
 import HandoffTokensPage from './pages/HandoffTokensPage';
 import IdempotencyPage from './pages/IdempotencyPage';
 import PushStatusPage from './pages/PushStatusPage';
@@ -58,7 +58,7 @@ import ActivityLogsPage from './pages/ActivityLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
-import { QUEUE_NAV_IDS } from './lib/queueNav';
+import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS } from './lib/queueNav';
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 
@@ -91,14 +91,16 @@ function getHashRoute() {
 function getActiveNavFromHash() {
   const route = getHashRoute();
   if (!route || route === LOGIN_ROUTE || route === CHANGE_PASSWORD_ROUTE) return DEFAULT_NAV;
+  if (route === 'serialization' || route.startsWith('serialization/')) return 'serialization';
   for (const queueId of QUEUE_NAV_IDS) {
-    if (route === queueId || route.startsWith(`${queueId}/`)) return queueId;
+    if (route === queueId || route.startsWith(`${queueId}/`)) return 'serialization';
   }
   const section = route.split('/')[0];
   const validRoutes = new Set([
     'dashboard',
     'companies',
     'orders',
+    'serialization',
     'users',
     'activity',
     'tokens',
@@ -380,6 +382,11 @@ export default function App() {
         setActiveNav(DEFAULT_NAV);
         return;
       }
+      const legacyNormalized = normalizeLegacySerializationRoute(route);
+      if (legacyNormalized) {
+        navigateToRoute(legacyNormalized);
+        return;
+      }
       setActiveNav(getActiveNavFromHash());
     };
 
@@ -513,9 +520,17 @@ export default function App() {
     };
     setAuthMe(meData);
     if (typeof window !== 'undefined') window.localStorage.setItem(AUTH_ME_KEY, JSON.stringify(meData));
-    const nextNav = getActiveNavFromHash();
-    setActiveNav(nextNav);
-    navigateToRoute(meData.must_change_password ? CHANGE_PASSWORD_ROUTE : nextNav);
+    if (meData.must_change_password) {
+      navigateToRoute(CHANGE_PASSWORD_ROUTE);
+      setActiveNav(getActiveNavFromHash());
+      return null;
+    }
+    const rawRoute = typeof window !== 'undefined' ? getHashRoute() : '';
+    let routeAfter = rawRoute && rawRoute !== LOGIN_ROUTE ? rawRoute : DEFAULT_NAV;
+    const serNorm = normalizeLegacySerializationRoute(routeAfter);
+    if (serNorm) routeAfter = serNorm;
+    navigateToRoute(routeAfter);
+    setActiveNav(getActiveNavFromHash());
     return null;
   };
 
@@ -559,11 +574,8 @@ export default function App() {
   }, []);
 
   const renderPage = () => {
-    if (activeNav === 'dock-serialization-scheduled') {
-      return <ScheduledPage />;
-    }
-    if (QUEUE_NAV_IDS.has(activeNav)) {
-      return <OrdersPage queueNavId={activeNav} />;
+    if (activeNav === 'serialization') {
+      return <SerializationPage />;
     }
     switch (activeNav) {
       case 'companies': {

@@ -40,6 +40,16 @@ export function hydrateCompany(company: any): Company {
       qualify_status: order?.qualify_status ?? 'pending',
       start_date: order?.start_date ?? '',
       pickup_date: order?.pickup_date ?? '',
+      pickup_inbound_source: order?.pickup_inbound_source ?? null,
+      pickup_inbound_count:
+        order?.pickup_inbound_count != null && order?.pickup_inbound_count !== ''
+          ? Number(order.pickup_inbound_count)
+          : null,
+      pickup_total_weight_lbs:
+        order?.pickup_total_weight_lbs != null && order?.pickup_total_weight_lbs !== ''
+          ? Number(order.pickup_total_weight_lbs)
+          : null,
+      pickup_photos_json: Array.isArray(order?.pickup_photos_json) ? order.pickup_photos_json : [],
       serialization_pending_at: order?.serialization_pending_at != null ? String(order.serialization_pending_at) : undefined,
       picked_up_at: order?.picked_up_at != null ? String(order.picked_up_at) : undefined,
       updated_at: order?.updated_at != null ? String(order.updated_at) : undefined,

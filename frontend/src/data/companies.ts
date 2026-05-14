@@ -48,6 +48,12 @@ export type ErpOrder = {
   message?: string;
   start_date: string;
   pickup_date: string;
+  /** How material arrived for pickup (ERP field). */
+  pickup_inbound_source?: 'pallets' | 'bins' | null;
+  pickup_inbound_count?: number | null;
+  pickup_total_weight_lbs?: number | null;
+  /** ERP-only pickup photos (S3); not from CRM. */
+  pickup_photos_json?: Array<Record<string, unknown>> | null;
   /** Set when the order first enters serialization_pending (picked up). */
   serialization_pending_at?: string | null;
   /** Wall time when marked picked up / serialization pending. */

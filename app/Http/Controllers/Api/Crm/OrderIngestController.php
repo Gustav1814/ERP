@@ -12,6 +12,7 @@ use App\Services\Crm\CompanyAccountManagerSyncService;
 use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\ErpOrderStatusService;
 use App\Services\Crm\OrderCertificateService;
+use App\Services\Crm\OrderPickupPhotoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -22,6 +23,7 @@ class OrderIngestController extends Controller
     public function __construct(
         private readonly CrmOrderIngestService $ingestService,
         private readonly OrderCertificateService $certificateService,
+        private readonly OrderPickupPhotoService $pickupPhotoService,
         private readonly CompanyAccountManagerSyncService $accountManagerSync,
         private readonly ErpOrderStatusService $orderStatusService,
     ) {}
@@ -66,6 +68,9 @@ class OrderIngestController extends Controller
                 'pickup_date' => ['nullable', 'date'],
                 'start_date' => ['nullable', 'date'],
                 'pickup_address_id' => ['nullable', 'integer'],
+                'pickup_inbound_source' => ['nullable', 'string', Rule::in(['pallets', 'bins'])],
+                'pickup_inbound_count' => ['nullable', 'integer', 'min:0', 'max:999999'],
+                'pickup_total_weight_lbs' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
                 'summary' => ['nullable', 'string'],
                 'notes' => ['nullable', 'string'],
                 'services' => ['nullable', 'array'],
@@ -159,6 +164,11 @@ class OrderIngestController extends Controller
         }
 
         $data = $validator->validated();
+
+        $pickupDigitsError = $this->validateErpOptionalPickupPlainNumberInputs($request);
+        if ($pickupDigitsError !== null) {
+            return $pickupDigitsError;
+        }
 
         if (array_key_exists('pickup_address_id', $data) && (int) ($data['pickup_address_id'] ?? 0) > 0) {
             $belongs = DB::table('company_addresses')
@@ -275,8 +285,11 @@ class OrderIngestController extends Controller
             }
             // Legacy single-summary fallback only when client did not send an explicit devices list.
             // If `devices` is present (even empty), respect it — e.g. Clear Table + Save must not recreate rows.
-            if ($normalizedDevices === [] && ! array_key_exists('devices', $incomingInventoryDetail)
-                && ($normalizedSummary['order_id'] !== '' || $normalizedSummary['serial_number'] !== '' || $normalizedSummary['device_type'] !== '')) {
+            // Do not infer a device row from `order_id` alone: partial PATCHes (e.g. pickup fields) send
+            // `inventory_detail` without `devices`, and CRM often stores only order_id on `summary`.
+            $legacySummaryHasInventorySignal = $normalizedSummary['device_type'] !== ''
+                || $normalizedSummary['serial_number'] !== '';
+            if ($normalizedDevices === [] && ! array_key_exists('devices', $incomingInventoryDetail) && $legacySummaryHasInventorySignal) {
                 $normalizedDevices[] = [
                     'inventory_type' => $normalizedSummary['device_type'],
                     'inventory_number' => '1',
@@ -323,6 +336,7 @@ class OrderIngestController extends Controller
             if ($devicesAfter !== []) {
                 $normalizedInventoryDetail['summary'] = (array) ($devicesAfter[0]['summary'] ?? $normalizedSummary);
             }
+            unset($normalizedInventoryDetail['pickup_photos']);
 
             $manualPayload = $this->buildManualPayload(
                 $existingManual,
@@ -431,6 +445,21 @@ class OrderIngestController extends Controller
                 'pickup_address_id' => array_key_exists('pickup_address_id', $data)
                     ? ((int) ($data['pickup_address_id'] ?? 0) ?: null)
                     : $order->pickup_address_id,
+                'pickup_inbound_source' => array_key_exists('pickup_inbound_source', $data)
+                    ? ($data['pickup_inbound_source'] !== null && $data['pickup_inbound_source'] !== ''
+                        ? (string) $data['pickup_inbound_source']
+                        : null)
+                    : $order->pickup_inbound_source,
+                'pickup_inbound_count' => array_key_exists('pickup_inbound_count', $data)
+                    ? ($data['pickup_inbound_count'] !== null && $data['pickup_inbound_count'] !== ''
+                        ? (int) $data['pickup_inbound_count']
+                        : null)
+                    : $order->pickup_inbound_count,
+                'pickup_total_weight_lbs' => array_key_exists('pickup_total_weight_lbs', $data)
+                    ? ($data['pickup_total_weight_lbs'] !== null && $data['pickup_total_weight_lbs'] !== ''
+                        ? (float) $data['pickup_total_weight_lbs']
+                        : null)
+                    : $order->pickup_total_weight_lbs,
                 'message' => $combinedMessage !== '' ? $combinedMessage : $order->message,
                 'crm_payload_json' => array_merge($currentPayload, [
                     'manual' => $manualPayload,
@@ -724,6 +753,345 @@ class OrderIngestController extends Controller
         }
 
         return redirect()->away($url);
+    }
+
+    public function uploadPickupPhotos(Request $request, ErpOrder $order)
+    {
+        $files = $this->pickupPhotoService->collectUploadedFiles($request);
+
+        $validator = Validator::make(
+            ['pickup_photos' => $files],
+            [
+                'pickup_photos' => ['required', 'array', 'min:1'],
+                'pickup_photos.*' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif,heic,heif', 'max:20480'],
+            ],
+            [
+                'pickup_photos.required' => 'No image files were received.',
+                'pickup_photos.min' => 'Upload at least one image.',
+                'pickup_photos.*.mimes' => 'Pickup photos must be images (JPEG, PNG, WebP, GIF, HEIC).',
+                'pickup_photos.*.max' => 'Each image must be 20 MB or smaller.',
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $validatedFiles = $validator->validated()['pickup_photos'];
+
+        $newRows = $this->pickupPhotoService->storeUploadedFiles($order, $validatedFiles);
+
+        $result = $this->pickupPhotoService->persistNewPhotoRows($order, $newRows);
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $result['order'],
+        ], 201);
+    }
+
+    public function presignPickupPhotoUploads(Request $request, ErpOrder $order)
+    {
+        if (! $this->pickupPhotoService->supportsDirectUpload()) {
+            return response()->json([
+                'status' => 'error',
+                'code' => 'direct_upload_unavailable',
+                'message' => 'Pickup photo storage is not configured for direct S3 upload.',
+            ], 409);
+        }
+
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'files' => ['required', 'array', 'min:1', 'max:25'],
+                'files.*.name' => ['required', 'string', 'max:255'],
+                'files.*.size' => ['required', 'integer', 'min:1', 'max:20971520'],
+            ],
+            [
+                'files.max' => 'Upload at most 25 images per request.',
+                'files.*.size.max' => 'Each image must be 20 MB or smaller.',
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $filesMeta = $validator->validated()['files'];
+        $allowed = '/\.(jpe?g|png|webp|gif|heic|heif)$/i';
+        foreach ($filesMeta as $row) {
+            $name = (string) ($row['name'] ?? '');
+            if ($name === '' || ! preg_match($allowed, $name)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Pickup photo filenames must end with .jpg, .jpeg, .png, .webp, .gif, .heic, or .heif.',
+                ], 422);
+            }
+        }
+
+        try {
+            $uploads = $this->pickupPhotoService->presignPhotoUploads($order, $filesMeta);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to create upload URLs.',
+            ], 500);
+        }
+
+        if ($uploads === []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'No upload URLs were generated.',
+            ], 422);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => ['uploads' => $uploads],
+        ]);
+    }
+
+    public function registerPickupPhotos(Request $request, ErpOrder $order)
+    {
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'rows' => ['required', 'array', 'min:1', 'max:25'],
+                'rows.*.path' => ['required', 'string', 'max:512'],
+                'rows.*.name' => ['required', 'string', 'max:255'],
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $rowsIn = $validator->validated()['rows'];
+        $prefix = 'orders/'.$order->id.'/';
+
+        $newRows = [];
+        foreach ($rowsIn as $row) {
+            $path = $this->certificateService->normalizeCertificateObjectPath((string) $row['path']);
+            if ($path === '' || ! str_starts_with($path, $prefix)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Invalid pickup photo path for this order.',
+                ], 422);
+            }
+
+            if (! str_contains($path, '-pickup-')) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Invalid pickup photo object key.',
+                ], 422);
+            }
+
+            if (! $this->pickupPhotoService->photoExists($path)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Upload did not arrive in storage yet (check S3 CORS or retry).',
+                ], 422);
+            }
+
+            $newRows[] = [
+                'name' => (string) $row['name'],
+                'path' => $path,
+                'url' => null,
+            ];
+        }
+
+        $result = $this->pickupPhotoService->persistNewPhotoRows($order, $newRows);
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $result['order'],
+        ], 201);
+    }
+
+    public function deletePickupPhoto(ErpOrder $order, int $photoIndex)
+    {
+        try {
+            $result = $this->pickupPhotoService->removePhotoAtIndex($order, $photoIndex);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 404);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to remove pickup photo.',
+            ], 500);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $result['order'],
+        ]);
+    }
+
+    public function pickupPhotoLink(Request $request, ErpOrder $order, int $photoIndex)
+    {
+        $resolved = $this->resolvePickupPhotoRow($order, $photoIndex);
+        if ($resolved === null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $this->pickupPhotoMissingMessage($order, $photoIndex),
+            ], 404);
+        }
+
+        ['photo' => $photo, 'path' => $path] = $resolved;
+        $displayName = trim((string) ($photo['name'] ?? 'photo.jpg'));
+        $download = (string) $request->query('download', '') === '1';
+
+        try {
+            $url = $this->pickupPhotoService->accessiblePhotoUrl($path, $displayName, $download);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to generate file link.',
+            ], 500);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => [
+                'url' => $url,
+            ],
+        ]);
+    }
+
+    /**
+     * @return array{photo: array<string, mixed>, path: string}|null
+     */
+    private function resolvePickupPhotoRow(ErpOrder $order, int $photoIndex): ?array
+    {
+        $photos = $this->pickupPhotoService->normalizePhotos((array) ($order->pickup_photos_json ?? []));
+
+        if (! array_key_exists($photoIndex, $photos)) {
+            return null;
+        }
+
+        $photo = (array) $photos[$photoIndex];
+        $path = trim((string) ($photo['path'] ?? ''));
+        if ($path === '' || ! $this->pickupPhotoService->photoExists($path)) {
+            return null;
+        }
+
+        return ['photo' => $photo, 'path' => $path];
+    }
+
+    private function pickupPhotoMissingMessage(ErpOrder $order, int $photoIndex): string
+    {
+        $photos = $this->pickupPhotoService->normalizePhotos((array) ($order->pickup_photos_json ?? []));
+
+        if (! array_key_exists($photoIndex, $photos)) {
+            return 'Pickup photo not found.';
+        }
+
+        return 'Pickup photo file is missing.';
+    }
+
+    /**
+     * Optional ERP pickup fields: digits-only count; weight digits with optional one decimal point (no signs / scientific notation).
+     */
+    private function validateErpOptionalPickupPlainNumberInputs(Request $request): ?\Illuminate\Http\JsonResponse
+    {
+        if ($request->exists('pickup_inbound_count')) {
+            $raw = $request->input('pickup_inbound_count');
+            if ($raw !== null && $raw !== '') {
+                if (is_string($raw)) {
+                    $t = trim($raw);
+                    if ($t === '' || ! preg_match('/^(?:0|[1-9]\d*)$/', $t)) {
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => 'Number of pallets / bins must be a whole number (digits only). Leave blank if not used.',
+                        ], 422);
+                    }
+                } elseif (is_int($raw)) {
+                    if ($raw < 0) {
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => 'Number of pallets / bins cannot be negative.',
+                        ], 422);
+                    }
+                } elseif (is_float($raw)) {
+                    if ($raw < 0 || floor($raw) !== $raw) {
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => 'Number of pallets / bins must be a whole number without decimals.',
+                        ], 422);
+                    }
+                } else {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Number of pallets / bins is invalid.',
+                    ], 422);
+                }
+            }
+        }
+
+        if ($request->exists('pickup_total_weight_lbs')) {
+            $raw = $request->input('pickup_total_weight_lbs');
+            if ($raw !== null && $raw !== '') {
+                if (is_string($raw)) {
+                    $t = trim($raw);
+                    if (strpbrk($t, '+-eE') !== false) {
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => 'Total weight must be digits with an optional decimal point (no +/− or scientific notation).',
+                        ], 422);
+                    }
+                    if (! preg_match('/^\d+(?:\.\d+)?$/', $t)) {
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => 'Total weight must use digits only (e.g. 1250 or 125.5). Leave blank if not used.',
+                        ], 422);
+                    }
+                } elseif (is_int($raw) || is_float($raw)) {
+                    if (! is_finite((float) $raw) || (float) $raw < 0) {
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => 'Total weight cannot be negative.',
+                        ], 422);
+                    }
+                    $str = (string) $raw;
+                    if (str_contains($str, 'e') || str_contains($str, 'E')) {
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => 'Total weight cannot use scientific notation.',
+                        ], 422);
+                    }
+                } else {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Total weight is invalid.',
+                    ], 422);
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

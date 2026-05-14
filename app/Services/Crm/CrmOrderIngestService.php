@@ -28,6 +28,7 @@ class CrmOrderIngestService
         }
 
         $payload = $this->enrichPayloadWithCrmAddress($payload);
+        $payload = $this->stripCrmInventorySummariesFromPayload($payload);
 
         $response = DB::transaction(function () use ($payload) {
             $mode = data_get($payload, 'company_binding.mode', 'new');
@@ -165,6 +166,33 @@ class CrmOrderIngestService
                 'message' => $e->getMessage(),
             ]);
         }
+
+        return $payload;
+    }
+
+    /**
+     * Per-unit / simple / rough inventory snapshot is maintained in ERP only. CRM payloads may include
+     * placeholder summary rows (e.g. order_id only); strip those so ingest does not seed the summary table.
+     */
+    private function stripCrmInventorySummariesFromPayload(array $payload): array
+    {
+        $detail = data_get($payload, 'inventory_detail');
+        if (! is_array($detail)) {
+            return $payload;
+        }
+
+        $detail = array_merge($detail, [
+            'summary' => [],
+            'devices' => [],
+            'simple_summary' => [],
+            'summary_layout' => '',
+            'rough_summary' => [
+                'weight_mode' => 'settings',
+                'lines' => [],
+            ],
+        ]);
+
+        data_set($payload, 'inventory_detail', $detail);
 
         return $payload;
     }

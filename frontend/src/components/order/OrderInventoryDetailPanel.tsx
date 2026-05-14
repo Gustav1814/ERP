@@ -4,15 +4,18 @@ import {
   Building2,
   Calendar,
   Check,
+  ImagePlus,
   X,
   Mail,
   MapPin,
+  Package,
   Phone,
   Plus,
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { Empty, ModalFrame, ModalFrameSplit } from '@/src/components/ui';
+import { PickupPhotosInteractiveStrip } from '@/src/components/order/PickupPhotosInteractiveStrip';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
   addCustomSerializationService,
@@ -111,6 +114,32 @@ function duplicateOrderIdsInSummaries(
     }
   }
   return out;
+}
+
+function sanitizePickupCountInput(raw: string): string {
+  return raw.replace(/\D/g, '');
+}
+
+function sanitizePickupWeightInput(raw: string): string {
+  let v = raw.replace(/[^0-9.]/g, '');
+  const first = v.indexOf('.');
+  if (first !== -1) {
+    v = `${v.slice(0, first + 1)}${v.slice(first + 1).replace(/\./g, '')}`;
+  }
+  return v;
+}
+
+function isValidOptionalPickupCountDigits(s: string): boolean {
+  const t = s.trim();
+  if (t === '') return true;
+  return /^(?:0|[1-9]\d*)$/.test(t);
+}
+
+function isValidOptionalPickupWeightPlain(s: string): boolean {
+  const t = s.trim();
+  if (t === '') return true;
+  if (/[eE+\-]/.test(t)) return false;
+  return /^\d+(?:\.\d+)?$/.test(t);
 }
 
 type RoughWeightMode = 'settings' | 'manual';
@@ -398,6 +427,9 @@ export function OrderInventoryDetailPanel({
     ((order as ErpOrder & { crm_payload_json?: Record<string, unknown> }).crm_payload_json?.manual ??
       null) as unknown,
   );
+  const orderPickupsSig = JSON.stringify(
+    ((order as ErpOrder & { pickup_photos_json?: unknown[] }).pickup_photos_json ?? null) as unknown,
+  );
   const orderUser = getOrderCompanyUser(company, order);
   const [isEditingContact, setIsEditingContact] = useState(false);
   const [isSavingContact, setIsSavingContact] = useState(false);
@@ -429,9 +461,34 @@ export function OrderInventoryDetailPanel({
   const [accountManagerOptions, setAccountManagerOptions] = useState<string[]>([]);
   const [deliveredDate, setDeliveredDate] = useState('');
   const [bol, setBol] = useState('');
+  const extOrder = order as ErpOrder & {
+    pickup_inbound_source?: string | null;
+    pickup_inbound_count?: number | null;
+    pickup_total_weight_lbs?: number | null;
+    pickup_photos_json?: unknown[] | null;
+  };
+  const [pickupInboundSource, setPickupInboundSource] = useState<'pallets' | 'bins' | ''>(() => {
+    const v = String(extOrder.pickup_inbound_source ?? '').trim();
+    return v === 'pallets' || v === 'bins' ? v : '';
+  });
+  const [pickupInboundCount, setPickupInboundCount] = useState<string>(() => {
+    const n = extOrder.pickup_inbound_count;
+    return n != null && Number.isFinite(Number(n)) ? String(n) : '';
+  });
+  const [pickupTotalWeightLbs, setPickupTotalWeightLbs] = useState<string>(() => {
+    const w = extOrder.pickup_total_weight_lbs;
+    return w != null && Number.isFinite(Number(w)) ? String(w) : '';
+  });
+  const [pickupPhotos, setPickupPhotos] = useState<Array<{ name: string; url?: string; path?: string | null }>>(() => {
+    const raw = Array.isArray(extOrder.pickup_photos_json) ? extOrder.pickup_photos_json : [];
+    return normalizeCertificateItems(raw as any[]);
+  });
+  const [isUploadingPickupPhotos, setIsUploadingPickupPhotos] = useState(false);
   const [isEditingPickupDetails, setIsEditingPickupDetails] = useState(false);
   const [isSavingPickupDetails, setIsSavingPickupDetails] = useState(false);
   const [pickupDetailsError, setPickupDetailsError] = useState('');
+  const [pickupPhotoError, setPickupPhotoError] = useState('');
+  const [removingPickupPhotoIndex, setRemovingPickupPhotoIndex] = useState<number | null>(null);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [addressDraft, setAddressDraft] = useState<{
     id: string;
@@ -555,6 +612,7 @@ export function OrderInventoryDetailPanel({
   const outsideSimpleEditConfirmRef = useRef<HTMLDivElement | null>(null);
   const outsideSimpleEditConfirmOpenRef = useRef(false);
   const certificateFileInputRef = useRef<HTMLInputElement | null>(null);
+  const pickupPhotoFileInputRef = useRef<HTMLInputElement | null>(null);
   outsideSimpleEditConfirmOpenRef.current = outsideSimpleEditConfirmOpen;
 
   const [roughSummaryLines, setRoughSummaryLines] = useState<RoughSummaryLine[]>(() =>
@@ -1151,6 +1209,17 @@ export function OrderInventoryDetailPanel({
     setOutsideSimpleEditConfirmOpen(false);
     const certs = Array.isArray(detail.certificates) ? detail.certificates : [];
     setCertificates(normalizeCertificateItems(certs));
+    const rawPickups = (order as ErpOrder & { pickup_photos_json?: unknown[] }).pickup_photos_json;
+    const photos = Array.isArray(rawPickups) ? rawPickups : [];
+    setPickupPhotos(normalizeCertificateItems(photos as any[]));
+    const inbound = String(
+      (order as ErpOrder & { pickup_inbound_source?: string | null }).pickup_inbound_source ?? '',
+    ).trim();
+    setPickupInboundSource(inbound === 'pallets' || inbound === 'bins' ? inbound : '');
+    const cnt = (order as ErpOrder & { pickup_inbound_count?: number | null }).pickup_inbound_count;
+    setPickupInboundCount(cnt != null && Number.isFinite(Number(cnt)) ? String(cnt) : '');
+    const wt = (order as ErpOrder & { pickup_total_weight_lbs?: number | null }).pickup_total_weight_lbs;
+    setPickupTotalWeightLbs(wt != null && Number.isFinite(Number(wt)) ? String(wt) : '');
     setRoughSummaryLines(parseRoughSummaryLines(detail as Record<string, unknown>));
     setSelectedServices(
       stripEquipmentOnlyServiceLabel(
@@ -1161,7 +1230,7 @@ export function OrderInventoryDetailPanel({
     setSelectedSerializationServices(normalizeSerializationServices(payload));
     setServicesSelectionAudit(parseServicesSelectionAudit(payload));
     setCustomSerializationService('');
-  }, [order.id, inventoryDetailSig, manualPayloadSig]);
+  }, [order.id, inventoryDetailSig, manualPayloadSig, orderPickupsSig]);
 
   useEffect(() => {
     if (!crm.loaded || crm.pickupByNames.length === 0) return;
@@ -1250,11 +1319,13 @@ export function OrderInventoryDetailPanel({
 
   const openEditPickupDetails = () => {
     setPickupDetailsError('');
+    setPickupPhotoError('');
     setIsEditingPickupDetails(true);
   };
 
   const cancelEditPickupDetails = () => {
     setPickupDetailsError('');
+    setPickupPhotoError('');
     setIsEditingPickupDetails(false);
     const raw = String(order.pickup_date ?? '').trim();
     setPickupDate(raw ? raw.slice(0, 10) : '');
@@ -1264,18 +1335,57 @@ export function OrderInventoryDetailPanel({
     const preferred = String(inventoryDetail.pickup_by ?? '').trim();
     if (preferred) setPickupBy(preferred);
     setAccountManager(String(company.project_manager ?? inventoryDetail.account_manager ?? '').trim());
+    const inbound = String(
+      (order as ErpOrder & { pickup_inbound_source?: string | null }).pickup_inbound_source ?? '',
+    ).trim();
+    setPickupInboundSource(inbound === 'pallets' || inbound === 'bins' ? inbound : '');
+    const cnt = (order as ErpOrder & { pickup_inbound_count?: number | null }).pickup_inbound_count;
+    setPickupInboundCount(cnt != null && Number.isFinite(Number(cnt)) ? String(cnt) : '');
+    const wt = (order as ErpOrder & { pickup_total_weight_lbs?: number | null }).pickup_total_weight_lbs;
+    setPickupTotalWeightLbs(wt != null && Number.isFinite(Number(wt)) ? String(wt) : '');
+    const rawPickups = (order as ErpOrder & { pickup_photos_json?: unknown[] }).pickup_photos_json;
+    const photos = Array.isArray(rawPickups) ? rawPickups : [];
+    setPickupPhotos(normalizeCertificateItems(photos as any[]));
   };
 
   const savePickupDetails = async () => {
     setIsSavingPickupDetails(true);
     setPickupDetailsError('');
     try {
+      if (!isValidOptionalPickupCountDigits(pickupInboundCount)) {
+        throw new Error(
+          'Number of pallets / bins must be digits only (whole number, optional). No +/− or decimals.',
+        );
+      }
+      if (!isValidOptionalPickupWeightPlain(pickupTotalWeightLbs)) {
+        throw new Error(
+          'Total weight must use digits with at most one decimal point (optional). No +/− or scientific notation.',
+        );
+      }
+      const inboundCountParsed =
+        pickupInboundCount.trim() === '' ? null : Number.parseInt(pickupInboundCount.trim(), 10);
+      if (pickupInboundCount.trim() !== '') {
+        if (!Number.isFinite(inboundCountParsed) || inboundCountParsed < 0) {
+          throw new Error('Number of pallets / bins must be a non-negative whole number.');
+        }
+      }
+      const weightParsed =
+        pickupTotalWeightLbs.trim() === '' ? null : Number.parseFloat(pickupTotalWeightLbs.trim());
+      if (pickupTotalWeightLbs.trim() !== '') {
+        if (!Number.isFinite(weightParsed) || weightParsed < 0) {
+          throw new Error('Total weight must be a non-negative number.');
+        }
+      }
+
       const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           pickup_date: pickupDate || null,
           pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
+          pickup_inbound_source: pickupInboundSource || null,
+          pickup_inbound_count: inboundCountParsed,
+          pickup_total_weight_lbs: weightParsed,
           inventory_detail: {
             pickup_by: pickupBy,
             account_manager: accountManager,
@@ -1676,6 +1786,216 @@ export function OrderInventoryDetailPanel({
       }
     } catch (error) {
       setInventorySaveError(error instanceof Error ? error.message : 'Could not open certificate.');
+    }
+  };
+
+  const handlePickupPhotosUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const list = input.files;
+    if (!list?.length) return;
+    const seen = new Set<string>();
+    const files: File[] = [];
+    for (const file of Array.from(list) as File[]) {
+      const key = `${file.name}:${file.size}:${file.lastModified}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      files.push(file);
+    }
+    if (!files.length) return;
+    setIsUploadingPickupPhotos(true);
+    setPickupPhotoError('');
+    try {
+      const presignPath = `/api/v1/crm/orders/${order.id}/pickup-photos/presign`;
+      const presignRes = await fetchWithFallback(presignPath, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          files: files.map((f) => ({ name: f.name, size: f.size })),
+        }),
+      });
+
+      const presignJson = (await presignRes.json().catch(() => ({}))) as Record<string, unknown>;
+
+      if (!presignRes.ok && presignRes.status !== 409) {
+        throw new Error(
+          extractApiErrorMessage(presignJson, 'Unable to prepare pickup photo upload.'),
+        );
+      }
+
+      let result: FormDataPostResult | null = null;
+
+      if (presignRes.ok) {
+        const uploadsUnknown = (presignJson?.data as Record<string, unknown> | undefined)?.uploads;
+        const uploads = Array.isArray(uploadsUnknown) ? uploadsUnknown : [];
+        const slotsOk =
+          uploads.length === files.length &&
+          uploads.every(
+            (u) =>
+              u &&
+              typeof u === 'object' &&
+              typeof (u as { url?: string }).url === 'string' &&
+              typeof (u as { path?: string }).path === 'string',
+          );
+
+        if (slotsOk) {
+          const slots = uploads as Array<{ path: string; url: string; headers?: Record<string, string> }>;
+          try {
+            await Promise.all(
+              slots.map((slot, i) => putBlobToPresignedUrl(slot.url, files[i], slot.headers ?? {})),
+            );
+            const registerPath = `/api/v1/crm/orders/${order.id}/pickup-photos/register`;
+            const registerRes = await fetchWithFallback(registerPath, {
+              method: 'POST',
+              headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+              },
+              body: JSON.stringify({
+                rows: slots.map((slot, i) => ({ path: slot.path, name: files[i].name })),
+              }),
+            });
+            const registerJson = (await registerRes.json().catch(() => ({}))) as Record<string, unknown>;
+            if (registerRes.ok) {
+              result = { ok: true, status: registerRes.status, json: registerJson };
+            }
+          } catch {
+            result = null;
+          }
+        }
+      }
+
+      if (!result) {
+        const formData = new FormData();
+        for (const file of files) {
+          formData.append('pickup_photos[]', file);
+        }
+        result = await postFormDataExpectJson(`/api/v1/crm/orders/${order.id}/pickup-photos`, formData);
+      }
+
+      if (!result.ok) {
+        if (result.status === 401) {
+          throw new Error(
+            'Not signed in for this exact site URL (session is per-origin). Use the same host you used at login—e.g. do not mix localhost and 127.0.0.1—or sign in again.',
+          );
+        }
+        throw new Error(extractApiErrorMessage(result.json, 'Unable to upload pickup photos.'));
+      }
+
+      const json = result.json;
+      const mergedFromServer = Array.isArray(json?.data) ? json.data : [];
+      const normalized = normalizeCertificateItems(mergedFromServer);
+
+      if (normalized.length === 0) {
+        setPickupPhotoError(
+          String(json?.message ?? '').trim() ||
+            'Upload finished but no photo list was returned. Check API response and storage permissions.',
+        );
+        return;
+      }
+
+      setPickupPhotos(normalized);
+
+      const syncOrder = json?.order as Record<string, unknown> | undefined;
+      if (syncOrder && onInventoryDetailSaved) {
+        const patch = orderPatchFromApiData(syncOrder);
+        if (Object.keys(patch).length > 0) {
+          onInventoryDetailSaved(order.id, patch);
+        }
+      }
+    } catch (error) {
+      setPickupPhotoError(error instanceof Error ? error.message : 'Unable to upload pickup photos.');
+    } finally {
+      setIsUploadingPickupPhotos(false);
+      input.value = '';
+    }
+  };
+
+  const openPickupPhoto = async (photoIndex: number, download: boolean) => {
+    const qs = download ? '?download=1' : '';
+    const apiPath = `/api/v1/crm/orders/${order.id}/pickup-photos/${photoIndex}/link${qs}`;
+    setPickupPhotoError('');
+    try {
+      const res = await fetchWithFallback(apiPath, {
+        headers: { Accept: 'application/json' },
+      });
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        if (res.status === 401) {
+          setPickupPhotoError(
+            'Not signed in for this site URL. Use the same host as login (do not mix localhost and 127.0.0.1), or sign in again.',
+          );
+          return;
+        }
+        setPickupPhotoError(extractApiErrorMessage(json, 'Unable to get pickup photo link.'));
+        return;
+      }
+      const data = json?.data as Record<string, unknown> | undefined;
+      const url = String(data?.url ?? '').trim();
+      if (!url) {
+        setPickupPhotoError('No file link returned.');
+        return;
+      }
+      const safeName = String(pickupPhotos[photoIndex]?.name ?? '').trim() || 'photo.jpg';
+      if (download) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = safeName;
+        a.rel = 'noopener';
+        a.target = '_blank';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        const w = window.open(url, '_blank', 'noopener,noreferrer');
+        if (!w) {
+          setPickupPhotoError('Popup blocked. Allow popups for this site or use Download.');
+        }
+      }
+    } catch (error) {
+      setPickupPhotoError(error instanceof Error ? error.message : 'Could not open pickup photo.');
+    }
+  };
+
+  const removePickupPhotoAt = async (photoIndex: number) => {
+    setPickupPhotoError('');
+    setRemovingPickupPhotoIndex(photoIndex);
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}/pickup-photos/${photoIndex}`, {
+        method: 'DELETE',
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      });
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        if (res.status === 401) {
+          setPickupPhotoError(
+            'Not signed in for this site URL. Use the same host as login (do not mix localhost and 127.0.0.1), or sign in again.',
+          );
+          return;
+        }
+        setPickupPhotoError(extractApiErrorMessage(json, 'Unable to remove pickup photo.'));
+        return;
+      }
+      const mergedFromServer = Array.isArray(json?.data) ? json.data : [];
+      setPickupPhotos(normalizeCertificateItems(mergedFromServer as any[]));
+      const syncOrder = json?.order as Record<string, unknown> | undefined;
+      if (syncOrder && onInventoryDetailSaved) {
+        const patch = orderPatchFromApiData(syncOrder);
+        if (Object.keys(patch).length > 0) {
+          onInventoryDetailSaved(order.id, patch);
+        }
+      }
+    } catch (error) {
+      setPickupPhotoError(error instanceof Error ? error.message : 'Unable to remove pickup photo.');
+    } finally {
+      setRemovingPickupPhotoIndex(null);
     }
   };
 
@@ -2099,28 +2419,30 @@ export function OrderInventoryDetailPanel({
           )}
         </div>
         {pickupDetailsError ? <p className="mt-2 text-sm text-rose">{pickupDetailsError}</p> : null}
-        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 md:items-stretch">
           {isEditingPickupDetails ? (
-            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Pickup Date</p>
               <input
                 type="date"
                 value={pickupDate}
                 onChange={(event) => setPickupDate(event.target.value)}
-                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
               />
             </label>
           ) : (
-            <InfoRow icon={Calendar} label="Pickup Date" value={pickupDate ? formatDate(pickupDate) : '—'} />
+            <div className="min-w-0">
+              <InfoRow icon={Calendar} label="Pickup Date" value={pickupDate ? formatDate(pickupDate) : '—'} />
+            </div>
           )}
 
           {isEditingPickupDetails ? (
-            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Pickup By</p>
               <select
                 value={pickupBy}
                 onChange={(event) => setPickupBy(event.target.value)}
-                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
               >
                 {pickupByOptions.map((option) => (
                   <option key={option} value={option}>
@@ -2130,16 +2452,18 @@ export function OrderInventoryDetailPanel({
               </select>
             </label>
           ) : (
-            <InfoRow icon={User2} label="Pickup By" value={pickupBy || '—'} />
+            <div className="min-w-0">
+              <InfoRow icon={User2} label="Pickup By" value={pickupBy || '—'} />
+            </div>
           )}
 
           {isEditingPickupDetails ? (
-            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Account Manager</p>
               <select
                 value={accountManager}
                 onChange={(event) => setAccountManager(event.target.value)}
-                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
               >
                 <option value="">Select account manager</option>
                 {accountManager && !accountManagerOptions.includes(accountManager) ? (
@@ -2153,11 +2477,13 @@ export function OrderInventoryDetailPanel({
               </select>
             </label>
           ) : (
-            <InfoRow icon={User2} label="Account Manager" value={accountManager || '—'} />
+            <div className="min-w-0">
+              <InfoRow icon={User2} label="Account Manager" value={accountManager || '—'} />
+            </div>
           )}
 
           <div
-            className="rounded-xl border border-divider bg-subtle px-3 py-2.5 md:col-span-2"
+            className="flex min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5 md:col-span-2"
             title="Updates the company pickup address and this order without reloading."
           >
             <div className="flex items-start gap-3">
@@ -2167,7 +2493,7 @@ export function OrderInventoryDetailPanel({
                   <p className="label-mono">Pickup address</p>
                   <button
                     type="button"
-                    className="text-xs font-semibold text-accent hover:underline"
+                    className="shrink-0 text-xs font-semibold text-accent hover:underline"
                     onClick={openAddressModal}
                   >
                     Change address
@@ -2181,31 +2507,159 @@ export function OrderInventoryDetailPanel({
           </div>
 
           {isEditingPickupDetails ? (
-            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Completed Date</p>
               <input
                 type="date"
                 value={deliveredDate}
                 onChange={(event) => setDeliveredDate(event.target.value)}
-                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
               />
             </label>
           ) : (
-            <InfoRow icon={Calendar} label="Completed Date" value={deliveredDate ? formatDate(deliveredDate) : '—'} />
+            <div className="min-w-0">
+              <InfoRow icon={Calendar} label="Completed Date" value={deliveredDate ? formatDate(deliveredDate) : '—'} />
+            </div>
           )}
 
           {isEditingPickupDetails ? (
-            <label className="rounded-xl border border-divider bg-subtle px-3 py-2.5">
+            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">BOL (Optional)</p>
               <input
                 value={bol}
                 onChange={(event) => setBol(event.target.value)}
                 placeholder="Enter BOL number"
-                className="mt-1 w-full bg-transparent text-sm text-fg outline-none"
+                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
               />
             </label>
           ) : (
-            <InfoRow icon={Plus} label="BOL" value={bol.trim() ? bol.trim() : '—'} />
+            <div className="min-w-0">
+              <InfoRow icon={Plus} label="BOL" value={bol.trim() ? bol.trim() : '—'} />
+            </div>
+          )}
+
+          {isEditingPickupDetails ? (
+            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <p className="label-mono">Inbound source (optional)</p>
+              <select
+                value={pickupInboundSource}
+                onChange={(event) =>
+                  setPickupInboundSource(event.target.value as 'pallets' | 'bins' | '')
+                }
+                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
+              >
+                <option value="">—</option>
+                <option value="pallets">Pallets</option>
+                <option value="bins">Bins</option>
+              </select>
+            </label>
+          ) : (
+            <div className="min-w-0">
+              <InfoRow
+                icon={Package}
+                label="Inbound source (optional)"
+                value={
+                  pickupInboundSource === 'pallets'
+                    ? 'Pallets'
+                    : pickupInboundSource === 'bins'
+                      ? 'Bins'
+                      : '—'
+                }
+              />
+            </div>
+          )}
+
+          {isEditingPickupDetails ? (
+            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <p className="label-mono">Number of pallets / bins (optional)</p>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={pickupInboundCount}
+                onChange={(event) => setPickupInboundCount(sanitizePickupCountInput(event.target.value))}
+                placeholder="Digits only"
+                className="mt-1 w-full min-w-0 bg-transparent text-sm tabular-nums text-fg outline-none"
+              />
+            </label>
+          ) : (
+            <div className="min-w-0">
+              <InfoRow
+                icon={Package}
+                label="Number of pallets / bins (optional)"
+                value={pickupInboundCount.trim() ? pickupInboundCount.trim() : '—'}
+                valueClassName="tabular-nums"
+              />
+            </div>
+          )}
+
+          {isEditingPickupDetails ? (
+            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5 md:col-span-2">
+              <p className="label-mono">Total weight (lbs, optional)</p>
+              <input
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                value={pickupTotalWeightLbs}
+                onChange={(event) => setPickupTotalWeightLbs(sanitizePickupWeightInput(event.target.value))}
+                placeholder="e.g. 1250 or 125.5"
+                className="mt-1 w-full min-w-0 bg-transparent text-sm tabular-nums text-fg outline-none"
+              />
+            </label>
+          ) : (
+            <div className="min-w-0 md:col-span-2">
+              <InfoRow
+                icon={Package}
+                label="Total weight (lbs, optional)"
+                value={pickupTotalWeightLbs.trim() ? pickupTotalWeightLbs.trim() : '—'}
+                valueClassName="tabular-nums"
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4 space-y-3 border-t border-divider pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="label-mono">Pickup photos</p>
+            </div>
+            <>
+              <input
+                ref={pickupPhotoFileInputRef}
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp,image/gif,.heic,.heif"
+                className="sr-only"
+                tabIndex={-1}
+                disabled={isUploadingPickupPhotos || removingPickupPhotoIndex !== null}
+                onChange={handlePickupPhotosUpload}
+              />
+              <button
+                type="button"
+                aria-label="Upload pickup photos"
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={isUploadingPickupPhotos || removingPickupPhotoIndex !== null}
+                onClick={() => pickupPhotoFileInputRef.current?.click()}
+              >
+                <ImagePlus size={14} />
+                {isUploadingPickupPhotos ? 'Uploading…' : 'Upload photos'}
+              </button>
+            </>
+          </div>
+          {pickupPhotoError ? <p className="text-sm text-rose">{pickupPhotoError}</p> : null}
+          {pickupPhotos.length === 0 ? (
+            <p className="text-sm text-muted">No pickup photos yet.</p>
+          ) : (
+            <PickupPhotosInteractiveStrip
+              orderId={order.id}
+              photos={pickupPhotos}
+              onRemove={(idx) => void removePickupPhotoAt(idx)}
+              onDownload={(idx) => void openPickupPhoto(idx, true)}
+              onOpenInNewTab={(idx) => void openPickupPhoto(idx, false)}
+              removingIndex={removingPickupPhotoIndex}
+              busy={isUploadingPickupPhotos || isSavingPickupDetails}
+              onError={(m) => setPickupPhotoError(m)}
+            />
           )}
         </div>
       </div>
@@ -3531,13 +3985,23 @@ function Td({ children, className }: { children: ReactNode; className?: string }
   return <td className={cn('px-6 py-4 align-middle text-fg', className)}>{children}</td>;
 }
 
-function InfoRow({ icon: Icon, label, value }: { icon: typeof Mail; label: string; value: string }) {
+function InfoRow({
+  icon: Icon,
+  label,
+  value,
+  valueClassName,
+}: {
+  icon: typeof Mail;
+  label: string;
+  value: string;
+  valueClassName?: string;
+}) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-divider bg-subtle px-3 py-2.5">
-      <Icon size={14} className="text-muted" />
-      <div className="min-w-0">
+    <div className="flex h-full min-h-[4.25rem] items-start gap-3 rounded-xl border border-divider bg-subtle px-3 py-2.5">
+      <Icon size={14} className="mt-0.5 shrink-0 text-muted" />
+      <div className="min-w-0 flex-1">
         <p className="label-mono">{label}</p>
-        <p className="truncate text-sm text-fg">{value}</p>
+        <p className={cn('mt-0.5 text-sm leading-snug text-fg', valueClassName)}>{value}</p>
       </div>
     </div>
   );

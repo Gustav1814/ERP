@@ -237,6 +237,18 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
                         ...(patch.pickup_date !== undefined && {
                           pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
                         }),
+                        ...(patch.pickup_inbound_source !== undefined && {
+                          pickup_inbound_source: patch.pickup_inbound_source,
+                        }),
+                        ...(patch.pickup_inbound_count !== undefined && {
+                          pickup_inbound_count: patch.pickup_inbound_count,
+                        }),
+                        ...(patch.pickup_total_weight_lbs !== undefined && {
+                          pickup_total_weight_lbs: patch.pickup_total_weight_lbs,
+                        }),
+                        ...(patch.pickup_photos_json !== undefined && {
+                          pickup_photos_json: patch.pickup_photos_json ?? [],
+                        }),
                         ...(patch.crm_payload_json !== undefined && {
                           crm_payload_json: patch.crm_payload_json,
                           services: stripEquipmentOnlyServiceLabel(
