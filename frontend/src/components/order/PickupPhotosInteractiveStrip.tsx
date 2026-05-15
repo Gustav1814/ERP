@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Camera, Download, Image as ImageIcon, Mountain, Tent, Trash2 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { fetchWithFallback } from '@/src/lib/api';
@@ -6,9 +6,9 @@ import { fetchWithFallback } from '@/src/lib/api';
 /**
  * Pickup photos are stored on S3 (object key in `path`). When `path` is set, do not use `url` as an image
  * source — it is cleared on the server for `orders/...` keys or may be a stale presign; previews use short-lived
- * presigned GETs from `/pickup-photos/{index}/link` only. Only the active strip tile and its neighbors decode images.
+ * presigned GETs from `/pickup-photos/{index}/link` only.
  */
-const PREVIEW_NEIGHBOR_RADIUS = 1;
+const PREVIEW_FETCH_CONCURRENCY = 4;
 
 export type PickupPhotoStripItem = {
   name: string;
@@ -47,19 +47,12 @@ type Props = {
   onError?: (message: string) => void;
 };
 
-function indexInPreviewWindow(index: number, activeIndex: number, photoCount: number): boolean {
-  if (photoCount === 0) return false;
-  return Math.abs(index - activeIndex) <= PREVIEW_NEIGHBOR_RADIUS;
-}
-
 /** Presigned GET from `/link` state, or legacy URL only when there is no S3 `path`. */
 function tileImageSrc(
   row: PickupPhotoStripItem,
   index: number,
   previewUrls: Record<number, string>,
-  showImage: boolean,
 ): string {
-  if (!showImage) return '';
   const signed = String(previewUrls[index] ?? '').trim();
   if (signed) return signed;
   if (String(row.path ?? '').trim()) return '';
@@ -78,9 +71,10 @@ export function PickupPhotosInteractiveStrip({
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [animated, setAnimated] = useState<number[]>([]);
   const [previewUrls, setPreviewUrls] = useState<Record<number, string>>({});
   const [stripInView, setStripInView] = useState(() => typeof IntersectionObserver === 'undefined');
+  const [stripEntered, setStripEntered] = useState(false);
+  const loadingRef = useRef<Set<number>>(new Set());
 
   const photosSig = useMemo(
     () =>
@@ -98,20 +92,11 @@ export function PickupPhotosInteractiveStrip({
   }, [photos.length]);
 
   useEffect(() => {
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    setAnimated([]);
-    photos.forEach((_, i) => {
-      timers.push(
-        setTimeout(() => {
-          setAnimated((prev) => (prev.includes(i) ? prev : [...prev, i]));
-        }, 120 * i),
-      );
-    });
-    return () => timers.forEach((t) => clearTimeout(t));
-  }, [photosSig, photos.length]);
-
-  useEffect(() => {
     setPreviewUrls({});
+    loadingRef.current = new Set();
+    setStripEntered(false);
+    const id = requestAnimationFrame(() => setStripEntered(true));
+    return () => cancelAnimationFrame(id);
   }, [photosSig]);
 
   useEffect(() => {
@@ -132,13 +117,15 @@ export function PickupPhotosInteractiveStrip({
     return () => io.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (photos.length === 0 || !stripInView) return;
-    let cancelled = false;
-
-    const loadPathPreview = async (index: number) => {
+  const fetchPreviewUrl = useCallback(
+    async (index: number): Promise<string | null> => {
       const row = photos[index];
-      if (!row?.path) return;
+      if (!row) return null;
+
+      const legacy = String(row.url ?? '').trim();
+      if (!String(row.path ?? '').trim()) {
+        return legacy || null;
+      }
 
       try {
         const res = await fetchWithFallback(
@@ -146,59 +133,70 @@ export function PickupPhotosInteractiveStrip({
           { headers: { Accept: 'application/json' } },
         );
         const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-        if (cancelled) return;
         if (!res.ok) {
           onError?.(extractApiErrorMessage(json, 'Unable to load photo preview.'));
-          return;
+          return null;
         }
-        const url = String((json?.data as Record<string, unknown> | undefined)?.url ?? '').trim();
-        if (url) {
-          setPreviewUrls((prev) => (prev[index] ? prev : { ...prev, [index]: url }));
-        }
+        return String((json?.data as Record<string, unknown> | undefined)?.url ?? '').trim() || null;
       } catch {
-        if (!cancelled) onError?.('Unable to load photo preview.');
+        onError?.('Unable to load photo preview.');
+        return null;
+      }
+    },
+    [orderId, photos, onError],
+  );
+
+  /** Load every tile preview once the strip is visible (bounded concurrency). */
+  useEffect(() => {
+    if (!stripInView || photos.length === 0) return;
+
+    let cancelled = false;
+    const queue = photos.map((_, i) => i);
+
+    const worker = async () => {
+      while (!cancelled && queue.length > 0) {
+        const index = queue.shift();
+        if (index === undefined) break;
+
+        if (loadingRef.current.has(index)) continue;
+        loadingRef.current.add(index);
+
+        const url = await fetchPreviewUrl(index);
+        loadingRef.current.delete(index);
+
+        if (cancelled || !url) continue;
+
+        setPreviewUrls((prev) => (prev[index] === url ? prev : { ...prev, [index]: url }));
       }
     };
 
-    const want = new Set<number>();
-    for (let d = -PREVIEW_NEIGHBOR_RADIUS; d <= PREVIEW_NEIGHBOR_RADIUS; d++) {
-      const i = activeIndex + d;
-      if (i >= 0 && i < photos.length) want.add(i);
-    }
-    want.forEach((i) => {
-      const row = photos[i];
-      if (row?.path) {
-        void loadPathPreview(i);
-      } else {
-        const u = String(row?.url ?? '').trim();
-        if (u) {
-          setPreviewUrls((prev) => (prev[i] ? prev : { ...prev, [i]: u }));
-        }
-      }
-    });
+    const workers = Array.from(
+      { length: Math.min(PREVIEW_FETCH_CONCURRENCY, photos.length) },
+      () => worker(),
+    );
+
+    void Promise.all(workers);
 
     return () => {
       cancelled = true;
     };
-  }, [orderId, photos, photosSig, activeIndex, onError, stripInView]);
+  }, [stripInView, photosSig, photos, fetchPreviewUrl]);
 
   if (photos.length === 0) {
     return null;
   }
 
   return (
-    <div ref={rootRef} className="mt-3 w-full overflow-x-auto pb-1">
+    <div ref={rootRef} className="mt-3 w-full pb-1">
       <div
-        className="flex min-h-[280px] w-full min-w-[min(100%,520px)] max-w-full items-stretch overflow-hidden rounded-xl border border-divider bg-subtle/30 md:min-h-[360px]"
+        className="pickup-strip flex min-h-[280px] w-full min-w-0 max-w-full items-stretch overflow-hidden rounded-xl border border-divider bg-subtle/30 md:min-h-[360px]"
         role="list"
         aria-label="Pickup photos"
       >
         {photos.map((option, index) => {
           const isActive = activeIndex === index;
           const Icon = STRIP_ICONS[index % STRIP_ICONS.length]!;
-          const showImage = indexInPreviewWindow(index, activeIndex, photos.length);
-          const imageSrc = tileImageSrc(option, index, previewUrls, showImage);
-          const revealed = animated.includes(index);
+          const imageSrc = tileImageSrc(option, index, previewUrls);
           const isRemoving = removingIndex === index;
 
           return (
@@ -207,7 +205,7 @@ export function PickupPhotosInteractiveStrip({
               type="button"
               role="listitem"
               aria-expanded={isActive}
-              aria-label={`Pickup photo ${index + 1}`}
+              aria-label={`Pickup photo ${index + 1}${option.name ? `: ${option.name}` : ''}`}
               disabled={busy || isRemoving}
               onClick={() => {
                 if (busy || isRemoving) return;
@@ -218,19 +216,18 @@ export function PickupPhotosInteractiveStrip({
                 }
               }}
               className={cn(
-                'group relative flex min-h-[200px] flex-1 flex-col justify-end overflow-hidden text-left transition-[flex-grow,box-shadow,filter] duration-700 ease-in-out outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-subtle',
-                isActive ? 'min-w-[100px] shadow-lg' : 'min-w-[48px] hover:brightness-110',
+                'pickup-strip__tile group relative flex min-h-[200px] min-w-0 flex-col justify-end overflow-hidden border-divider text-left outline-none',
+                'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-subtle',
+                index < photos.length - 1 && 'border-r',
+                isActive ? 'pickup-strip__tile--active z-10 shadow-lg' : 'z-[1] hover:brightness-110',
+                stripEntered && 'pickup-strip__tile--in',
               )}
               style={{
-                flex: isActive ? '6 1 0%' : '1 1 0%',
-                zIndex: isActive ? 10 : 1,
-                borderRightWidth: index < photos.length - 1 ? 1 : 0,
-                borderColor: 'var(--color-divider, #e5e5e5)',
-                backgroundColor: 'var(--color-subtle, #f4f4f5)',
-                opacity: revealed ? 1 : 0,
-                transform: revealed ? 'translateX(0)' : 'translateX(-24px)',
-                transitionProperty: 'flex-grow, opacity, transform, box-shadow, filter',
-              }}
+                ['--tile-i']: index,
+                flexGrow: isActive ? 5 : 1,
+                flexShrink: 1,
+                flexBasis: 0,
+              } as CSSProperties}
             >
               {imageSrc ? (
                 <img
@@ -239,66 +236,80 @@ export function PickupPhotosInteractiveStrip({
                   loading={isActive ? 'eager' : 'lazy'}
                   fetchPriority={isActive ? 'high' : 'low'}
                   decoding="async"
-                  sizes={isActive ? '(max-width: 768px) 90vw, min(560px, 45vw)' : '80px'}
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                  sizes={
+                    isActive
+                      ? '(max-width: 768px) 92vw, min(560px, 50vw)'
+                      : '(max-width: 768px) 18vw, 72px'
+                  }
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ease-out"
                 />
-              ) : null}
+              ) : (
+                <div
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-br from-subtle via-subtle-strong/40 to-subtle"
+                  aria-hidden
+                />
+              )}
 
               <div
-                className="pointer-events-none absolute inset-0 transition-opacity duration-700"
+                className="pointer-events-none absolute inset-0 transition-opacity duration-500 ease-out"
                 style={{
                   background: isActive
-                    ? 'linear-gradient(to top, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.35) 45%, transparent 100%)'
-                    : 'linear-gradient(to top, rgba(0,0,0,0.55) 0%, transparent 65%)',
+                    ? 'linear-gradient(to top, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.38) 42%, transparent 100%)'
+                    : 'linear-gradient(to top, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0.12) 55%, transparent 100%)',
                 }}
               />
 
-              <div className="relative z-[2] flex w-full flex-col gap-2 px-3 pb-4 pt-8">
-                <div className="flex items-end gap-3">
+              <div className="relative z-[2] flex w-full flex-col gap-2 px-2 pb-3 pt-6 sm:px-3 sm:pb-4 sm:pt-8">
+                <div className="flex items-end gap-2">
                   <div
                     className={cn(
-                      'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-white/25 bg-black/45 text-white shadow-md backdrop-blur-md transition-transform duration-300',
+                      'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-white/25 bg-black/45 text-white shadow-md backdrop-blur-md transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:h-11 sm:w-11',
                       isActive && 'scale-105',
                     )}
                   >
-                    <Icon size={22} strokeWidth={1.75} aria-hidden />
+                    <Icon size={isActive ? 22 : 18} strokeWidth={1.75} aria-hidden />
                   </div>
                 </div>
 
-                {isActive ? (
-                  <div
-                    className="pointer-events-auto flex flex-wrap items-center gap-2 border-t border-white/15 pt-3"
-                    onClick={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold"
-                      disabled={busy || isRemoving || (!option.path && !String(option.url ?? '').trim())}
-                      onClick={() => onOpenInNewTab(index)}
-                    >
-                      Open
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold"
-                      disabled={busy || isRemoving || (!option.path && !String(option.url ?? '').trim())}
-                      onClick={() => onDownload(index)}
-                    >
-                      <Download size={12} aria-hidden />
-                      Download
-                    </button>
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose/40 bg-rose/15 px-2.5 py-1 text-[11px] font-semibold text-rose hover:bg-rose/25 disabled:opacity-50"
-                      disabled={busy || isRemoving}
-                      onClick={() => onRemove(index)}
-                    >
-                      <Trash2 size={12} aria-hidden />
-                      {isRemoving ? 'Removing…' : 'Remove'}
-                    </button>
+                <div
+                  className={cn(
+                    'pointer-events-auto grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                    isActive ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+                  )}
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <div className="flex flex-wrap items-center gap-2 border-t border-white/15 pt-3">
+                      <button
+                        type="button"
+                        className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold"
+                        disabled={busy || isRemoving || (!option.path && !String(option.url ?? '').trim())}
+                        onClick={() => onOpenInNewTab(index)}
+                      >
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold"
+                        disabled={busy || isRemoving || (!option.path && !String(option.url ?? '').trim())}
+                        onClick={() => onDownload(index)}
+                      >
+                        <Download size={12} aria-hidden />
+                        Download
+                      </button>
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose/40 bg-rose/15 px-2.5 py-1 text-[11px] font-semibold text-rose hover:bg-rose/25 disabled:opacity-50"
+                        disabled={busy || isRemoving}
+                        onClick={() => onRemove(index)}
+                      >
+                        <Trash2 size={12} aria-hidden />
+                        {isRemoving ? 'Removing…' : 'Remove'}
+                      </button>
+                    </div>
                   </div>
-                ) : null}
+                </div>
               </div>
             </button>
           );

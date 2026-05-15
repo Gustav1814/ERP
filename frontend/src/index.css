@@ -372,6 +372,49 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   }
 }
 
+/* ─── PICKUP PHOTOS STRIP — accordion preview (all tiles visible, smooth flex) ─── */
+.pickup-strip {
+  contain: layout style;
+}
+.pickup-strip__tile {
+  opacity: 0;
+  transition:
+    flex-grow 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    flex-basis 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: flex-grow;
+}
+.pickup-strip__tile--in {
+  opacity: 1;
+  animation: pickup-strip-tile-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--tile-i, 0) * 45ms);
+}
+.pickup-strip__tile img {
+  transition: opacity 0.35s ease-out;
+}
+@keyframes pickup-strip-tile-in {
+  from {
+    opacity: 0;
+    filter: brightness(0.92);
+  }
+  to {
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pickup-strip__tile {
+    transition-duration: 0.01ms !important;
+    animation: none !important;
+    opacity: 1 !important;
+  }
+  .pickup-strip__tile--in {
+    animation: none !important;
+  }
+}
+
 /* ─── GLASS CARD ─── */
 .glass-card {
   position: relative;
