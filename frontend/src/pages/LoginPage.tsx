@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
-import { Particles } from '../components/ui/particles';
+import { SparklesCore } from '../components/ui/sparkles-core';
 import { DiaTextReveal } from '../components/ui/dia-text-reveal';
 import { DEFAULT_ACCENT_ID, getTheme, normalizeAccentId, themeToCssVars } from '../theme';
 
@@ -26,10 +26,11 @@ export default function LoginPage({ darkMode, accentId, onLogin }: LoginPageProp
   );
   const inputBg = darkMode ? 'rgba(255,255,255,0.05)' : t.inputBg;
 
-  const particleColor = useMemo(() => {
-    const hex = t.accent.replace('#', '');
-    return `#${hex}`;
-  }, [t.accent]);
+  /** Sparkles: cool neutrals on dark; accent-tinted on light so they read on pale backgrounds */
+  const sparkleParticleColor = useMemo(() => {
+    if (darkMode) return '#e8eaf6';
+    return t.accent;
+  }, [darkMode, t.accent]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -46,13 +47,15 @@ export default function LoginPage({ darkMode, accentId, onLogin }: LoginPageProp
       data-erp-theme={darkMode ? 'dark' : 'light'}
       style={{ ...cssVars, backgroundColor: t.bg, color: t.text }}
     >
-      {/* Particles */}
-      <Particles
-        color={particleColor}
-        quantity={130}
-        ease={22}
-        staticity={40}
-        size={0.45}
+      {/* Sparkles (tsParticles + motion fade-in; theme-aware) */}
+      <SparklesCore
+        darkMode={darkMode}
+        background="transparent"
+        particleColor={sparkleParticleColor}
+        particleDensity={darkMode ? 105 : 72}
+        minSize={darkMode ? 0.7 : 0.5}
+        maxSize={darkMode ? 2.4 : 2}
+        speed={darkMode ? 3.5 : 2.2}
         className="absolute inset-0 z-0"
       />
 

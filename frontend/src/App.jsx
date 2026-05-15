@@ -638,8 +638,14 @@ export default function App() {
         }}
       />
       {/* Desktop Sidebar - hidden on mobile */}
-      <div className="hidden lg:block">
-        <Sidebar navItems={visibleNavItems} activeNav={activeNav} setActiveNav={handleNavChange} t={t} />
+      <div className="hidden h-full shrink-0 lg:block">
+        <Sidebar
+          layout="desktop"
+          navItems={visibleNavItems}
+          activeNav={activeNav}
+          setActiveNav={handleNavChange}
+          t={t}
+        />
       </div>
 
       {/* Mobile Sidebar Overlay */}
@@ -651,6 +657,7 @@ export default function App() {
           />
           <div className="fixed left-0 top-0 z-50 h-full lg:hidden">
             <Sidebar
+              layout="drawer"
               navItems={visibleNavItems}
               activeNav={activeNav}
               setActiveNav={(id) => {

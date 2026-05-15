@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, GitMerge, Key,
   LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Users, Warehouse, Workflow, X,
@@ -18,6 +18,8 @@ const iconMap = {
   activity: ScrollText,
 };
 
+const DESKTOP_PIN_KEY = 'erp_sidebar_desktop_pinned';
+
 function parentIdForNav(navItems, activeNav) {
   for (const item of navItems) {
     if (item.children?.some((child) => child.id === activeNav)) {
@@ -27,8 +29,37 @@ function parentIdForNav(navItems, activeNav) {
   return null;
 }
 
-export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
-  const [collapsed, setCollapsed] = useState(false);
+/**
+ * @param {'desktop' | 'drawer'} layout — drawer is always full width (mobile overlay); desktop uses hover rail + pin toggle.
+ */
+export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout = 'desktop' }) {
+  const isDrawer = layout === 'drawer';
+  const hoverCooldownUntil = useRef(0);
+  const hoverLeaveTimer = useRef(null);
+
+  const [lockedOpen, setLockedOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    if (isDrawer) return false;
+    return window.localStorage.getItem(DESKTOP_PIN_KEY) === '1';
+  });
+  const [hoverInside, setHoverInside] = useState(false);
+
+  const sidebarExpanded = isDrawer || lockedOpen || hoverInside;
+  const collapsed = !sidebarExpanded;
+
+  useEffect(() => {
+    if (isDrawer || typeof window === 'undefined') return;
+    window.localStorage.setItem(DESKTOP_PIN_KEY, lockedOpen ? '1' : '0');
+  }, [lockedOpen, isDrawer]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverLeaveTimer.current != null) {
+        window.clearTimeout(hoverLeaveTimer.current);
+      }
+    };
+  }, []);
+
   const [expandedGroups, setExpandedGroups] = useState(() => {
     const parentId = parentIdForNav(navItems, activeNav);
     return parentId ? new Set([parentId]) : new Set();
@@ -54,6 +85,41 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
     });
   };
 
+  const handlePointerEnter = () => {
+    if (isDrawer) return;
+    if (hoverLeaveTimer.current != null) {
+      window.clearTimeout(hoverLeaveTimer.current);
+      hoverLeaveTimer.current = null;
+    }
+    if (typeof Date !== 'undefined' && Date.now() < hoverCooldownUntil.current) return;
+    setHoverInside(true);
+  };
+
+  /** Short debounce avoids flicker when the pointer grazes gaps between nav rows (Windows + Mac). */
+  const handlePointerLeave = () => {
+    if (isDrawer) return;
+    if (hoverLeaveTimer.current != null) window.clearTimeout(hoverLeaveTimer.current);
+    hoverLeaveTimer.current = window.setTimeout(() => {
+      hoverLeaveTimer.current = null;
+      setHoverInside(false);
+    }, 140);
+  };
+
+  const togglePinSidebar = () => {
+    if (isDrawer) return;
+    if (hoverLeaveTimer.current != null) {
+      window.clearTimeout(hoverLeaveTimer.current);
+      hoverLeaveTimer.current = null;
+    }
+    if (lockedOpen) {
+      setLockedOpen(false);
+      setHoverInside(false);
+      hoverCooldownUntil.current = Date.now() + 420;
+    } else {
+      setLockedOpen(true);
+    }
+  };
+
   const renderNavButton = (item, { child = false } = {}) => {
     const Icon = iconMap[item.id] || BarChart3;
     const active = activeNav === item.id;
@@ -66,17 +132,26 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
         title={collapsed ? item.label : undefined}
         className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
           collapsed ? 'justify-center px-0 py-2.5' : `gap-2.5 py-2 ${child ? 'pl-9 pr-3' : 'px-3'}`
+        } ${
+          active
+            ? 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_22%,transparent)] hover:brightness-[1.04]'
+            : 'text-[color:var(--sb-muted)] hover:bg-[color:var(--sb-hover)] hover:text-[color:var(--sb-text)] hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_12%,transparent)]'
         }`}
-        style={{
-          color: active ? t.sidebarText : t.sidebarMuted,
-          backgroundColor: active ? t.bgSidebarActive : 'transparent',
-          boxShadow: active ? `inset 0 0 0 1px color-mix(in srgb, ${t.accent} 22%, transparent)` : undefined,
-        }}
+        style={
+          active
+            ? {
+                color: t.sidebarText,
+                backgroundColor: t.bgSidebarActive,
+              }
+            : undefined
+        }
       >
         {!child && (
           <div
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200"
-            style={{ backgroundColor: active ? `${t.accent}20` : 'transparent' }}
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
+              active ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
+            }`}
+            style={{ backgroundColor: active ? `${t.accent}20` : undefined }}
           >
             <Icon size={16} strokeWidth={active ? 2.2 : 1.75} />
           </div>
@@ -95,13 +170,21 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
 
   return (
     <aside
-      className="relative flex h-full shrink-0 flex-col transition-all duration-300 ease-in-out"
+      className="erp-sidebar relative z-20 flex h-full shrink-0 flex-col overflow-hidden transform-gpu antialiased"
+      onPointerEnter={isDrawer ? undefined : handlePointerEnter}
+      onPointerLeave={isDrawer ? undefined : handlePointerLeave}
       style={{
         width: collapsed ? '72px' : '240px',
         minWidth: collapsed ? '72px' : '240px',
+        transition:
+          'width 480ms cubic-bezier(0.22, 1, 0.36, 1), min-width 480ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 480ms cubic-bezier(0.22, 1, 0.36, 1)',
         background: `linear-gradient(180deg, ${t.bgSidebar} 0%, color-mix(in srgb, ${t.bgSidebar} 96%, ${t.accent} 4%) 100%)`,
         borderRight: `1px solid ${t.glassBorder}`,
         boxShadow: `4px 0 24px ${t.cardShadow}`,
+        '--sb-text': t.sidebarText,
+        '--sb-muted': t.sidebarMuted,
+        '--sb-hover': `color-mix(in srgb, ${t.accent} 11%, transparent)`,
+        '--sb-hover-icon': `color-mix(in srgb, ${t.accent} 17%, transparent)`,
       }}
     >
       {/* Brand */}
@@ -117,23 +200,25 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
           >
             HB
           </div>
-          {!collapsed && (
-            <div className="overflow-hidden transition-all duration-300">
-              <div className="text-[14px] font-bold tracking-tight whitespace-nowrap" style={{ color: t.sidebarText }}>
-                HB Group
-              </div>
-              <div className="text-[10px] font-semibold uppercase tracking-[0.12em] whitespace-nowrap" style={{ color: t.sidebarMuted }}>
-                Enterprise
-              </div>
+          <div
+            className={`min-w-0 overflow-hidden transition-[opacity,max-width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              collapsed ? 'pointer-events-none max-w-0 opacity-0' : 'max-w-[200px] opacity-100'
+            }`}
+            style={{ transitionDelay: collapsed ? '0ms' : '40ms' }}
+          >
+            <div className="text-[14px] font-bold tracking-tight whitespace-nowrap" style={{ color: t.sidebarText }}>
+              HB Group
             </div>
-          )}
+            <div className="text-[10px] font-semibold uppercase tracking-[0.12em] whitespace-nowrap" style={{ color: t.sidebarMuted }}>
+              Enterprise
+            </div>
+          </div>
         </div>
-        {/* Mobile Close Button */}
         {!collapsed && (
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('closeMobileSidebar'))}
-            className="flex h-8 w-8 items-center justify-center rounded-lg lg:hidden"
+            className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors duration-200 hover:bg-[color:var(--sb-hover)] hover:text-[color:var(--sb-text)] lg:hidden"
             style={{ color: t.sidebarMuted }}
           >
             <X size={18} />
@@ -142,7 +227,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
       </div>
 
       {/* Nav */}
-      <div className="flex-1 overflow-auto px-2 pb-4">
+      <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
         {!collapsed && (
           <div className="mb-2 px-3 text-[9px] font-bold uppercase tracking-[0.15em]" style={{ color: t.sidebarMuted }}>
             Menu
@@ -152,7 +237,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
           {navItems.map((item) => {
             if (item.children?.length) {
               const Icon = iconMap[item.id] || BarChart3;
-              const expanded = expandedGroups.has(item.id);
+              const groupOpen = expandedGroups.has(item.id);
               const groupActive = item.children.some((child) => child.id === activeNav);
 
               return (
@@ -169,16 +254,25 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
                     title={collapsed ? item.label : undefined}
                     className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
                       collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+                    } ${
+                      groupActive
+                        ? 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_22%,transparent)] hover:brightness-[1.04]'
+                        : 'text-[color:var(--sb-muted)] hover:bg-[color:var(--sb-hover)] hover:text-[color:var(--sb-text)] hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_12%,transparent)]'
                     }`}
-                    style={{
-                      color: groupActive ? t.sidebarText : t.sidebarMuted,
-                      backgroundColor: groupActive ? t.bgSidebarActive : 'transparent',
-                      boxShadow: groupActive ? `inset 0 0 0 1px color-mix(in srgb, ${t.accent} 22%, transparent)` : undefined,
-                    }}
+                    style={
+                      groupActive
+                        ? {
+                            color: t.sidebarText,
+                            backgroundColor: t.bgSidebarActive,
+                          }
+                        : undefined
+                    }
                   >
                     <div
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200"
-                      style={{ backgroundColor: groupActive ? `${t.accent}20` : 'transparent' }}
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
+                        groupActive ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
+                      }`}
+                      style={{ backgroundColor: groupActive ? `${t.accent}20` : undefined }}
                     >
                       <Icon size={16} strokeWidth={groupActive ? 2.2 : 1.75} />
                     </div>
@@ -187,12 +281,12 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
                         <span className="flex-1 truncate">{item.label}</span>
                         <ChevronDown
                           size={14}
-                          className={`shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+                          className={`shrink-0 transition-transform duration-200 ${groupOpen ? 'rotate-180' : ''}`}
                         />
                       </>
                     )}
                   </button>
-                  {!collapsed && expanded && (
+                  {!collapsed && groupOpen && (
                     <div className="mt-0.5 space-y-0.5">
                       {item.children.map((child) => renderNavButton(child, { child: true }))}
                     </div>
@@ -206,21 +300,51 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t }) {
         </nav>
       </div>
 
-      {/* Collapse toggle */}
-      <button
-        type="button"
-        onClick={() => setCollapsed((v) => !v)}
-        className="absolute -right-3 top-20 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition-all duration-200 hover:scale-110"
-        style={{
-          backgroundColor: t.bgSidebar,
-          borderColor: t.border,
-          color: t.sidebarMuted,
-          boxShadow: `0 2px 8px ${t.cardShadow}`,
-        }}
-        title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-      >
-        {collapsed ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
-      </button>
+      {/* Desktop: pin — same visual language as collapsed nav rows (no heavy frame) */}
+      {!isDrawer && (
+        <div className="erp-sidebar-pin mt-auto shrink-0 px-2 pb-2 pt-0">
+          <button
+            type="button"
+            onClick={togglePinSidebar}
+            aria-pressed={lockedOpen}
+            aria-label={lockedOpen ? 'Unpin sidebar' : 'Pin sidebar open'}
+            title={lockedOpen ? 'Unpin — sidebar follows hover' : 'Pin — keep sidebar open'}
+            className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
+              collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+            } ${
+              lockedOpen
+                ? 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_22%,transparent)] hover:brightness-[1.04]'
+                : 'text-[color:var(--sb-muted)] hover:bg-[color:var(--sb-hover)] hover:text-[color:var(--sb-text)] hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_12%,transparent)]'
+            }`}
+            style={
+              lockedOpen
+                ? {
+                    color: t.sidebarText,
+                    backgroundColor: t.bgSidebarActive,
+                  }
+                : undefined
+            }
+          >
+            <div
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
+                lockedOpen ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
+              }`}
+              style={{ backgroundColor: lockedOpen ? `${t.accent}20` : undefined }}
+            >
+              {lockedOpen ? (
+                <ChevronLeft size={16} strokeWidth={2.2} />
+              ) : (
+                <ChevronRight size={16} strokeWidth={1.75} />
+              )}
+            </div>
+            {!collapsed && (
+              <span className="min-w-0 flex-1 truncate text-inherit">
+                {lockedOpen ? 'Pinned open' : 'Pin sidebar'}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

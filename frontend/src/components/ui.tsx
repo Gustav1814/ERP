@@ -2,7 +2,8 @@ import React, { forwardRef, useEffect, useId, useState, type ReactNode } from 'r
 import { DiaTextReveal } from '@/src/components/ui/dia-text-reveal';
 import { createPortal } from 'react-dom';
 import { MagicCard } from '@/src/components/ui/magic-card';
-import { Check, ChevronLeft, ChevronRight, Copy, LoaderCircle } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
+import { ThemeRingLoader } from '@/src/components/ui/theme-ring-loader';
 import {
   getPageRange,
   normalizePageSize,
@@ -518,7 +519,7 @@ export function PageLoader({
         layout === 'screen' ? 'min-h-[min(70vh,28rem)]' : 'py-16'
       } ${className}`}
     >
-      <LoaderCircle className="h-9 w-9 animate-spin text-accent" strokeWidth={2} aria-hidden />
+      <ThemeRingLoader className="shrink-0" />
       <p className="text-sm font-medium text-muted">{label}</p>
     </div>
   );
@@ -632,3 +633,5 @@ export function Empty({ label }: { label: string }) {
     </div>
   );
 }
+
+export { ThemeRingLoader } from './ui/theme-ring-loader';
