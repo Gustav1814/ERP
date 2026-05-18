@@ -90,15 +90,21 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
     const ids = ancestorIdsForNav(navItems, activeNav);
     return ids ? new Set(ids) : new Set();
   });
+  const prevActiveNavRef = useRef(activeNav);
 
   useEffect(() => {
+    const prevNav = prevActiveNavRef.current;
+    prevActiveNavRef.current = activeNav;
+
+    const wasInhouse = isInhouseSidebarNavId(prevNav);
+    const nowInhouse = isInhouseSidebarNavId(activeNav);
     const ids = ancestorIdsForNav(navItems, activeNav);
-    const onInhouse = isInhouseSidebarNavId(activeNav);
 
     setExpandedGroups((prev) => {
       const next = new Set(prev);
       ids?.forEach((id) => next.add(id));
-      if (onInhouse) {
+      // Expand all service groups only when first entering Inhouse (not on every render).
+      if (nowInhouse && !wasInhouse) {
         const inhouse = navItems.find((i) => i.id === 'inhouse-root');
         if (inhouse) {
           next.add('inhouse-root');
@@ -230,8 +236,18 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
                 return;
               }
               if (item.id === 'inhouse-root') {
-                expandInhouseServiceGroups(navItems, setExpandedGroups);
-                setActiveNav('inhouse-root');
+                if (expandedGroups.has('inhouse-root')) {
+                  setExpandedGroups((prev) => {
+                    const next = new Set(prev);
+                    next.delete('inhouse-root');
+                    const inhouse = navItems.find((i) => i.id === 'inhouse-root');
+                    inhouse?.children?.forEach((child) => next.delete(child.id));
+                    return next;
+                  });
+                } else {
+                  expandInhouseServiceGroups(navItems, setExpandedGroups);
+                  setActiveNav('inhouse-root');
+                }
                 return;
               }
               toggleGroup(item.id);
