@@ -9,6 +9,8 @@ const iconMap = {
   companies: Building2,
   orders: ListOrdered,
   serialization: Warehouse,
+  inhouse: Workflow,
+  'inhouse-root': Workflow,
   tokens: Key,
   idempotency: Shield,
   push: Workflow,
@@ -20,13 +22,25 @@ const iconMap = {
 
 const DESKTOP_PIN_KEY = 'erp_sidebar_desktop_pinned';
 
-function parentIdForNav(navItems, activeNav) {
-  for (const item of navItems) {
-    if (item.children?.some((child) => child.id === activeNav)) {
-      return item.id;
+function navItemIsActive(item, activeNav) {
+  if (item.id === activeNav) return true;
+  return item.children?.some((child) => navItemIsActive(child, activeNav)) ?? false;
+}
+
+function ancestorIdsForNav(items, activeNav, ancestors = []) {
+  for (const item of items) {
+    if (item.id === activeNav) return ancestors;
+    if (item.children?.length) {
+      const found = ancestorIdsForNav(item.children, activeNav, [...ancestors, item.id]);
+      if (found) return found;
     }
   }
   return null;
+}
+
+function firstLeafId(item) {
+  if (!item.children?.length) return item.id;
+  return firstLeafId(item.children[0]);
 }
 
 /**
@@ -61,17 +75,16 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
   }, []);
 
   const [expandedGroups, setExpandedGroups] = useState(() => {
-    const parentId = parentIdForNav(navItems, activeNav);
-    return parentId ? new Set([parentId]) : new Set();
+    const ids = ancestorIdsForNav(navItems, activeNav);
+    return ids ? new Set(ids) : new Set();
   });
 
   useEffect(() => {
-    const parentId = parentIdForNav(navItems, activeNav);
-    if (!parentId) return;
+    const ids = ancestorIdsForNav(navItems, activeNav);
+    if (!ids?.length) return;
     setExpandedGroups((prev) => {
-      if (prev.has(parentId)) return prev;
       const next = new Set(prev);
-      next.add(parentId);
+      ids.forEach((id) => next.add(id));
       return next;
     });
   }, [activeNav, navItems]);
@@ -120,9 +133,11 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
     }
   };
 
-  const renderNavButton = (item, { child = false } = {}) => {
+  const renderNavButton = (item, { depth = 0 } = {}) => {
     const Icon = iconMap[item.id] || BarChart3;
     const active = activeNav === item.id;
+    const isChild = depth > 0;
+    const pl = depth === 1 ? 'pl-9' : depth >= 2 ? 'pl-12' : '';
 
     return (
       <button
@@ -131,7 +146,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
         onClick={() => setActiveNav(item.id)}
         title={collapsed ? item.label : undefined}
         className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
-          collapsed ? 'justify-center px-0 py-2.5' : `gap-2.5 py-2 ${child ? 'pl-9 pr-3' : 'px-3'}`
+          collapsed ? 'justify-center px-0 py-2.5' : `gap-2.5 py-2 ${isChild ? `${pl} pr-3` : 'px-3'}`
         } ${
           active
             ? 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_22%,transparent)] hover:brightness-[1.04]'
@@ -146,7 +161,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
             : undefined
         }
       >
-        {!child && (
+        {!isChild && (
           <div
             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
               active ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
@@ -166,6 +181,88 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
         )}
       </button>
     );
+  };
+
+  const renderNavEntry = (item, depth) => {
+    if (item.children?.length) {
+      const Icon = iconMap[item.id] || BarChart3;
+      const groupOpen = expandedGroups.has(item.id);
+      const isExactActive = item.id === activeNav;
+      const hasActiveDescendant = !isExactActive && navItemIsActive(item, activeNav);
+      const isServiceSubgroup = depth > 0;
+      const childrenAreOnlyLeaves = item.children.every((c) => !c.children?.length);
+      const isNestedMenuRoot =
+        depth === 0 && item.children.some((c) => c.children?.length) && !childrenAreOnlyLeaves;
+      /** Only top-level sections (e.g. Serialization) get parent highlight; inhouse service headers never do. */
+      const showFullHighlight = childrenAreOnlyLeaves
+        ? false
+        : isNestedMenuRoot
+          ? isExactActive
+          : isExactActive || hasActiveDescendant;
+
+      return (
+        <div key={item.id}>
+          <button
+            type="button"
+            onClick={() => {
+              if (collapsed) {
+                setActiveNav(firstLeafId(item));
+                return;
+              }
+              toggleGroup(item.id);
+            }}
+            title={collapsed ? item.label : undefined}
+            className={`group flex w-full items-center rounded-xl text-left font-medium transition-all duration-200 ${
+              isServiceSubgroup ? 'py-1.5 text-[12px]' : 'py-2 text-[13px]'
+            } ${collapsed ? 'justify-center px-0' : `${isServiceSubgroup ? 'pl-7 pr-3' : 'gap-2.5 px-3'}`} ${
+              showFullHighlight
+                ? 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_22%,transparent)] hover:brightness-[1.04]'
+                : hasActiveDescendant && isNestedMenuRoot
+                  ? 'text-[color:var(--sb-text)]'
+                  : 'text-[color:var(--sb-muted)] hover:bg-[color:var(--sb-hover)] hover:text-[color:var(--sb-text)]'
+            }`}
+            style={
+              showFullHighlight
+                ? { color: t.sidebarText, backgroundColor: t.bgSidebarActive }
+                : hasActiveDescendant && isServiceSubgroup
+                  ? { color: t.sidebarText }
+                  : isServiceSubgroup
+                    ? { color: t.sidebarMuted }
+                    : undefined
+            }
+          >
+            {!isServiceSubgroup && (
+              <div
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
+                  showFullHighlight ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
+                }`}
+                style={{ backgroundColor: showFullHighlight ? `${t.accent}20` : undefined }}
+              >
+                <Icon size={16} strokeWidth={showFullHighlight ? 2.2 : 1.75} />
+              </div>
+            )}
+            {!collapsed && (
+              <>
+                <span className={`flex-1 truncate ${isServiceSubgroup ? 'font-semibold uppercase tracking-wide' : ''}`}>
+                  {item.label}
+                </span>
+                <ChevronDown
+                  size={14}
+                  className={`shrink-0 transition-transform duration-200 ${groupOpen ? 'rotate-180' : ''}`}
+                />
+              </>
+            )}
+          </button>
+          {!collapsed && groupOpen && (
+            <div className={`mt-0.5 space-y-0.5 ${isServiceSubgroup ? '' : ''}`}>
+              {item.children.map((child) => renderNavEntry(child, depth + 1))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return renderNavButton(item, { depth });
   };
 
   return (
@@ -233,71 +330,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
             Menu
           </div>
         )}
-        <nav className="space-y-0.5">
-          {navItems.map((item) => {
-            if (item.children?.length) {
-              const Icon = iconMap[item.id] || BarChart3;
-              const groupOpen = expandedGroups.has(item.id);
-              const groupActive = item.children.some((child) => child.id === activeNav);
-
-              return (
-                <div key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (collapsed) {
-                        setActiveNav(item.children[0].id);
-                        return;
-                      }
-                      toggleGroup(item.id);
-                    }}
-                    title={collapsed ? item.label : undefined}
-                    className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
-                      collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
-                    } ${
-                      groupActive
-                        ? 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_22%,transparent)] hover:brightness-[1.04]'
-                        : 'text-[color:var(--sb-muted)] hover:bg-[color:var(--sb-hover)] hover:text-[color:var(--sb-text)] hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_12%,transparent)]'
-                    }`}
-                    style={
-                      groupActive
-                        ? {
-                            color: t.sidebarText,
-                            backgroundColor: t.bgSidebarActive,
-                          }
-                        : undefined
-                    }
-                  >
-                    <div
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
-                        groupActive ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
-                      }`}
-                      style={{ backgroundColor: groupActive ? `${t.accent}20` : undefined }}
-                    >
-                      <Icon size={16} strokeWidth={groupActive ? 2.2 : 1.75} />
-                    </div>
-                    {!collapsed && (
-                      <>
-                        <span className="flex-1 truncate">{item.label}</span>
-                        <ChevronDown
-                          size={14}
-                          className={`shrink-0 transition-transform duration-200 ${groupOpen ? 'rotate-180' : ''}`}
-                        />
-                      </>
-                    )}
-                  </button>
-                  {!collapsed && groupOpen && (
-                    <div className="mt-0.5 space-y-0.5">
-                      {item.children.map((child) => renderNavButton(child, { child: true }))}
-                    </div>
-                  )}
-                </div>
-              );
-            }
-
-            return renderNavButton(item);
-          })}
-        </nav>
+        <nav className="space-y-0.5">{navItems.map((item) => renderNavEntry(item, 0))}</nav>
       </div>
 
       {/* Desktop: pin — same visual language as collapsed nav rows (no heavy frame) */}

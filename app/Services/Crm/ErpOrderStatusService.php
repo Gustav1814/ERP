@@ -53,11 +53,58 @@ class ErpOrderStatusService
             self::TRACK_SCHEDULED => $current[self::TRACK_SCHEDULED] ?? ErpOrderStatus::Scheduled->value,
         ];
 
+        $serializationCompleted =
+            ($current[self::TRACK_SERIALIZATION] ?? null) === ErpOrderStatus::SerializationCompleted->value;
+
         foreach ($activeTracks as $track) {
+            if ($track === self::TRACK_BUYBACK) {
+                $next[$track] = $serializationCompleted
+                    ? ErpOrderStatus::BuybackCompleted->value
+                    : ($current[$track] ?? ErpOrderStatus::BuybackPending->value);
+                continue;
+            }
             $next[$track] = $current[$track] ?? ($track.'_pending');
         }
 
         return $this->normalizeCurrentStatuses($next);
+    }
+
+    /**
+     * When serialization is completed, route inhouse tracks by service:
+     * data wipe / physical destruction → scheduled; buyback → completed only.
+     */
+    public function bootstrapInhouseTracksOnSerializationComplete(array $currentStatuses, array $services): array
+    {
+        $current = $this->normalizeCurrentStatuses($currentStatuses);
+
+        if (($current[self::TRACK_SERIALIZATION] ?? null) !== ErpOrderStatus::SerializationCompleted->value) {
+            return $current;
+        }
+
+        foreach ($services as $service) {
+            $track = $this->trackForServiceLabel((string) $service);
+            if ($track === null || $track === self::TRACK_SERIALIZATION || $track === self::TRACK_SCHEDULED) {
+                continue;
+            }
+
+            if ($track === self::TRACK_BUYBACK) {
+                $current[$track] = ErpOrderStatus::BuybackCompleted->value;
+                continue;
+            }
+
+            $scheduled = $track.'_scheduled';
+            if (! $this->isValidStatusForTrack($track, $scheduled)) {
+                continue;
+            }
+
+            $existing = $current[$track] ?? null;
+            $pending = $track.'_pending';
+            if ($existing === null || $existing === $pending) {
+                $current[$track] = $scheduled;
+            }
+        }
+
+        return $this->normalizeCurrentStatuses($current);
     }
 
     public function mergeCurrentStatuses(array $currentStatuses, array $updates): array

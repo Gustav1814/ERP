@@ -1,8 +1,7 @@
-import React, { forwardRef, useEffect, useId, useState, type ReactNode } from 'react';
+import React, { forwardRef, useId, type ReactNode } from 'react';
 import { DiaTextReveal } from '@/src/components/ui/dia-text-reveal';
-import { createPortal } from 'react-dom';
 import { MagicCard } from '@/src/components/ui/magic-card';
-import { Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ThemeRingLoader } from '@/src/components/ui/theme-ring-loader';
 import {
   getPageRange,
@@ -341,8 +340,7 @@ export function Td({
 }
 
 /**
- * Single-line table cell; full value opens in a modal (use for long strings so row heights stay even).
- * Empty `value` shows `emptyLabel` (default `none`) with no popup.
+ * Single-line truncated table cell. Copy modal disabled — row clicks open order detail or status dialogs.
  */
 export function TableCellPopover({
   value,
@@ -354,6 +352,8 @@ export function TableCellPopover({
   textClassName = '',
   /** 0 = always offer a popup when non-empty; default 44 = popup only for longer text (keeps short IDs plain). */
   minCharsForPopover = 44,
+  /** When true, skip the copy modal so parent row handlers (e.g. status dialog) receive the click. */
+  popoverDisabled = true,
 }: {
   value: string;
   previewValue?: string;
@@ -365,121 +365,28 @@ export function TableCellPopover({
   /** Applied to the one-line preview span (e.g. font size). */
   textClassName?: string;
   minCharsForPopover?: number;
+  popoverDisabled?: boolean;
 }) {
-  const titleId = useId();
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const trimmed = (value ?? '').trim();
   const previewText = (previewValue ?? trimmed).trim();
   const isEmpty = trimmed.length === 0;
   const preview = previewText.length === 0 ? emptyLabel : previewText;
-  const canExpand =
-    !isEmpty && (minCharsForPopover === 0 || trimmed.length > minCharsForPopover);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) setCopied(false);
-  }, [open]);
-
-  const copyFull = async () => {
-    try {
-      await navigator.clipboard.writeText(trimmed);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
-
-  const line = (
-    <span
-      className={`block truncate text-[14px] font-medium leading-normal ${isEmpty ? 'text-muted' : 'text-fg'} ${textClassName}`}
-    >
-      {preview}
-    </span>
-  );
+  void popoverDisabled;
+  void minCharsForPopover;
+  void hoverClassName;
+  void popoverTitle;
 
   return (
-    <>
-      {canExpand ? (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpen(true);
-          }}
-          aria-label={`View full ${popoverTitle}`}
-          className={`w-full max-w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40 cursor-pointer ${hoverClassName} ${className}`}
-        >
-          {line}
-        </button>
-      ) : (
-        <div className={`w-full max-w-full ${isEmpty ? 'text-muted' : ''} ${className}`}>{line}</div>
-      )}
-      {open && trimmed.length > 0 && typeof document !== 'undefined'
-        ? createPortal(
-            <div className="fixed inset-0 z-[10000] isolate flex items-center justify-center p-4">
-              <div
-                className="modal-backdrop absolute inset-0"
-                aria-hidden
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setOpen(false);
-                }}
-              />
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby={titleId}
-                className="modal-panel animate-modal-in relative z-10 flex max-h-[min(85vh,40rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl text-fg"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-divider px-5 py-4">
-                  <p id={titleId} className="text-xs font-semibold uppercase tracking-wider text-muted">
-                    {popoverTitle}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs"
-                      onClick={() => void copyFull()}
-                    >
-                      {copied ? <Check size={14} className="text-emerald" /> : <Copy size={14} />}
-                      {copied ? 'Copied' : 'Copy'}
-                    </button>
-                    <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setOpen(false)}>
-                      Close
-                    </button>
-                  </div>
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-                  <pre className="whitespace-pre-wrap break-words font-mono text-[13px] leading-relaxed text-fg [word-break:break-word]">
-                    {trimmed}
-                  </pre>
-                </div>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
+    <div
+      className={`w-full max-w-full ${isEmpty ? 'text-muted' : ''} ${className}`}
+      title={!isEmpty ? trimmed : undefined}
+    >
+      <span
+        className={`block truncate text-[14px] font-medium leading-normal ${isEmpty ? 'text-muted' : 'text-fg'} ${textClassName}`}
+      >
+        {preview}
+      </span>
+    </div>
   );
 }
 

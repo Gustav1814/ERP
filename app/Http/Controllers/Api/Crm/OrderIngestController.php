@@ -383,6 +383,16 @@ class OrderIngestController extends Controller
                             $manualSerializationServices,
                         )))
                 : $existingCurrentStatuses;
+            if (
+                $shouldSyncStatuses
+                && ($nextCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null) === ErpOrderStatus::SerializationCompleted->value
+            ) {
+                $nextCurrentStatuses = $this->orderStatusService->bootstrapInhouseTracksOnSerializationComplete(
+                    $nextCurrentStatuses,
+                    $manualServices,
+                );
+            }
+
             $nextStatuses = $this->orderStatusService->flattenCurrentStatuses($nextCurrentStatuses);
             $nextStatus = array_key_exists('status', $data)
                 ? (string) $data['status']

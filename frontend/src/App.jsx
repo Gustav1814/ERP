@@ -46,6 +46,7 @@ import { navItems } from './data/chartData';
 import CompaniesPage from './pages/CompaniesPage';
 import OrdersPage from './pages/OrdersPage';
 import SerializationPage from './pages/SerializationPage';
+import InhouseServicesPage from './pages/InhouseServicesPage';
 import HandoffTokensPage from './pages/HandoffTokensPage';
 import IdempotencyPage from './pages/IdempotencyPage';
 import PushStatusPage from './pages/PushStatusPage';
@@ -59,6 +60,14 @@ import ChangePasswordPage from './pages/ChangePasswordPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
 import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS } from './lib/queueNav';
+import {
+  DEFAULT_INHOUSE_NAV_ID,
+  firstInhouseLeafNavId,
+  inhouseHashRouteForNavId,
+  inhouseQueueConfigFromRoute,
+  INHOUSE_SIDEBAR_NAV,
+  isInhouseQueueNavId,
+} from './lib/inhouseNav';
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 
@@ -88,10 +97,12 @@ function getHashRoute() {
   return normalized;
 }
 
-function getActiveNavFromHash() {
-  const route = getHashRoute();
+function resolveActiveNavFromRoute(route) {
   if (!route || route === LOGIN_ROUTE || route === CHANGE_PASSWORD_ROUTE) return DEFAULT_NAV;
   if (route === 'serialization' || route.startsWith('serialization/')) return 'serialization';
+  const inhouseCfg = inhouseQueueConfigFromRoute(route);
+  if (inhouseCfg) return inhouseCfg.navId;
+  if (route === 'inhouse' || route.startsWith('inhouse/')) return DEFAULT_INHOUSE_NAV_ID;
   for (const queueId of QUEUE_NAV_IDS) {
     if (route === queueId || route.startsWith(`${queueId}/`)) return 'serialization';
   }
@@ -111,6 +122,10 @@ function getActiveNavFromHash() {
     'calendar',
   ]);
   return validRoutes.has(section) ? section : DEFAULT_NAV;
+}
+
+function getActiveNavFromHash() {
+  return resolveActiveNavFromRoute(getHashRoute());
 }
 
 function navigateToRoute(route) {
@@ -342,7 +357,8 @@ export default function App() {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(THEME_KEY) === 'dark';
   });
-  const [activeNav, setActiveNav] = useState(() => getActiveNavFromHash());
+  const [hashRoute, setHashRoute] = useState(() => getHashRoute());
+  const activeNav = useMemo(() => resolveActiveNavFromRoute(hashRoute), [hashRoute]);
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(AUTH_FLAG_KEY) === '1' && !!window.localStorage.getItem(AUTH_TOKEN_KEY);
@@ -379,7 +395,7 @@ export default function App() {
     const onHashChange = () => {
       const route = getHashRoute();
       if (route === LOGIN_ROUTE) {
-        setActiveNav(DEFAULT_NAV);
+        setHashRoute(route);
         return;
       }
       const legacyNormalized = normalizeLegacySerializationRoute(route);
@@ -387,7 +403,7 @@ export default function App() {
         navigateToRoute(legacyNormalized);
         return;
       }
-      setActiveNav(getActiveNavFromHash());
+      setHashRoute(route);
     };
 
     window.addEventListener('hashchange', onHashChange);
@@ -478,8 +494,29 @@ export default function App() {
   }, [darkMode, cssVars, t.bg]);
 
   const handleNavChange = (nextNav) => {
-    setActiveNav(nextNav);
-    navigateToRoute(nextNav);
+    let route = nextNav;
+
+    if (nextNav === 'serialization') {
+      route = 'serialization/scheduled';
+    } else if (nextNav === 'inhouse-root') {
+      const remembered =
+        typeof window !== 'undefined' ? window.sessionStorage.getItem('erp_inhouse_last_nav') : null;
+      const navId =
+        remembered && isInhouseQueueNavId(remembered) ? remembered : firstInhouseLeafNavId();
+      route = inhouseHashRouteForNavId(navId) ?? 'inhouse/data-wipe/scheduled';
+    } else {
+      const inhouseRoute = inhouseHashRouteForNavId(nextNav);
+      if (inhouseRoute) {
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.setItem('erp_inhouse_last_nav', nextNav);
+        }
+        route = inhouseRoute;
+      }
+    }
+
+    const normalized = String(route).replace(/^#\/?/, '').trim().toLowerCase();
+    navigateToRoute(normalized);
+    setHashRoute(normalized);
   };
 
   const handleLogin = async (email, password) => {
@@ -522,7 +559,7 @@ export default function App() {
     if (typeof window !== 'undefined') window.localStorage.setItem(AUTH_ME_KEY, JSON.stringify(meData));
     if (meData.must_change_password) {
       navigateToRoute(CHANGE_PASSWORD_ROUTE);
-      setActiveNav(getActiveNavFromHash());
+      setHashRoute(getHashRoute());
       return null;
     }
     const rawRoute = typeof window !== 'undefined' ? getHashRoute() : '';
@@ -530,7 +567,7 @@ export default function App() {
     const serNorm = normalizeLegacySerializationRoute(routeAfter);
     if (serNorm) routeAfter = serNorm;
     navigateToRoute(routeAfter);
-    setActiveNav(getActiveNavFromHash());
+    setHashRoute(getHashRoute());
     return null;
   };
 
@@ -548,17 +585,43 @@ export default function App() {
     navigateToRoute(LOGIN_ROUTE);
   };
 
-  const visibleNavItems = useMemo(
-    () =>
-      navItems.filter((i) => {
-        if (Array.isArray(i.requireAnyPermission) && i.requireAnyPermission.length > 0) {
-          const perms = authMe?.permissions ?? [];
-          return i.requireAnyPermission.some((p) => perms.includes(p));
-        }
-        return true;
-      }),
-    [authMe?.permissions],
-  );
+  const userPermissions = authMe?.permissions ?? [];
+  const canViewSerialization = userPermissions.includes('serialization.view');
+  const canViewInhouse = userPermissions.includes('inhouse.view');
+
+  const visibleNavItems = useMemo(() => {
+    const filtered = navItems.filter((i) => {
+      if (Array.isArray(i.requireAnyPermission) && i.requireAnyPermission.length > 0) {
+        return i.requireAnyPermission.some((p) => userPermissions.includes(p));
+      }
+      return true;
+    });
+    if (!canViewInhouse) {
+      return filtered;
+    }
+    const serIdx = filtered.findIndex((i) => i.id === 'serialization');
+    const ordersIdx = filtered.findIndex((i) => i.id === 'orders');
+    const insertAt =
+      serIdx >= 0 ? serIdx + 1 : ordersIdx >= 0 ? ordersIdx + 1 : filtered.length;
+    return [...filtered.slice(0, insertAt), INHOUSE_SIDEBAR_NAV, ...filtered.slice(insertAt)];
+  }, [userPermissions, canViewInhouse]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const route = hashRoute;
+    if (
+      (route === 'serialization' || route.startsWith('serialization/')) &&
+      !canViewSerialization
+    ) {
+      navigateToRoute(DEFAULT_NAV);
+      setHashRoute(DEFAULT_NAV);
+      return;
+    }
+    if ((route === 'inhouse' || route.startsWith('inhouse/')) && !canViewInhouse) {
+      navigateToRoute(DEFAULT_NAV);
+      setHashRoute(DEFAULT_NAV);
+    }
+  }, [isAuthenticated, hashRoute, canViewSerialization, canViewInhouse]);
 
   useEffect(() => {
     const handler = () => {
@@ -576,6 +639,9 @@ export default function App() {
   const renderPage = () => {
     if (activeNav === 'serialization') {
       return <SerializationPage />;
+    }
+    if (isInhouseQueueNavId(activeNav)) {
+      return <InhouseServicesPage queueNavId={activeNav} />;
     }
     switch (activeNav) {
       case 'companies': {
@@ -718,7 +784,7 @@ export default function App() {
               }}
             />
           ) : (
-            renderPage()
+            <div key={hashRoute}>{renderPage()}</div>
           )}
         </div>
       </main>

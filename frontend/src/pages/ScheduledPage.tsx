@@ -567,6 +567,11 @@ export default function ScheduledPage({
                       key={row.id}
                       className="cursor-pointer align-middle transition-colors hover:bg-subtle/60"
                       onClick={() => {
+                        if (embedded) {
+                          setStatusPatchError('');
+                          setStatusDialogOrder(row);
+                          return;
+                        }
                         setSelectedOrderId(row.id);
                         navigateOrdersHash(row.id, listRoute);
                       }}
@@ -583,6 +588,7 @@ export default function ScheduledPage({
                           popoverTitle="Company"
                           textClassName="font-display font-semibold"
                           minCharsForPopover={0}
+                          popoverDisabled={embedded}
                         />
                       </Td>
                       <Td className="w-[260px] align-middle">
@@ -595,6 +601,7 @@ export default function ScheduledPage({
                           className="w-full hover:bg-transparent"
                           textClassName="text-[13px]"
                           minCharsForPopover={serviceLabels.length > 2 ? 0 : 44}
+                          popoverDisabled={embedded}
                         />
                       </Td>
                       <Td className="w-[220px] align-middle">

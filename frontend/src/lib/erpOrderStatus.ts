@@ -3,12 +3,15 @@ export const ERP_ORDER_STATUSES = [
   'serialization_pending',
   'serialization_in_progress',
   'serialization_completed',
+  'data_wipe_scheduled',
   'data_wipe_pending',
   'data_wipe_in_progress',
   'data_wipe_completed',
+  'physical_destruction_scheduled',
   'physical_destruction_pending',
   'physical_destruction_in_progress',
   'physical_destruction_completed',
+  'buyback_scheduled',
   'buyback_pending',
   'buyback_in_progress',
   'buyback_completed',
@@ -53,7 +56,7 @@ export function erpOrderStatusTone(status: ErpOrderStatus): 'emerald' | 'sky' | 
   if (status.endsWith('_completed')) return 'emerald';
   if (status.endsWith('_in_progress')) return 'sky';
   if (status.endsWith('_pending')) return 'amber';
-  if (status === 'scheduled') return 'accent';
+  if (status.endsWith('_scheduled') || status === 'scheduled') return 'accent';
   return 'neutral';
 }
 

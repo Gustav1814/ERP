@@ -25,6 +25,15 @@ import {
   serializationWorkflowKpiVariantFromNav,
 } from '@/src/lib/queueNav';
 import {
+  inhousePageTitle,
+  inhouseQueueConfigFromNavId,
+  inhouseStageLabel,
+  inhouseStatusFor,
+  isInhouseQueueNavId,
+  stagesForService,
+} from '@/src/lib/inhouseNav';
+import { orderMatchesInhouseQueue } from '@/src/lib/inhouseOrders';
+import {
   computeVolumeLbsFromOrderPayload,
 } from '@/src/lib/orderInventoryVolume';
 import {
@@ -216,6 +225,14 @@ function isSerializationTableOnlyQueue(navId: string | undefined): boolean {
   return navId === 'dock-serialization-pending' || navId === 'dock-serialization-in-progress';
 }
 
+function isTableOnlyQueue(navId: string | undefined): boolean {
+  return isSerializationTableOnlyQueue(navId) || isInhouseQueueNavId(navId);
+}
+
+function isQueueWorkflowNav(navId: string | undefined): boolean {
+  return !!navId && (isDockSerializationWorkflowNav(navId) || isInhouseQueueNavId(navId));
+}
+
 /** `#/orders/123` or `#/dock-scheduled/123` → detail id; list routes → null. */
 function parseOrdersDetailIdFromHash(listRoute = 'orders'): number | null {
   if (typeof window === 'undefined') return null;
@@ -259,7 +276,13 @@ export default function OrdersPage({
   afterDockMetrics,
 }: OrdersPageProps = {}) {
   const listRoute = hashListRouteProp ?? queueNavId ?? 'orders';
-  const queueStatusFilter = queueNavId ? queueStatusFilterForNav(queueNavId) : null;
+  const inhouseQueue = inhouseQueueConfigFromNavId(queueNavId);
+  const queueStatusFilter = inhouseQueue ? null : queueNavId ? queueStatusFilterForNav(queueNavId) : null;
+  const queueDisplayTitle = inhouseQueue
+    ? inhousePageTitle(inhouseQueue.service, inhouseQueue.stage)
+    : queueNavId
+      ? queuePageTitle(queueNavId)
+      : 'Orders';
   const { companies, setCompanies, refreshCompanies, companiesLoaded } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
   const rows = useMemo(() => {
@@ -292,7 +315,7 @@ export default function OrdersPage({
     source_order_id: '',
   });
   const [serializationViewMode, setSerializationViewMode] = useState<SerializationViewMode>(() =>
-    isSerializationTableOnlyQueue(queueNavId) ? 'table' : 'calendar',
+    isTableOnlyQueue(queueNavId) ? 'table' : 'calendar',
   );
   const [serializationCalendarMonth, setSerializationCalendarMonth] = useState(() => startOfDay(new Date()));
   const serializationStatusSelectId = useId();
@@ -316,7 +339,7 @@ export default function OrdersPage({
   };
 
   useEffect(() => {
-    if (isSerializationTableOnlyQueue(queueNavId)) {
+    if (isTableOnlyQueue(queueNavId)) {
       setSerializationViewMode('table');
     }
   }, [queueNavId]);
@@ -328,12 +351,15 @@ export default function OrdersPage({
   }, [listRoute]);
 
   const queueRows = useMemo(() => {
+    if (inhouseQueue) {
+      return rows.filter((r) => orderMatchesInhouseQueue(r, inhouseQueue.service, inhouseQueue.stage));
+    }
     if (!queueStatusFilter) return rows;
     return rows.filter((r) => {
       const statusLabels = r.statuses?.length ? r.statuses : [r.status];
       return statusLabels.includes(queueStatusFilter);
     });
-  }, [rows, queueStatusFilter]);
+  }, [rows, queueStatusFilter, inhouseQueue]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -351,12 +377,12 @@ export default function OrdersPage({
     if (wfVariant) {
       return buildSerializationWorkflowQueueMetricsCards(queueRows, {
         monthFocus: serializationViewMode === 'calendar' ? serializationCalendarMonth : undefined,
-        totalLabel: queuePageTitle(queueNavId),
+        totalLabel: queueDisplayTitle,
         variant: wfVariant,
       });
     }
-    return buildDockWorkflowMetricsCards(queueRows, { totalLabel: queuePageTitle(queueNavId) });
-  }, [queueNavId, queueRows, serializationViewMode, serializationCalendarMonth]);
+    return buildDockWorkflowMetricsCards(queueRows, { totalLabel: queueDisplayTitle });
+  }, [queueNavId, queueRows, serializationViewMode, serializationCalendarMonth, queueDisplayTitle]);
 
   const totalsScopeRows = queueStatusFilter ? queueRows : rows;
 
@@ -421,8 +447,26 @@ export default function OrdersPage({
     };
   }, [selectedOrderId, selectedOrder, companiesLoaded, setCompanies]);
 
+  const inhouseStatusOptions = useMemo(() => {
+    if (!inhouseQueue) return [];
+    return stagesForService(inhouseQueue.service).map((stage) => ({
+      label: inhouseStageLabel(stage),
+      value: inhouseStatusFor(inhouseQueue.service, stage),
+    }));
+  }, [inhouseQueue]);
+
   useEffect(() => {
     if (!statusDialogOrder) return;
+    if (inhouseQueue) {
+      const allowed = inhouseStatusOptions.map((o) => o.value);
+      const cur = statusDialogOrder.current_statuses?.[inhouseQueue.service];
+      if (cur && allowed.includes(cur)) {
+        setStatusSelectValue(cur);
+      } else {
+        setStatusSelectValue('');
+      }
+      return;
+    }
     const allowed = CALENDAR_SERIALIZATION_STATUS_OPTIONS.map((o) => o.value);
     const cur = statusDialogOrder.current_statuses?.serialization;
     if (cur && allowed.includes(cur)) {
@@ -430,7 +474,47 @@ export default function OrdersPage({
     } else {
       setStatusSelectValue('');
     }
-  }, [statusDialogOrder]);
+  }, [statusDialogOrder, inhouseQueue, inhouseStatusOptions]);
+
+  const applyInhouseStatus = async (nextStatus: ErpOrderStatus) => {
+    if (!statusDialogOrder || !inhouseQueue) return;
+    setStatusPatchSaving(true);
+    setStatusPatchError('');
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${statusDialogOrder.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          current_statuses: {
+            [inhouseQueue.service]: nextStatus,
+          },
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          typeof payload?.message === 'string'
+            ? payload.message
+            : payload?.errors && typeof payload.errors === 'object'
+              ? Object.values(payload.errors as Record<string, string[]>).flat().join(' ')
+              : 'Unable to update status.';
+        throw new Error(msg);
+      }
+      const data = payload?.data;
+      if (data && typeof data === 'object') {
+        const companyPayload = (data as { company?: unknown }).company ?? {};
+        setCompanies((prev) => mergeOrderIntoCompanies(prev, data, companyPayload));
+      }
+      setStatusDialogOrder(null);
+    } catch (e) {
+      setStatusPatchError(e instanceof Error ? e.message : 'Unable to update status.');
+    } finally {
+      setStatusPatchSaving(false);
+    }
+  };
 
   const applySerializationStatus = async (nextSerialization: ErpOrderStatus) => {
     if (!statusDialogOrder) return;
@@ -672,7 +756,7 @@ export default function OrdersPage({
     <div className="space-y-8">
       {!embedded ? (
         <PageHeader
-          title={queueNavId ? queuePageTitle(queueNavId) : 'Orders'}
+          title={queueDisplayTitle}
           description={queueNavId ? queuePageDescription() : 'View, search, and manage orders.'}
         />
       ) : null}
@@ -900,7 +984,7 @@ export default function OrdersPage({
       <div className="glass-card rounded-[20px]">
         <div
           className={`flex flex-col gap-3 border-b border-divider p-5 ${
-            queueNavId && isDockSerializationWorkflowNav(queueNavId)
+            isQueueWorkflowNav(queueNavId)
               ? 'lg:flex-row lg:items-center lg:justify-between'
               : 'md:flex-row md:items-center md:justify-between'
           }`}
@@ -945,7 +1029,7 @@ export default function OrdersPage({
                 </button>
               </div>
             ) : null}
-            {!queueNavId || !isDockSerializationWorkflowNav(queueNavId) ? (
+            {!isQueueWorkflowNav(queueNavId) ? (
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(true)}
@@ -1010,7 +1094,7 @@ export default function OrdersPage({
                 key={r.id}
                 className="group align-middle transition-colors hover:bg-subtle/60 cursor-pointer"
                 onClick={() => {
-                  if (queueNavId && isDockSerializationWorkflowNav(queueNavId)) {
+                  if (isQueueWorkflowNav(queueNavId)) {
                     setStatusPatchError('');
                     setStatusDialogOrder(r);
                     return;
@@ -1031,6 +1115,7 @@ export default function OrdersPage({
                     popoverTitle="Company"
                     textClassName="font-display font-semibold"
                     minCharsForPopover={0}
+                    popoverDisabled={isQueueWorkflowNav(queueNavId)}
                   />
                 </Td>
                 <Td className="w-[260px] align-middle">
@@ -1043,6 +1128,7 @@ export default function OrdersPage({
                     className="w-full hover:bg-transparent"
                     textClassName="text-[13px]"
                     minCharsForPopover={serviceLabels.length > 2 ? 0 : 44}
+                    popoverDisabled={isQueueWorkflowNav(queueNavId)}
                   />
                 </Td>
                 <Td className="w-[220px] align-middle">
@@ -1130,7 +1216,18 @@ export default function OrdersPage({
                     {statusDialogOrder.source_order_id || `ERP-${statusDialogOrder.id}`} ·{' '}
                     {statusDialogOrder.company_name}
                   </p>
-                  {statusDialogOrder.current_statuses?.serialization ? (
+                  {inhouseQueue ? (
+                    statusDialogOrder.current_statuses?.[inhouseQueue.service] ? (
+                      <p className="mt-2 text-xs text-muted">
+                        {inhousePageTitle(inhouseQueue.service, inhouseQueue.stage).split(' · ')[0]}:{' '}
+                        <span className="font-semibold text-fg">
+                          {formatErpOrderStatus(statusDialogOrder.current_statuses[inhouseQueue.service]!)}
+                        </span>
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-xs text-muted">Inhouse status: not set yet</p>
+                    )
+                  ) : statusDialogOrder.current_statuses?.serialization ? (
                     <p className="mt-2 text-xs text-muted">
                       Serialization:{' '}
                       <span className="font-semibold text-fg">
@@ -1175,15 +1272,16 @@ export default function OrdersPage({
                   disabled={statusPatchSaving}
                 >
                   <option value="">Select status</option>
-                  {CALENDAR_SERIALIZATION_STATUS_OPTIONS.map((opt) => (
+                  {(inhouseQueue ? inhouseStatusOptions : CALENDAR_SERIALIZATION_STATUS_OPTIONS).map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
                   ))}
                 </select>
                 <p className="mt-3 text-xs leading-relaxed text-muted">
-                  Updates the serialization stage for this order. The change is saved on the order record and appears in
-                  the activity log.
+                  {inhouseQueue
+                    ? 'Updates this inhouse service stage. When serialization was completed, orders were routed here based on selected services (Data wipe, Physical destruction, Buyback).'
+                    : 'Updates the serialization stage for this order. The change is saved on the order record and appears in the activity log.'}
                 </p>
               </div>
 
@@ -1195,7 +1293,11 @@ export default function OrdersPage({
                     setStatusPatchError('Select a status.');
                     return;
                   }
-                  void applySerializationStatus(statusSelectValue);
+                  if (inhouseQueue) {
+                    void applyInhouseStatus(statusSelectValue);
+                  } else {
+                    void applySerializationStatus(statusSelectValue);
+                  }
                 }}
                 className="btn-primary w-full py-2.5 text-sm font-semibold shadow-lg shadow-accent/25"
               >
