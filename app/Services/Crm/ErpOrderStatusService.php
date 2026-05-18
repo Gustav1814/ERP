@@ -57,12 +57,6 @@ class ErpOrderStatusService
             ($current[self::TRACK_SERIALIZATION] ?? null) === ErpOrderStatus::SerializationCompleted->value;
 
         foreach ($activeTracks as $track) {
-            if ($track === self::TRACK_BUYBACK) {
-                $next[$track] = $serializationCompleted
-                    ? ErpOrderStatus::BuybackCompleted->value
-                    : ($current[$track] ?? ErpOrderStatus::BuybackPending->value);
-                continue;
-            }
             $next[$track] = $current[$track] ?? ($track.'_pending');
         }
 
@@ -71,7 +65,7 @@ class ErpOrderStatusService
 
     /**
      * When serialization is completed, route inhouse tracks by service:
-     * data wipe / physical destruction → scheduled; buyback → completed only.
+     * data wipe / physical destruction / buyback → scheduled when serialization completes.
      */
     public function bootstrapInhouseTracksOnSerializationComplete(array $currentStatuses, array $services): array
     {
@@ -84,11 +78,6 @@ class ErpOrderStatusService
         foreach ($services as $service) {
             $track = $this->trackForServiceLabel((string) $service);
             if ($track === null || $track === self::TRACK_SERIALIZATION || $track === self::TRACK_SCHEDULED) {
-                continue;
-            }
-
-            if ($track === self::TRACK_BUYBACK) {
-                $current[$track] = ErpOrderStatus::BuybackCompleted->value;
                 continue;
             }
 

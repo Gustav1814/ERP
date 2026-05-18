@@ -18,13 +18,6 @@ function statusMatchesStage(service: InhouseService, stage: InhouseStage, actual
   if (!actual) return false;
   const expected = inhouseStatusFor(service, stage);
   if (actual === expected) return true;
-  if (service === 'buyback' && stage === 'completed') {
-    return (
-      actual === 'buyback_pending' ||
-      actual === 'buyback_scheduled' ||
-      actual === 'buyback_in_progress'
-    );
-  }
   if (stage === 'scheduled' && actual === (`${service}_pending` as ErpOrderStatus)) return true;
   return false;
 }

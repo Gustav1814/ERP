@@ -18,7 +18,6 @@ export const INHOUSE_SERVICES: Array<{ id: InhouseService; label: string }> = [
 ];
 
 export function stagesForService(service: InhouseService): InhouseStage[] {
-  if (service === 'buyback') return ['completed'];
   return ['scheduled', 'in_progress', 'completed'];
 }
 
@@ -117,10 +116,23 @@ export function inhousePageDescription(service: InhouseService, stage: InhouseSt
     case 'in_progress':
       return `Orders actively in ${svc.toLowerCase()}.`;
     case 'completed':
-      return service === 'buyback'
-        ? `Orders with ${svc.toLowerCase()} completed after serialization.`
-        : `Orders that completed ${svc.toLowerCase()}.`;
+      return `Orders that completed ${svc.toLowerCase()}.`;
   }
+}
+
+/** Sidebar group ids to expand when Inhouse Services is active. */
+export const INHOUSE_SERVICE_GROUP_IDS = INHOUSE_SERVICES.map(
+  (svc) => `inhouse-svc-${svc.id.replace(/_/g, '-')}`,
+);
+
+export function inhouseExpandedGroupIds(): string[] {
+  return ['inhouse-root', ...INHOUSE_SERVICE_GROUP_IDS];
+}
+
+export function isInhouseSidebarNavId(navId: string | undefined): boolean {
+  if (!navId) return false;
+  if (navId === 'inhouse-root' || INHOUSE_SERVICE_GROUP_IDS.includes(navId)) return true;
+  return isInhouseQueueNavId(navId);
 }
 
 export function inhouseTrackForService(service: InhouseService): ErpOrderWorkflowTrack {

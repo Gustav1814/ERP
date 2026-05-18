@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isInhouseSidebarNavId } from '@/src/lib/inhouseNav';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, GitMerge, Key,
   LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Users, Warehouse, Workflow, X,
@@ -43,6 +44,17 @@ function firstLeafId(item) {
   return firstLeafId(item.children[0]);
 }
 
+function expandInhouseServiceGroups(navItems, setExpandedGroups) {
+  const inhouse = navItems.find((i) => i.id === 'inhouse-root');
+  if (!inhouse?.children?.length) return;
+  setExpandedGroups((prev) => {
+    const next = new Set(prev);
+    next.add('inhouse-root');
+    inhouse.children.forEach((child) => next.add(child.id));
+    return next;
+  });
+}
+
 /**
  * @param {'desktop' | 'drawer'} layout — drawer is always full width (mobile overlay); desktop uses hover rail + pin toggle.
  */
@@ -81,10 +93,18 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
 
   useEffect(() => {
     const ids = ancestorIdsForNav(navItems, activeNav);
-    if (!ids?.length) return;
+    const onInhouse = isInhouseSidebarNavId(activeNav);
+
     setExpandedGroups((prev) => {
       const next = new Set(prev);
-      ids.forEach((id) => next.add(id));
+      ids?.forEach((id) => next.add(id));
+      if (onInhouse) {
+        const inhouse = navItems.find((i) => i.id === 'inhouse-root');
+        if (inhouse) {
+          next.add('inhouse-root');
+          inhouse.children?.forEach((child) => next.add(child.id));
+        }
+      }
       return next;
     });
   }, [activeNav, navItems]);
@@ -207,6 +227,11 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
             onClick={() => {
               if (collapsed) {
                 setActiveNav(firstLeafId(item));
+                return;
+              }
+              if (item.id === 'inhouse-root') {
+                expandInhouseServiceGroups(navItems, setExpandedGroups);
+                setActiveNav('inhouse-root');
                 return;
               }
               toggleGroup(item.id);
