@@ -46,6 +46,7 @@ class CrmOrderIngestService
 
             $ingestCurrentStatuses = $this->orderStatusService->ingestCurrentStatuses();
             $ingestStatuses = $this->orderStatusService->flattenCurrentStatuses($ingestCurrentStatuses);
+            $sourceOrderId = trim((string) data_get($payload, 'source.order_id', ''));
 
             $order = ErpOrder::query()->updateOrCreate(
                 [
@@ -57,8 +58,8 @@ class CrmOrderIngestService
                     'company_user_id' => $companyUser?->id,
                     'billing_address_id' => $billing?->id,
                     'pickup_address_id' => $pickup?->id,
-                    'source_order_id' => data_get($payload, 'source.order_id'),
-                    'title' => data_get($payload, 'order.title'),
+                    'source_order_id' => $sourceOrderId !== '' ? $sourceOrderId : null,
+                    'title' => $sourceOrderId !== '' ? $sourceOrderId : data_get($payload, 'order.title'),
                     'type_of_equipment' => data_get($payload, 'order.type_of_equipment'),
                     'quantity' => data_get($payload, 'order.quantity'),
                     'estimate_value' => data_get($payload, 'order.estimate_value'),

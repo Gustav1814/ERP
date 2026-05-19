@@ -44,6 +44,7 @@ import {
 import { DockWorkflowAnimatedKpiCards } from '@/src/components/dock/DockWorkflowAnimatedKpiCards';
 import { PickupCalendar } from '@/src/components/dock/PickupCalendar';
 import type { OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
+import { cn } from '@/src/lib/utils';
 
 type OrderRow = ErpOrder & {
   company_name: string;
@@ -128,6 +129,11 @@ function applyOrderSavedPatch(order: OrderRow, orderId: number, patch: OrderSave
   if (!orderIdsMatch(order.id, orderId)) return order;
   return {
     ...order,
+    ...(patch.current_statuses !== undefined && {
+      current_statuses: normalizeErpOrderCurrentStatuses(patch.current_statuses, patch.statuses ?? patch.status ?? order.status),
+    }),
+    ...(patch.statuses !== undefined && { statuses: patch.statuses }),
+    ...(patch.status !== undefined && { status: patch.status }),
     ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
     ...(patch.pickup_date !== undefined && {
       pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
@@ -277,6 +283,7 @@ export default function OrdersPage({
 }: OrdersPageProps = {}) {
   const listRoute = hashListRouteProp ?? queueNavId ?? 'orders';
   const inhouseQueue = inhouseQueueConfigFromNavId(queueNavId);
+  const isCompletedInhouseQueue = inhouseQueue?.stage === 'completed';
   const queueStatusFilter = inhouseQueue ? null : queueNavId ? queueStatusFilterForNav(queueNavId) : null;
   const queueDisplayTitle = inhouseQueue
     ? inhousePageTitle(inhouseQueue.service, inhouseQueue.stage)
@@ -690,6 +697,14 @@ export default function OrdersPage({
                   o.id === orderId
                     ? {
                         ...o,
+                        ...(patch.current_statuses !== undefined && {
+                          current_statuses: normalizeErpOrderCurrentStatuses(
+                            patch.current_statuses,
+                            patch.statuses ?? patch.status ?? o.status,
+                          ),
+                        }),
+                        ...(patch.statuses !== undefined && { statuses: patch.statuses }),
+                        ...(patch.status !== undefined && { status: patch.status }),
                         ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
                         ...(patch.pickup_date !== undefined && {
                           pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
@@ -1092,9 +1107,16 @@ export default function OrdersPage({
               return (
               <tr
                 key={r.id}
-                className="group align-middle transition-colors hover:bg-subtle/60 cursor-pointer"
+                className={cn(
+                  'group align-middle transition-colors hover:bg-subtle/60',
+                  'cursor-pointer',
+                )}
                 onClick={() => {
                   if (isQueueWorkflowNav(queueNavId)) {
+                    if (isCompletedInhouseQueue) {
+                      window.location.hash = `#/orders/${r.id}`;
+                      return;
+                    }
                     setStatusPatchError('');
                     setStatusDialogOrder(r);
                     return;
@@ -1104,9 +1126,14 @@ export default function OrdersPage({
                 }}
               >
                 <Td className="w-[160px] align-middle">
-                  <div className="truncate text-[13px] font-medium text-fg">
+                  <a
+                    href={`#/orders/${r.id}`}
+                    onClick={(event) => event.stopPropagation()}
+                    className="block truncate text-[13px] font-semibold text-accent hover:underline"
+                    title="Open inventory detail"
+                  >
                     {r.source_order_id || '—'}
-                  </div>
+                  </a>
                 </Td>
                 <Td className="w-[240px] align-middle">
                   <TableCellPopover
@@ -1155,7 +1182,18 @@ export default function OrdersPage({
                   </div>
                 </Td>
                 <Td align="right" className="pr-5">
-                  <ChevronRight size={16} className="text-muted/60 transition-colors group-hover:text-accent" />
+                  {isCompletedInhouseQueue ? (
+                    <a
+                      href={`#/orders/${r.id}`}
+                      onClick={(event) => event.stopPropagation()}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted/60 transition-colors hover:bg-subtle hover:text-accent"
+                      title="Open inventory detail"
+                    >
+                      <ChevronRight size={16} />
+                    </a>
+                  ) : (
+                    <ChevronRight size={16} className="text-muted/60 transition-colors group-hover:text-accent" />
+                  )}
                 </Td>
                 {showDeleteColumn && (
                   <Td align="right" className="pr-3">

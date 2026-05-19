@@ -1114,9 +1114,7 @@ function DashboardPage({ t, darkMode }) {
                       type="button"
                       className="font-mono hover:underline"
                       style={{ color: t.textSecondary }}
-                      onClick={() =>
-                        item.companyId && item.orderId && navigateToRoute(`companies/${item.companyId}/order/${item.orderId}`)
-                      }
+                      onClick={() => item.orderId && navigateToRoute(`orders/${item.orderId}`)}
                     >
                       {item.id}
                     </button>

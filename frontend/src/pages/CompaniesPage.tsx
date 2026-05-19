@@ -1323,12 +1323,14 @@ function CompanyDetail({
                       onClick={() => onOpenOrder(order.id)}
                     >
                       <Td className="align-middle px-3">
-                        <div
-                          className="truncate font-semibold text-accent"
+                        <a
+                          href={`#/orders/${order.id}`}
+                          onClick={(event) => event.stopPropagation()}
+                          className="block truncate font-semibold text-accent hover:underline"
                           title={order.source_order_id || '—'}
                         >
                           {order.source_order_id || '—'}
-                        </div>
+                        </a>
                       </Td>
                       <Td className="align-middle px-3">
                         <div className="truncate" title={user.name}>
@@ -1423,7 +1425,17 @@ function renderOrderRow(order: ErpOrder, onViewDetails: () => void) {
     <tr key={order.id} className="border-t border-divider hover:bg-subtle">
       <Td>
         <div className="font-semibold text-fg">#{order.id}</div>
-        <div className="text-xs text-muted">{order.source_order_id}</div>
+        {order.source_order_id ? (
+          <a
+            href={`#/orders/${order.id}`}
+            className="text-xs font-semibold text-accent hover:underline"
+            title="Open inventory detail"
+          >
+            {order.source_order_id}
+          </a>
+        ) : (
+          <div className="text-xs text-muted">—</div>
+        )}
       </Td>
       <Td>
         <div className="text-xs text-muted">lead</div>

@@ -151,7 +151,17 @@ export default function PushStatusPage() {
               <tr key={r.lead_id} className="border-t border-divider transition-colors hover:bg-subtle">
                 <Td>
                   <div className="font-mono text-xs text-fg">#{r.lead_id}</div>
-                  <div className="mt-0.5 font-mono text-[11px] text-muted">{r.source_order_id}</div>
+                  {r.erp_order_id ? (
+                    <a
+                      href={`#/orders/${r.erp_order_id}`}
+                      className="mt-0.5 block font-mono text-[11px] font-semibold text-accent hover:underline"
+                      title="Open inventory detail"
+                    >
+                      {r.source_order_id}
+                    </a>
+                  ) : (
+                    <div className="mt-0.5 font-mono text-[11px] text-muted">{r.source_order_id}</div>
+                  )}
                 </Td>
                 <Td>
                   <span className="text-sm text-fg">{r.company_name}</span>

@@ -2,8 +2,14 @@
  * Fields from `PATCH /api/v1/crm/orders/:id` response `data` that parent lists should merge
  * so `pickup_address_id` / `pickup_date` stay in sync (not only `crm_payload_json`).
  */
+import type { ErpOrderStatus } from '@/src/lib/erpOrderStatus';
+import type { ErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
+
 export type OrderSavedPatch = {
   crm_payload_json?: Record<string, unknown> | null;
+  status?: ErpOrderStatus;
+  statuses?: ErpOrderStatus[];
+  current_statuses?: ErpOrderCurrentStatuses;
   pickup_address_id?: number | null;
   pickup_date?: string | null;
   pickup_inbound_source?: 'pallets' | 'bins' | null;
@@ -20,6 +26,15 @@ export function orderPatchFromApiData(data: unknown): OrderSavedPatch {
   if ('crm_payload_json' in o) {
     patch.crm_payload_json =
       o.crm_payload_json === undefined ? undefined : ((o.crm_payload_json as Record<string, unknown>) ?? null);
+  }
+  if ('status' in o) {
+    patch.status = String(o.status ?? 'scheduled') as ErpOrderStatus;
+  }
+  if ('statuses' in o && Array.isArray(o.statuses)) {
+    patch.statuses = o.statuses.map((status) => String(status) as ErpOrderStatus);
+  }
+  if ('current_statuses' in o && o.current_statuses && typeof o.current_statuses === 'object') {
+    patch.current_statuses = o.current_statuses as ErpOrderCurrentStatuses;
   }
   if ('pickup_address_id' in o) {
     const v = o.pickup_address_id;

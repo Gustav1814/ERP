@@ -437,6 +437,24 @@ class OrderIngestController extends Controller
                 }
             }
 
+            $statusActivity = (array) ($currentPayload['current_status_activity'] ?? []);
+            if ($statusPayloadChanged) {
+                $statusActivity = $this->mergeCurrentStatusActivity(
+                    $statusActivity,
+                    $existingCurrentStatuses,
+                    $nextCurrentStatuses,
+                    $actingUser,
+                );
+            }
+
+            $nextPayload = array_merge($currentPayload, [
+                'manual' => $manualPayload,
+                'inventory_detail' => $normalizedInventoryDetail,
+            ]);
+            if ($statusActivity !== []) {
+                $nextPayload['current_status_activity'] = $statusActivity;
+            }
+
             $order->update([
                 'title' => $data['title'] ?? $order->title,
                 'type_of_equipment' => $data['type_of_equipment'] ?? $order->type_of_equipment,
@@ -471,10 +489,7 @@ class OrderIngestController extends Controller
                         : null)
                     : $order->pickup_total_weight_lbs,
                 'message' => $combinedMessage !== '' ? $combinedMessage : $order->message,
-                'crm_payload_json' => array_merge($currentPayload, [
-                    'manual' => $manualPayload,
-                    'inventory_detail' => $normalizedInventoryDetail,
-                ]),
+                'crm_payload_json' => $nextPayload,
             ]);
 
             if ($statusPayloadChanged) {
@@ -489,6 +504,7 @@ class OrderIngestController extends Controller
                         'to_current_statuses' => $nextCurrentStatuses,
                         'from_statuses' => $oldFlatNormalized,
                         'to_statuses' => $nextStatuses,
+                        'changed_tracks' => $this->changedStatusTracks($existingCurrentStatuses, $nextCurrentStatuses),
                     ],
                     $request,
                     $actingUser?->id,
@@ -1248,6 +1264,63 @@ class OrderIngestController extends Controller
         }
 
         return $manualPayload;
+    }
+
+    /**
+     * Stores a compact per-track "last changed by" snapshot beside the order payload so order detail can show it
+     * without querying the full activity log on every order load.
+     */
+    private function mergeCurrentStatusActivity(array $existing, array $from, array $to, $actingUser): array
+    {
+        $activity = [];
+        foreach (ErpOrderStatusService::TRACKS as $track) {
+            if (! is_array($existing[$track] ?? null)) {
+                continue;
+            }
+            $row = (array) $existing[$track];
+            $activity[$track] = [
+                'status' => trim((string) ($row['status'] ?? '')),
+                'updated_at' => trim((string) ($row['updated_at'] ?? '')),
+                'updated_by' => is_array($row['updated_by'] ?? null) ? (array) $row['updated_by'] : null,
+            ];
+        }
+
+        $now = now()->toIso8601String();
+        foreach ($this->changedStatusTracks($from, $to) as $track) {
+            $status = trim((string) ($to[$track] ?? ''));
+            if ($status === '') {
+                unset($activity[$track]);
+
+                continue;
+            }
+
+            $activity[$track] = [
+                'status' => $status,
+                'updated_at' => $now,
+                'updated_by' => $actingUser ? [
+                    'id' => $actingUser->id,
+                    'name' => $this->actingUserAuditLabel($actingUser),
+                    'email' => (string) $actingUser->email,
+                ] : null,
+            ];
+        }
+
+        return $activity;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function changedStatusTracks(array $from, array $to): array
+    {
+        $changed = [];
+        foreach (ErpOrderStatusService::TRACKS as $track) {
+            if (($from[$track] ?? null) !== ($to[$track] ?? null)) {
+                $changed[] = $track;
+            }
+        }
+
+        return $changed;
     }
 
     private function actingUserAuditLabel($actingUser): string

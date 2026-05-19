@@ -4,6 +4,7 @@ import {
   Building2,
   Calendar,
   Check,
+  ChevronDown,
   ImagePlus,
   X,
   Mail,
@@ -36,6 +37,8 @@ import {
   parseServicesSelectionAudit,
 } from '@/src/lib/servicesSelectionAudit';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
+import { erpOrderStatusTone, formatErpOrderStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
+import { inhouseHashPrefix, type InhouseStage } from '@/src/lib/inhouseNav';
 import {
   computeTotalsAndUnknownRowsFromSummary,
   inventoryTypeProfilesFromApiResponse,
@@ -46,6 +49,141 @@ import {
 
 function orderIdSuffixDigitsOnly(s: string): string {
   return String(s ?? '').replace(/\D/g, '');
+}
+
+type InhouseStatusTrack = 'data_wipe' | 'physical_destruction' | 'buyback';
+
+type StatusActivityEntry = {
+  status: ErpOrderStatus | null;
+  updatedAt: string | null;
+  updatedByName: string | null;
+  updatedById: number | null;
+};
+
+const INHOUSE_STATUS_TRACKS: Array<{ key: InhouseStatusTrack; label: string }> = [
+  { key: 'data_wipe', label: 'Data Wipe' },
+  { key: 'physical_destruction', label: 'Physical Destruction' },
+  { key: 'buyback', label: 'Buyback' },
+];
+
+const INHOUSE_STATUS_VALUES = new Set<string>([
+  'data_wipe_scheduled',
+  'data_wipe_pending',
+  'data_wipe_in_progress',
+  'data_wipe_completed',
+  'physical_destruction_scheduled',
+  'physical_destruction_pending',
+  'physical_destruction_in_progress',
+  'physical_destruction_completed',
+  'buyback_scheduled',
+  'buyback_pending',
+  'buyback_in_progress',
+  'buyback_completed',
+]);
+
+const INHOUSE_STATUS_SELECT_OPTIONS: Record<InhouseStatusTrack, Array<{ label: string; value: ErpOrderStatus }>> = {
+  data_wipe: [
+    { label: 'Scheduled', value: 'data_wipe_scheduled' },
+    { label: 'Pending', value: 'data_wipe_pending' },
+    { label: 'In Progress', value: 'data_wipe_in_progress' },
+    { label: 'Completed', value: 'data_wipe_completed' },
+  ],
+  physical_destruction: [
+    { label: 'Scheduled', value: 'physical_destruction_scheduled' },
+    { label: 'Pending', value: 'physical_destruction_pending' },
+    { label: 'In Progress', value: 'physical_destruction_in_progress' },
+    { label: 'Completed', value: 'physical_destruction_completed' },
+  ],
+  buyback: [
+    { label: 'Scheduled', value: 'buyback_scheduled' },
+    { label: 'Pending', value: 'buyback_pending' },
+    { label: 'In Progress', value: 'buyback_in_progress' },
+    { label: 'Completed', value: 'buyback_completed' },
+  ],
+};
+
+function resolveAuditActorName(by: Record<string, unknown>): string | null {
+  const name = String(by.name ?? '').trim();
+  const email = String(by.email ?? '').trim();
+  if (name && ['super admin', 'admin', 'staff'].includes(name.toLowerCase()) && email) {
+    return email;
+  }
+  return name || email || null;
+}
+
+function parseCurrentStatusActivity(
+  crmPayloadJson: Record<string, unknown> | null | undefined,
+): Partial<Record<InhouseStatusTrack, StatusActivityEntry>> {
+  const raw = crmPayloadJson?.current_status_activity;
+  if (!raw || typeof raw !== 'object') return {};
+
+  const source = raw as Record<string, unknown>;
+  const out: Partial<Record<InhouseStatusTrack, StatusActivityEntry>> = {};
+  for (const { key } of INHOUSE_STATUS_TRACKS) {
+    const row = source[key];
+    if (!row || typeof row !== 'object') continue;
+
+    const record = row as Record<string, unknown>;
+    const statusValue = String(record.status ?? '').trim() as ErpOrderStatus;
+    const updatedBy = record.updated_by;
+    const byRecord = updatedBy && typeof updatedBy === 'object' ? (updatedBy as Record<string, unknown>) : null;
+    const rawId = byRecord?.id;
+    out[key] = {
+      status: INHOUSE_STATUS_VALUES.has(statusValue) ? statusValue : null,
+      updatedAt: String(record.updated_at ?? '').trim() || null,
+      updatedByName: byRecord ? resolveAuditActorName(byRecord) : null,
+      updatedById:
+        typeof rawId === 'number' && Number.isFinite(rawId)
+          ? rawId
+          : Number.isFinite(Number(rawId))
+            ? Number(rawId)
+            : null,
+    };
+  }
+  return out;
+}
+
+function statusPillClass(status: ErpOrderStatus | null | undefined): string {
+  if (!status) return 'inhouse-status-pill--empty';
+  switch (erpOrderStatusTone(status)) {
+    case 'emerald':
+      return 'inhouse-status-pill--emerald';
+    case 'sky':
+      return 'inhouse-status-pill--sky';
+    case 'amber':
+      return 'inhouse-status-pill--amber';
+    case 'accent':
+      return 'inhouse-status-pill--accent';
+    default:
+      return 'inhouse-status-pill--empty';
+  }
+}
+
+const INHOUSE_TRACK_ACCENT: Record<InhouseStatusTrack, { dot: string; stripe: string; ring: string }> = {
+  data_wipe: {
+    dot: 'bg-sky',
+    stripe: 'bg-sky/70',
+    ring: 'ring-sky/20',
+  },
+  physical_destruction: {
+    dot: 'bg-rose',
+    stripe: 'bg-rose/70',
+    ring: 'ring-rose/20',
+  },
+  buyback: {
+    dot: 'bg-emerald',
+    stripe: 'bg-emerald/70',
+    ring: 'ring-emerald/20',
+  },
+};
+
+function inhouseStageFromStatus(status: ErpOrderStatus | null | undefined): InhouseStage | null {
+  if (!status) return null;
+  if (status.endsWith('_completed')) return 'completed';
+  if (status.endsWith('_in_progress')) return 'in_progress';
+  // Existing `*_pending` statuses belong in the Scheduled table.
+  if (status.endsWith('_scheduled') || status.endsWith('_pending')) return 'scheduled';
+  return null;
 }
 
 /** First `-` separates locked HB prefix from numeric line suffix. Stored form always includes `-` (e.g. `HB047486-` or `HB047486-9`). */
@@ -534,6 +672,10 @@ export function OrderInventoryDetailPanel({
   const [servicesUpdateConfirmOpen, setServicesUpdateConfirmOpen] = useState(false);
   const [isUpdatingServicesSelection, setIsUpdatingServicesSelection] = useState(false);
   const [servicesUpdateError, setServicesUpdateError] = useState('');
+  const [savingInhouseStatusTrack, setSavingInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
+  const [inhouseStatusSaveError, setInhouseStatusSaveError] = useState('');
+  const [openInhouseStatusTrack, setOpenInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
+  const inhouseServicesRef = useRef<HTMLDivElement | null>(null);
   const [certificates, setCertificates] = useState<Array<{ name: string; url?: string; path?: string | null }>>(() => {
     const fromPayload = Array.isArray(inventoryDetail.certificates) ? inventoryDetail.certificates : [];
     return normalizeCertificateItems(fromPayload);
@@ -542,6 +684,27 @@ export function OrderInventoryDetailPanel({
   const [inventorySaveError, setInventorySaveError] = useState('');
   const [inventorySaveOk, setInventorySaveOk] = useState('');
   const [isUploadingCertificates, setIsUploadingCertificates] = useState(false);
+
+  useEffect(() => {
+    if (!openInhouseStatusTrack) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Node && inhouseServicesRef.current?.contains(target)) return;
+      setOpenInhouseStatusTrack(null);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenInhouseStatusTrack(null);
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openInhouseStatusTrack]);
 
   useEffect(() => {
     if (isEditingContact) return;
@@ -1450,6 +1613,62 @@ export function OrderInventoryDetailPanel({
     return who ? `Last updated by ${who} on ${when}` : `Last updated on ${when}`;
   }, [servicesSelectionAudit.updatedAt, servicesSelectionAudit.updatedByName]);
 
+  const inhouseStatusActivity = useMemo(() => parseCurrentStatusActivity(payload), [payload]);
+  const inhouseStatusRows = useMemo(
+    () =>
+      INHOUSE_STATUS_TRACKS.map(({ key, label }) => {
+        const currentStatus = (order.current_statuses?.[key] ?? null) as ErpOrderStatus | null;
+        const activity = inhouseStatusActivity[key] ?? null;
+        const when = formatServicesSelectionUpdatedAt(activity?.updatedAt ?? null);
+        const who = activity?.updatedByName?.trim() || null;
+        const tableStage = inhouseStageFromStatus(currentStatus);
+        return {
+          key,
+          label,
+          status: currentStatus,
+          tableHref: tableStage ? `#/${inhouseHashPrefix(key, tableStage)}/${order.id}` : null,
+          activityText: when
+            ? who
+              ? `Last changed by ${who} on ${when}`
+              : `Last changed on ${when}`
+            : 'No status activity recorded yet.',
+        };
+      }),
+    [inhouseStatusActivity, order.current_statuses, order.id],
+  );
+
+  const saveInhouseStatus = async (track: InhouseStatusTrack, status: ErpOrderStatus) => {
+    setSavingInhouseStatusTrack(track);
+    setInhouseStatusSaveError('');
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          current_statuses: {
+            [track]: status,
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to update inhouse status.'));
+      }
+
+      const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json) {
+        setServicesSelectionAudit(parseServicesSelectionAudit(patch.crm_payload_json));
+      }
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+    } catch (e) {
+      setInhouseStatusSaveError(e instanceof Error ? e.message : 'Unable to update inhouse status.');
+    } finally {
+      setSavingInhouseStatusTrack(null);
+    }
+  };
+
   const customSerializationOptions = useMemo(
     () => customSerializationServices(selectedSerializationServices),
     [selectedSerializationServices],
@@ -2268,9 +2487,11 @@ export function OrderInventoryDetailPanel({
             </button>
             <div>
               <p className="label-mono">Order Detail</p>
-              <h2 className="font-display mt-1 text-2xl font-bold text-fg">{order.title}</h2>
+              <h2 className="font-display mt-1 text-2xl font-bold text-fg">
+                {order.source_order_id || `Order #${order.id}`}
+              </h2>
               <p className="mt-1 text-sm text-muted">
-                {company.name} · {order.source_order_id}
+                {company.name}
               </p>
             </div>
           </div>
@@ -3007,6 +3228,132 @@ export function OrderInventoryDetailPanel({
               ))
             )}
           </div>
+        </div>
+      </div>
+
+      <div
+        ref={inhouseServicesRef}
+        className={cn('glass-card overflow-visible p-5 sm:p-6', openInhouseStatusTrack && 'z-40')}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="label-mono">Inhouse services</p>
+            <p className="mt-1 text-[13px] text-muted">
+              Update Data Wipe, Physical Destruction, and Buyback for this order.
+            </p>
+          </div>
+        </div>
+        {inhouseStatusSaveError ? (
+          <p className="mt-3 rounded-lg border border-rose/30 bg-rose/10 px-3 py-2 text-sm text-rose">
+            {inhouseStatusSaveError}
+          </p>
+        ) : null}
+
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+          {inhouseStatusRows.map((row) => {
+            const accent = INHOUSE_TRACK_ACCENT[row.key];
+            const isSaving = savingInhouseStatusTrack === row.key;
+            const options = INHOUSE_STATUS_SELECT_OPTIONS[row.key];
+            const selectedOption = options.find((option) => option.value === row.status) ?? null;
+            const isDropdownOpen = openInhouseStatusTrack === row.key;
+            const isDisabled = savingInhouseStatusTrack !== null;
+            return (
+              <div
+                key={row.key}
+                className="inhouse-service-card relative rounded-xl"
+              >
+                <span className={cn('absolute inset-y-0 left-0 w-1 rounded-l-xl', accent.stripe)} aria-hidden />
+                <div className="p-4 pl-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className={cn('h-2 w-2 rounded-full', accent.dot)} aria-hidden />
+                      <p className="text-[13px] font-semibold text-fg">{row.label}</p>
+                    </div>
+                    <span
+                      className={cn(
+                        'inhouse-status-pill inline-flex shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize',
+                        statusPillClass(row.status),
+                      )}
+                    >
+                      {row.status ? formatErpOrderStatus(row.status) : 'Not linked'}
+                    </span>
+                  </div>
+
+                  <div className="relative mt-3">
+                    <button
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => setOpenInhouseStatusTrack(isDropdownOpen ? null : row.key)}
+                      className={cn(
+                        'inhouse-status-trigger flex h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-sm font-semibold transition-all',
+                        isDisabled && 'cursor-not-allowed opacity-60',
+                      )}
+                      data-open={isDropdownOpen ? 'true' : undefined}
+                      aria-haspopup="listbox"
+                      aria-expanded={isDropdownOpen}
+                      aria-label={`${row.label} status`}
+                    >
+                      <span className={selectedOption ? 'truncate' : 'truncate text-muted'}>{selectedOption?.label ?? 'Select status'}</span>
+                      <ChevronDown
+                        className={cn('h-4 w-4 shrink-0 text-muted transition-transform', isDropdownOpen && 'rotate-180 text-accent')}
+                        aria-hidden
+                      />
+                    </button>
+
+                    {isDropdownOpen && !isDisabled ? (
+                      <div
+                        role="listbox"
+                        className="inhouse-status-menu absolute left-0 right-0 z-[999] mt-2 overflow-hidden rounded-xl p-1"
+                      >
+                        {options.map((option) => {
+                          const isSelected = option.value === row.status;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                setOpenInhouseStatusTrack(null);
+                                if (option.value === row.status) return;
+                                void saveInhouseStatus(row.key, option.value);
+                              }}
+                              className={cn(
+                                'inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors',
+                              )}
+                              data-selected={isSelected ? 'true' : undefined}
+                            >
+                              <span>{option.label}</span>
+                              {isSelected ? <Check className="h-4 w-4" aria-hidden /> : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                    {isSaving ? 'Saving status...' : row.activityText}
+                  </p>
+
+                  <div className="mt-3 flex items-center justify-end">
+                    {row.tableHref ? (
+                      <a
+                        href={row.tableHref}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
+                        title={`Open ${row.label} table for this order`}
+                      >
+                        Open in table
+                        <span aria-hidden>→</span>
+                      </a>
+                    ) : (
+                      <span className="text-[11px] font-medium text-muted">Not placed in any table</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

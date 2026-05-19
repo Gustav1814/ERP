@@ -577,9 +577,14 @@ export default function ScheduledPage({
                       }}
                     >
                       <Td className="w-[160px] align-middle">
-                        <div className="truncate text-[13px] font-medium text-fg">
+                        <a
+                          href={`#/orders/${row.id}`}
+                          onClick={(event) => event.stopPropagation()}
+                          className="block truncate text-[13px] font-semibold text-accent hover:underline"
+                          title="Open inventory detail"
+                        >
                           {row.source_order_id || '—'}
-                        </div>
+                        </a>
                       </Td>
                       <Td className="w-[240px] align-middle">
                         <TableCellPopover

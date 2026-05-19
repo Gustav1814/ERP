@@ -118,9 +118,19 @@ export default function IdempotencyPage() {
                 </Td>
                 <Td>
                   <div className="font-mono text-xs text-fg">#{e.crm_lead_id}</div>
-                  <div className="mt-0.5 font-mono text-[11px] text-muted">
-                    {e.source_order_id}
-                  </div>
+                  {e.erp_order_id ? (
+                    <a
+                      href={`#/orders/${e.erp_order_id}`}
+                      className="mt-0.5 block font-mono text-[11px] font-semibold text-accent hover:underline"
+                      title="Open inventory detail"
+                    >
+                      {e.source_order_id}
+                    </a>
+                  ) : (
+                    <div className="mt-0.5 font-mono text-[11px] text-muted">
+                      {e.source_order_id}
+                    </div>
+                  )}
                 </Td>
                 <Td>
                   {e.erp_order_id ? (

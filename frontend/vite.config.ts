@@ -3,6 +3,47 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
 
+function manualChunks(id: string): string | undefined {
+  const normalized = id.replace(/\\/g, '/');
+
+  if (normalized.includes('/node_modules/')) {
+    if (normalized.includes('/react/') || normalized.includes('/react-dom/') || normalized.includes('/scheduler/')) {
+      return 'vendor-react';
+    }
+    if (normalized.includes('/recharts/') || normalized.includes('/d3-')) {
+      return 'vendor-charts';
+    }
+    if (normalized.includes('/@tsparticles/')) {
+      return 'vendor-particles';
+    }
+    if (normalized.includes('/lucide-react/')) {
+      return 'vendor-icons';
+    }
+    return 'vendor';
+  }
+
+  if (normalized.includes('/src/components/order/')) {
+    return 'order-detail';
+  }
+  if (normalized.includes('/src/pages/OrdersPage')) {
+    return 'page-orders';
+  }
+  if (normalized.includes('/src/pages/CompaniesPage')) {
+    return 'page-companies';
+  }
+  if (normalized.includes('/src/pages/ScheduledPage') || normalized.includes('/src/pages/SerializationPage')) {
+    return 'page-workflows';
+  }
+  if (normalized.includes('/src/pages/InhouseServicesPage')) {
+    return 'page-inhouse';
+  }
+  if (normalized.includes('/src/pages/')) {
+    return 'page-misc';
+  }
+
+  return undefined;
+}
+
 export default defineConfig(({mode}) => {
   // Load .env from Laravel project root (parent of /frontend) so VITE_* matches php artisan + .env
   const env = loadEnv(mode, path.resolve(__dirname, '..'), '');
@@ -31,6 +72,7 @@ export default defineConfig(({mode}) => {
             }
             return 'assets/[name].[hash][extname]';
           },
+          manualChunks,
         },
       },
     },
