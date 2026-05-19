@@ -53,14 +53,118 @@ class ErpOrderStatusService
             self::TRACK_SCHEDULED => $current[self::TRACK_SCHEDULED] ?? ErpOrderStatus::Scheduled->value,
         ];
 
-        $serializationCompleted =
-            ($current[self::TRACK_SERIALIZATION] ?? null) === ErpOrderStatus::SerializationCompleted->value;
+        // Preserve serialization track if it was previously active (we only drop inhouse
+        // tracks based on selection; serialization is driven by serialization_services).
+        if (isset($current[self::TRACK_SERIALIZATION])) {
+            $next[self::TRACK_SERIALIZATION] = $current[self::TRACK_SERIALIZATION];
+        }
 
         foreach ($activeTracks as $track) {
             $next[$track] = $current[$track] ?? ($track.'_pending');
         }
 
         return $this->normalizeCurrentStatuses($next);
+    }
+
+    /**
+     * Centralized reconciliation that should run after any status mutation. It:
+     *  - Bootstraps inhouse tracks (data_wipe / physical_destruction / buyback) to `_scheduled`
+     *    once serialization is completed for each service the customer selected.
+     *  - Tears down inhouse tracks for services that are no longer selected so stale rows
+     *    don't keep showing up in the wrong queue.
+     *  - Tears down inhouse tracks if serialization was rolled back from completed, so the
+     *    order returns to the serialization workflow cleanly.
+     */
+    public function reconcileCurrentStatuses(
+        array $currentStatuses,
+        array $services,
+        array $serializationServices
+    ): array {
+        $current = $this->normalizeCurrentStatuses($currentStatuses);
+        $serialization = $current[self::TRACK_SERIALIZATION] ?? null;
+        $serializationCompleted = $serialization === ErpOrderStatus::SerializationCompleted->value;
+        $selectedInhouseTracks = array_values(array_filter(
+            $this->tracksForSelections($services, $serializationServices),
+            fn (string $track) => $track !== self::TRACK_SERIALIZATION && $track !== self::TRACK_SCHEDULED,
+        ));
+        $selectedLookup = array_flip($selectedInhouseTracks);
+
+        foreach ([self::TRACK_DATA_WIPE, self::TRACK_PHYSICAL_DESTRUCTION, self::TRACK_BUYBACK] as $track) {
+            $existing = $current[$track] ?? null;
+
+            if (! $serializationCompleted) {
+                if ($existing !== null) {
+                    unset($current[$track]);
+                }
+
+                continue;
+            }
+
+            if (! isset($selectedLookup[$track])) {
+                if ($existing !== null) {
+                    unset($current[$track]);
+                }
+
+                continue;
+            }
+
+            if ($existing === null || $existing === $track.'_pending') {
+                $current[$track] = $track.'_scheduled';
+            }
+        }
+
+        return $this->normalizeCurrentStatuses($current);
+    }
+
+    /**
+     * Returns the status that best represents the order's current workflow stage for UI
+     * pills, dashboards, and the `erp_orders.status` column. Prefers (in order):
+     *  - The most advanced inhouse track that is in_progress or completed.
+     *  - Any inhouse track that has been started (scheduled / pending).
+     *  - Serialization track if active.
+     *  - Scheduled (default).
+     */
+    public function displayStatus(array $currentStatuses): string
+    {
+        $current = $this->normalizeCurrentStatuses($currentStatuses);
+        $inhouseTracks = [self::TRACK_DATA_WIPE, self::TRACK_PHYSICAL_DESTRUCTION, self::TRACK_BUYBACK];
+
+        $stagePriority = static function (string $status): int {
+            if (str_ends_with($status, '_in_progress')) {
+                return 3;
+            }
+            if (str_ends_with($status, '_completed')) {
+                return 2;
+            }
+            if (str_ends_with($status, '_scheduled')) {
+                return 1;
+            }
+            return 0;
+        };
+
+        $best = null;
+        $bestScore = -1;
+        foreach ($inhouseTracks as $track) {
+            $status = $current[$track] ?? null;
+            if ($status === null) {
+                continue;
+            }
+            $score = $stagePriority($status);
+            if ($score > $bestScore) {
+                $best = $status;
+                $bestScore = $score;
+            }
+        }
+
+        if ($best !== null) {
+            return $best;
+        }
+
+        if (isset($current[self::TRACK_SERIALIZATION])) {
+            return $current[self::TRACK_SERIALIZATION];
+        }
+
+        return $current[self::TRACK_SCHEDULED] ?? ErpOrderStatus::Scheduled->value;
     }
 
     /**
@@ -262,25 +366,37 @@ class ErpOrderStatusService
         return array_keys($tracks);
     }
 
-    private function trackForServiceLabel(string $label): ?string
+    public function trackForServiceLabel(string $label): ?string
     {
         $normalized = strtolower(trim($label));
         if ($normalized === '') {
             return null;
         }
 
-        if (str_contains($normalized, 'data wipe')) {
+        if (
+            str_contains($normalized, 'data wipe')
+            || str_contains($normalized, 'datawipe')
+            || str_contains($normalized, 'data_wipe')
+            || str_contains($normalized, 'wipe')
+        ) {
             return self::TRACK_DATA_WIPE;
         }
 
-        if (str_contains($normalized, 'buyback')) {
+        if (
+            str_contains($normalized, 'buyback')
+            || str_contains($normalized, 'buy back')
+            || str_contains($normalized, 'buy-back')
+        ) {
             return self::TRACK_BUYBACK;
         }
 
         if (
             str_contains($normalized, 'physical')
             || str_contains($normalized, 'destruction')
+            || str_contains($normalized, 'destroy')
             || str_contains($normalized, 'hardkill')
+            || str_contains($normalized, 'hard kill')
+            || str_contains($normalized, 'shred')
             || str_contains($normalized, 'recycle')
         ) {
             return self::TRACK_PHYSICAL_DESTRUCTION;

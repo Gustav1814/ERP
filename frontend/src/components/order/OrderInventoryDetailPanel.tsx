@@ -68,6 +68,38 @@ const INHOUSE_STATUS_TRACKS: Array<{ key: InhouseStatusTrack; label: string }> =
   { key: 'buyback', label: 'Buyback' },
 ];
 
+function trackForServiceLabel(label: string): InhouseStatusTrack | null {
+  const n = String(label ?? '').trim().toLowerCase();
+  if (!n) return null;
+  if (n.includes('data wipe') || n.includes('datawipe') || n.includes('data_wipe') || n.includes('wipe')) {
+    return 'data_wipe';
+  }
+  if (n.includes('buyback') || n.includes('buy back') || n.includes('buy-back')) {
+    return 'buyback';
+  }
+  if (
+    n.includes('physical')
+    || n.includes('destruction')
+    || n.includes('destroy')
+    || n.includes('hardkill')
+    || n.includes('hard kill')
+    || n.includes('shred')
+    || n.includes('recycle')
+  ) {
+    return 'physical_destruction';
+  }
+  return null;
+}
+
+function tracksForServices(services: string[]): Set<InhouseStatusTrack> {
+  const out = new Set<InhouseStatusTrack>();
+  for (const service of services) {
+    const track = trackForServiceLabel(service);
+    if (track) out.add(track);
+  }
+  return out;
+}
+
 const INHOUSE_STATUS_VALUES = new Set<string>([
   'data_wipe_scheduled',
   'data_wipe_pending',
@@ -1825,9 +1857,12 @@ export function OrderInventoryDetailPanel({
   }, [servicesSelectionAudit.updatedAt, servicesSelectionAudit.updatedByName]);
 
   const inhouseStatusActivity = useMemo(() => parseCurrentStatusActivity(payload), [payload]);
+  const activeInhouseTracks = useMemo(() => tracksForServices(selectedServices), [selectedServices]);
+  const serializationCompleted =
+    (order.current_statuses?.serialization ?? null) === 'serialization_completed';
   const inhouseStatusRows = useMemo(
     () =>
-      INHOUSE_STATUS_TRACKS.map(({ key, label }) => {
+      INHOUSE_STATUS_TRACKS.filter(({ key }) => activeInhouseTracks.has(key)).map(({ key, label }) => {
         const currentStatus = (order.current_statuses?.[key] ?? null) as ErpOrderStatus | null;
         const activity = inhouseStatusActivity[key] ?? null;
         const when = formatServicesSelectionUpdatedAt(activity?.updatedAt ?? null);
@@ -1845,7 +1880,7 @@ export function OrderInventoryDetailPanel({
             : 'No status activity recorded yet.',
         };
       }),
-    [inhouseStatusActivity, order.current_statuses, order.id],
+    [activeInhouseTracks, inhouseStatusActivity, order.current_statuses, order.id],
   );
 
   const saveInhouseStatus = async (track: InhouseStatusTrack, status: ErpOrderStatus) => {
@@ -3469,7 +3504,24 @@ export function OrderInventoryDetailPanel({
           </p>
         ) : null}
 
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+        {inhouseStatusRows.length === 0 ? (
+          <div className="mt-4 rounded-xl border border-divider bg-subtle/50 px-4 py-3 text-[13px] leading-relaxed text-muted">
+            No inhouse services apply to this order. Select Data Wipe, Physical Destruction, or Buyback in
+            <span className="font-semibold text-fg"> Services </span>
+            below to enable status tracking here.
+          </div>
+        ) : !serializationCompleted ? (
+          <div className="mt-4 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-amber">
+            Complete Serialization first. Orders move into the inhouse queues once serialization is marked completed.
+          </div>
+        ) : null}
+
+        <div
+          className={cn(
+            'mt-4 grid grid-cols-1 gap-3 md:grid-cols-3',
+            (inhouseStatusRows.length === 0 || !serializationCompleted) && 'hidden',
+          )}
+        >
           {inhouseStatusRows.map((row) => {
             const accent = INHOUSE_TRACK_ACCENT[row.key];
             const isSaving = savingInhouseStatusTrack === row.key;

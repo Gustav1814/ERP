@@ -1159,7 +1159,23 @@ export default function OrdersPage({
                   />
                 </Td>
                 <Td className="w-[220px] align-middle">
-                  <OrderStatusCell statuses={statusLabels} />
+                  <OrderStatusCell
+                    statuses={statusLabels}
+                    onClick={
+                      inhouseQueue
+                        ? () => {
+                            if (isCompletedInhouseQueue) {
+                              setSelectedOrderId(r.id);
+                              navigateOrdersHash(r.id, listRoute);
+                              return;
+                            }
+                            setStatusPatchError('');
+                            setStatusDialogOrder(r);
+                          }
+                        : undefined
+                    }
+                    actionLabel={isCompletedInhouseQueue ? 'Open full order' : 'Update status'}
+                  />
                 </Td>
                 <Td align="right" className="w-[90px] tabular-nums text-[13px] font-medium text-fg">
                   {volumeDisplay}
@@ -1373,7 +1389,15 @@ export default function OrdersPage({
   );
 }
 
-function OrderStatusCell({ statuses }: { statuses: ErpOrderStatus[] }) {
+function OrderStatusCell({
+  statuses,
+  onClick,
+  actionLabel = 'Update status',
+}: {
+  statuses: ErpOrderStatus[];
+  onClick?: () => void;
+  actionLabel?: string;
+}) {
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -1382,6 +1406,7 @@ function OrderStatusCell({ statuses }: { statuses: ErpOrderStatus[] }) {
   const hiddenCount = Math.max(0, statuses.length - visibleStatuses.length);
   const copyText = labels.join(' · ');
   const canExpand = statuses.length > 2;
+  const canOpenStatusModal = typeof onClick === 'function';
 
   useEffect(() => {
     if (!open) return;
@@ -1432,7 +1457,20 @@ function OrderStatusCell({ statuses }: { statuses: ErpOrderStatus[] }) {
 
   return (
     <>
-      {canExpand ? (
+      {canOpenStatusModal ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onClick();
+          }}
+          title={copyText}
+          aria-label={actionLabel}
+          className="w-full max-w-full rounded-md text-left outline-none transition-colors hover:bg-subtle/60 focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          {chips}
+        </button>
+      ) : canExpand ? (
         <button
           type="button"
           onClick={(event) => {
