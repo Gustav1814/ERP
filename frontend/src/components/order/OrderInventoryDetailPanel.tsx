@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Building2,
@@ -6,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ImagePlus,
+  PencilLine,
   X,
   Mail,
   MapPin,
@@ -101,6 +103,209 @@ const INHOUSE_STATUS_SELECT_OPTIONS: Record<InhouseStatusTrack, Array<{ label: s
     { label: 'Completed', value: 'buyback_completed' },
   ],
 };
+
+const DEFAULT_NEXT_STEP_OPTIONS = [
+  'Clean',
+  'Other Markets',
+  'eBay w/Issue',
+  'USA Repair',
+  'Dubai Repair',
+  'Recycle',
+  'Unknown',
+  'Whole Sale',
+  'Pending Support',
+];
+
+function uniqueNonEmptyValues(values: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of values) {
+    const value = raw.trim();
+    if (!value || seen.has(value.toLowerCase())) continue;
+    seen.add(value.toLowerCase());
+    out.push(value);
+  }
+  return out;
+}
+
+function parseNextStepValues(value: string): string[] {
+  return uniqueNonEmptyValues(
+    String(value ?? '')
+      .split(',')
+      .map((part) => part.trim()),
+  );
+}
+
+function joinNextStepValues(values: string[]): string {
+  return uniqueNonEmptyValues(values).join(', ');
+}
+
+function NextStepMultiSelect({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: string[];
+  onChange: (next: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [menuRect, setMenuRect] = useState<{ left: number; top: number; width: number } | null>(null);
+  const selected = parseNextStepValues(value);
+  const mergedOptions = uniqueNonEmptyValues([...options, ...selected]);
+  const selectedLookup = new Set(selected.map((item) => item.toLowerCase()));
+
+  useEffect(() => {
+    if (!open) return;
+    const updatePosition = () => {
+      const rect = ref.current?.getBoundingClientRect();
+      if (!rect) return;
+      setMenuRect({
+        left: rect.left,
+        top: rect.bottom + 6,
+        width: rect.width,
+      });
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Node && ref.current?.contains(target)) return;
+      if (target instanceof Node && menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    updatePosition();
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open]);
+
+  const toggleOption = (option: string) => {
+    const exists = selectedLookup.has(option.toLowerCase());
+    const next = exists
+      ? selected.filter((item) => item.toLowerCase() !== option.toLowerCase())
+      : [...selected, option];
+    onChange(joinNextStepValues(next));
+  };
+
+  return (
+    <div ref={ref} className="relative w-[180px]">
+      <button
+        type="button"
+        className="input-surface flex min-h-10 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <span className={cn('truncate', selected.length === 0 && 'text-muted')}>
+          {selected.length > 0 ? selected.join(', ') : 'Select next step'}
+        </span>
+        <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted transition-transform', open && 'rotate-180')} />
+      </button>
+
+      {open && menuRect
+        ? createPortal(
+        <div
+          ref={menuRef}
+          role="listbox"
+          aria-multiselectable="true"
+          className="inhouse-status-menu fixed z-[10000] max-h-64 overflow-auto rounded-xl p-1"
+          style={{ left: menuRect.left, top: menuRect.top, width: menuRect.width }}
+        >
+          {mergedOptions.length > 0 ? (
+            mergedOptions.map((option) => {
+              const isSelected = selectedLookup.has(option.toLowerCase());
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  data-selected={isSelected ? 'true' : undefined}
+                  className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors"
+                  onClick={() => toggleOption(option)}
+                >
+                  <span>{option}</span>
+                  {isSelected ? <Check className="h-4 w-4" aria-hidden /> : null}
+                </button>
+              );
+            })
+          ) : (
+            <div className="px-3 py-2 text-sm text-muted">No options in Settings.</div>
+          )}
+        </div>,
+          document.body,
+        )
+        : null}
+    </div>
+  );
+}
+
+function NextStepPreview({ value }: { value: string }) {
+  const trimmed = value.trim();
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [rect, setRect] = useState<{ left: number; top: number; width: number } | null>(null);
+
+  useEffect(() => {
+    if (!open || !trimmed) return;
+    const updatePosition = () => {
+      const next = ref.current?.getBoundingClientRect();
+      if (!next) return;
+      setRect({
+        left: next.left,
+        top: next.bottom + 8,
+        width: Math.max(next.width, 220),
+      });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, trimmed]);
+
+  if (!trimmed) return <span className="text-muted">—</span>;
+
+  return (
+    <>
+      <span
+        ref={ref}
+        className="block max-w-[150px] truncate whitespace-nowrap text-sm font-medium text-fg"
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        tabIndex={0}
+      >
+        {trimmed}
+      </span>
+      {open && rect
+        ? createPortal(
+            <div
+              className="inhouse-status-menu fixed z-[10000] max-w-[320px] rounded-xl px-3 py-2 text-sm font-medium leading-relaxed text-fg"
+              style={{ left: rect.left, top: rect.top, minWidth: rect.width }}
+            >
+              {trimmed}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
 
 function resolveAuditActorName(by: Record<string, unknown>): string | null {
   const name = String(by.name ?? '').trim();
@@ -363,6 +568,7 @@ export function OrderInventoryDetailPanel({
   onCompanyUpdated?: (company: Company) => void;
 }) {
   const crm = useCrmSharedData();
+  const nextStepOptions = crm.nextStepNames.length > 0 ? crm.nextStepNames : DEFAULT_NEXT_STEP_OPTIONS;
   const cosmeticGradeOptions = [
     'A+',
     'A',
@@ -683,6 +889,7 @@ export function OrderInventoryDetailPanel({
   const [isSavingInventoryDetail, setIsSavingInventoryDetail] = useState(false);
   const [inventorySaveError, setInventorySaveError] = useState('');
   const [inventorySaveOk, setInventorySaveOk] = useState('');
+  const [summaryTableDirty, setSummaryTableDirty] = useState(false);
   const [isUploadingCertificates, setIsUploadingCertificates] = useState(false);
 
   useEffect(() => {
@@ -761,22 +968,19 @@ export function OrderInventoryDetailPanel({
     setIsEditingContact(false);
   };
   const [editingSummaryRowKey, setEditingSummaryRowKey] = useState<string | null>(null);
-  const [outsideEditConfirmOpen, setOutsideEditConfirmOpen] = useState(false);
+  const [summaryRowModalTarget, setSummaryRowModalTarget] = useState<{
+    deviceId: string;
+    summaryIdx: number;
+  } | null>(null);
+  const [summaryRowModalDraft, setSummaryRowModalDraft] = useState<SummaryFormState | null>(null);
   const [isAddDataModalOpen, setIsAddDataModalOpen] = useState(false);
   const [addModalInventoryType, setAddModalInventoryType] = useState('');
   const [addModalInventoryCount, setAddModalInventoryCount] = useState('1');
   const [editingSimpleRowId, setEditingSimpleRowId] = useState<string | null>(null);
   const [simpleRowDraft, setSimpleRowDraft] = useState<SimpleSummaryRow | null>(null);
-  const [outsideSimpleEditConfirmOpen, setOutsideSimpleEditConfirmOpen] = useState(false);
   const summaryTableWrapRef = useRef<HTMLDivElement | null>(null);
-  const outsideEditConfirmRef = useRef<HTMLDivElement | null>(null);
-  const outsideEditConfirmOpenRef = useRef(false);
-  outsideEditConfirmOpenRef.current = outsideEditConfirmOpen;
-  const outsideSimpleEditConfirmRef = useRef<HTMLDivElement | null>(null);
-  const outsideSimpleEditConfirmOpenRef = useRef(false);
   const certificateFileInputRef = useRef<HTMLInputElement | null>(null);
   const pickupPhotoFileInputRef = useRef<HTMLInputElement | null>(null);
-  outsideSimpleEditConfirmOpenRef.current = outsideSimpleEditConfirmOpen;
 
   const [roughSummaryLines, setRoughSummaryLines] = useState<RoughSummaryLine[]>(() =>
     parseRoughSummaryLines(inventoryDetail as Record<string, unknown>),
@@ -925,13 +1129,15 @@ export function OrderInventoryDetailPanel({
       setSimpleRowDraft(null);
       setSimpleSummaryRows([]);
       setDeviceEntries(nextEntries);
-      setInventorySaveOk('CSV imported. Review and click Save Changes.');
+      setSummaryTableDirty(true);
+      setInventorySaveOk('CSV imported. Review and click Save Table or Save Changes.');
       setIsAddDataModalOpen(false);
     } catch (error) {
       setInventorySaveError(error instanceof Error ? error.message : 'Unable to import CSV.');
     }
   };
   const patchDeviceSummary = (deviceId: string, summaryIndex: number, patch: Partial<SummaryFormState>) => {
+    setSummaryTableDirty(true);
     setDeviceEntries((prev) =>
       prev.map((entry) =>
         entry.id === deviceId
@@ -951,6 +1157,7 @@ export function OrderInventoryDetailPanel({
     );
   };
   const removeSummaryRow = (deviceId: string, summaryIndex: number) => {
+    setSummaryTableDirty(true);
     setDeviceEntries((prev) =>
       prev
         .map((entry) => {
@@ -968,6 +1175,7 @@ export function OrderInventoryDetailPanel({
 
   /** Appends one blank line to the last device group (full table). */
   const addEmptyDetailedSummaryRow = () => {
+    setSummaryTableDirty(true);
     const src = String(order.source_order_id ?? '');
     const blankOrderId = joinSummaryOrderId(src, '');
     const fallbackType = deviceTypeOptions[0] ?? '';
@@ -1016,6 +1224,7 @@ export function OrderInventoryDetailPanel({
 
   /** Appends one blank short-summary row (same Order # pattern as full table). */
   const addEmptySimpleSummaryRow = () => {
+    setSummaryTableDirty(true);
     const src = String(order.source_order_id ?? '');
     const newId = `simple-${Date.now()}`;
     const row: SimpleSummaryRow = {
@@ -1055,6 +1264,29 @@ export function OrderInventoryDetailPanel({
     });
   }, [deviceEntries, isSimpleInventoryView]);
 
+  const openSummaryRowModal = (deviceId: string, summaryIdx: number) => {
+    const summary = deviceEntries.find((entry) => entry.id === deviceId)?.summaries[summaryIdx];
+    if (!summary) return;
+    setSummaryRowModalTarget({ deviceId, summaryIdx });
+    setSummaryRowModalDraft({ ...summary });
+  };
+
+  const closeSummaryRowModal = () => {
+    setSummaryRowModalTarget(null);
+    setSummaryRowModalDraft(null);
+  };
+
+  const patchSummaryRowModalDraft = (patch: Partial<SummaryFormState>) => {
+    setSummaryRowModalDraft((draft) => (draft ? { ...draft, ...patch } : draft));
+  };
+
+  const saveSummaryRowModal = () => {
+    if (!summaryRowModalTarget || !summaryRowModalDraft) return;
+    patchDeviceSummary(summaryRowModalTarget.deviceId, summaryRowModalTarget.summaryIdx, summaryRowModalDraft);
+    setEditingSummaryRowKey(null);
+    closeSummaryRowModal();
+  };
+
   const inventoryAnalysis = useMemo(
     () => computeTotalsAndUnknownRowsFromSummary(summaryRows, inventoryProfiles),
     [summaryRows, inventoryProfiles],
@@ -1084,23 +1316,21 @@ export function OrderInventoryDetailPanel({
   };
 
   const patchSimpleRowDraft = (patch: Partial<SimpleSummaryRow>) => {
+    setSummaryTableDirty(true);
     setSimpleRowDraft((d) => (d ? { ...d, ...patch } : null));
   };
   const commitSimpleRowEdit = () => {
     if (!editingSimpleRowId || !simpleRowDraft) return;
+    setSummaryTableDirty(true);
     setSimpleSummaryRows((prev) =>
       prev.map((row) => (row.id === editingSimpleRowId ? { ...simpleRowDraft } : row)),
     );
     setEditingSimpleRowId(null);
     setSimpleRowDraft(null);
-    setOutsideSimpleEditConfirmOpen(false);
-    outsideSimpleEditConfirmOpenRef.current = false;
   };
   const discardSimpleRowEdit = () => {
     setEditingSimpleRowId(null);
     setSimpleRowDraft(null);
-    setOutsideSimpleEditConfirmOpen(false);
-    outsideSimpleEditConfirmOpenRef.current = false;
   };
   const startEditSimpleRow = (id: string) => {
     if (editingSimpleRowId && editingSimpleRowId !== id) {
@@ -1114,6 +1344,7 @@ export function OrderInventoryDetailPanel({
     setSimpleRowDraft({ ...row });
   };
   const removeSimpleSummaryRow = (id: string) => {
+    setSummaryTableDirty(true);
     if (editingSimpleRowId === id) {
       discardSimpleRowEdit();
     }
@@ -1220,6 +1451,7 @@ export function OrderInventoryDetailPanel({
     const parsed = readAddModalTypeAndCount();
     if (!parsed) return;
     const { inventoryType, count } = parsed;
+    setSummaryTableDirty(true);
     setEditingSimpleRowId(null);
     setSimpleRowDraft(null);
     setSimpleSummaryRows([]);
@@ -1260,6 +1492,7 @@ export function OrderInventoryDetailPanel({
     const parsed = readAddModalTypeAndCount();
     if (!parsed) return;
     const { inventoryType, count } = parsed;
+    setSummaryTableDirty(true);
     const newId = `simple-${Date.now()}`;
     const newRow: SimpleSummaryRow = {
       id: newId,
@@ -1282,13 +1515,7 @@ export function OrderInventoryDetailPanel({
       if (!wrapper) return;
       const target = event.target;
       if (!target || !(target instanceof Node)) return;
-
-      if (outsideEditConfirmOpenRef.current) {
-        if (outsideEditConfirmRef.current?.contains(target)) return;
-        outsideEditConfirmOpenRef.current = false;
-        setOutsideEditConfirmOpen(false);
-        return;
-      }
+      if (target instanceof HTMLElement && target.closest('.inhouse-status-menu')) return;
 
       let activeRow: HTMLElement | null = null;
       wrapper.querySelectorAll('tr[data-summary-row-key]').forEach((tr) => {
@@ -1301,17 +1528,11 @@ export function OrderInventoryDetailPanel({
         return;
       }
       if (!activeRow.contains(target)) {
-        outsideEditConfirmOpenRef.current = true;
-        setOutsideEditConfirmOpen(true);
+        setEditingSummaryRowKey(null);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown, true);
     return () => document.removeEventListener('pointerdown', handlePointerDown, true);
-  }, [editingSummaryRowKey]);
-
-  useEffect(() => {
-    outsideEditConfirmOpenRef.current = false;
-    setOutsideEditConfirmOpen(false);
   }, [editingSummaryRowKey]);
 
   useEffect(() => {
@@ -1322,13 +1543,7 @@ export function OrderInventoryDetailPanel({
       if (!wrapper) return;
       const target = event.target;
       if (!target || !(target instanceof Node)) return;
-
-      if (outsideSimpleEditConfirmOpenRef.current) {
-        if (outsideSimpleEditConfirmRef.current?.contains(target)) return;
-        outsideSimpleEditConfirmOpenRef.current = false;
-        setOutsideSimpleEditConfirmOpen(false);
-        return;
-      }
+      if (target instanceof HTMLElement && target.closest('.inhouse-status-menu')) return;
 
       let activeRow: HTMLElement | null = null;
       wrapper.querySelectorAll('tr[data-simple-summary-row]').forEach((tr) => {
@@ -1339,23 +1554,20 @@ export function OrderInventoryDetailPanel({
       if (!activeRow) {
         setEditingSimpleRowId(null);
         setSimpleRowDraft(null);
-        setOutsideSimpleEditConfirmOpen(false);
-        outsideSimpleEditConfirmOpenRef.current = false;
         return;
       }
       if (!activeRow.contains(target)) {
-        outsideSimpleEditConfirmOpenRef.current = true;
-        setOutsideSimpleEditConfirmOpen(true);
+        setSummaryTableDirty(true);
+        setSimpleSummaryRows((prev) =>
+          prev.map((row) => (row.id === editingSimpleRowId && simpleRowDraft ? { ...simpleRowDraft } : row)),
+        );
+        setEditingSimpleRowId(null);
+        setSimpleRowDraft(null);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown, true);
     return () => document.removeEventListener('pointerdown', handlePointerDown, true);
-  }, [editingSimpleRowId]);
-
-  useEffect(() => {
-    outsideSimpleEditConfirmOpenRef.current = false;
-    setOutsideSimpleEditConfirmOpen(false);
-  }, [editingSimpleRowId]);
+  }, [editingSimpleRowId, simpleRowDraft]);
 
   useEffect(() => {
     const payload = ((order as ErpOrder & { crm_payload_json?: Record<string, unknown> }).crm_payload_json ??
@@ -1368,8 +1580,7 @@ export function OrderInventoryDetailPanel({
     setEditingSimpleRowId(null);
     setSimpleRowDraft(null);
     setEditingSummaryRowKey(null);
-    outsideSimpleEditConfirmOpenRef.current = false;
-    setOutsideSimpleEditConfirmOpen(false);
+    setSummaryTableDirty(false);
     const certs = Array.isArray(detail.certificates) ? detail.certificates : [];
     setCertificates(normalizeCertificateItems(certs));
     const rawPickups = (order as ErpOrder & { pickup_photos_json?: unknown[] }).pickup_photos_json;
@@ -2280,7 +2491,10 @@ export function OrderInventoryDetailPanel({
     };
 
     if (isSimpleInventoryView) {
-      for (const row of simpleSummaryRows) {
+      const effectiveSimpleSummaryRows = simpleSummaryRows.map((row) =>
+        editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
+      );
+      for (const row of effectiveSimpleSummaryRows) {
         if (!String(row.device_type ?? '').trim()) {
           setInventorySaveError('Each summary row needs a device type.');
           setInventorySaveOk('');
@@ -2299,7 +2513,7 @@ export function OrderInventoryDetailPanel({
           return;
         }
       }
-      const first = simpleSummaryRows[0]!;
+      const first = effectiveSimpleSummaryRows[0]!;
       const summaryStub = makeSummaryState(
         {
           device_type: first.device_type,
@@ -2328,7 +2542,7 @@ export function OrderInventoryDetailPanel({
               summary_layout: 'simple',
               summary: summaryStub,
               devices: [],
-              simple_summary: simpleSummaryRows.map((row) => ({
+              simple_summary: effectiveSimpleSummaryRows.map((row) => ({
                 order_number: String(row.order_number ?? '').trim(),
                 device_type: String(row.device_type ?? '').trim(),
                 count: String(row.count ?? '').trim(),
@@ -2350,6 +2564,10 @@ export function OrderInventoryDetailPanel({
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
       }
+      setSimpleSummaryRows(effectiveSimpleSummaryRows);
+      setEditingSimpleRowId(null);
+      setSimpleRowDraft(null);
+      setSummaryTableDirty(false);
       publishAccountManagerChange(accountManager);
       setInventorySaveOk('Inventory detail changes saved.');
       } catch (error) {
@@ -2450,6 +2668,8 @@ export function OrderInventoryDetailPanel({
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
       }
+      setEditingSummaryRowKey(null);
+      setSummaryTableDirty(false);
       publishAccountManagerChange(accountManager);
       setInventorySaveOk('Inventory detail changes saved.');
     } catch (error) {
@@ -3698,10 +3918,22 @@ export function OrderInventoryDetailPanel({
         <div className="flex items-center justify-between gap-3">
           <p className="label-mono">Summary Table</p>
           <div className="flex items-center gap-2">
+            {summaryTableDirty ? (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs"
+                onClick={() => void saveInventoryDetail()}
+                disabled={isSavingInventoryDetail || hasBlockingUnknownTypes}
+                title="Save summary table changes now"
+              >
+                {isSavingInventoryDetail ? 'Saving...' : 'Save Table'}
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn-secondary px-3 py-1.5 text-xs text-rose"
               onClick={() => {
+                setSummaryTableDirty(true);
                 setDeviceEntries([]);
                 setSimpleSummaryRows([]);
                 setEditingSimpleRowId(null);
@@ -3885,6 +4117,7 @@ export function OrderInventoryDetailPanel({
             <table className="w-full min-w-[2140px] border-collapse text-sm">
               <thead className="bg-subtle/60">
                 <tr>
+                  <Th>{' '}</Th>
                   <Th>Type</Th>
                   <Th>Order ID</Th>
                   <Th>Location</Th>
@@ -3924,6 +4157,20 @@ export function OrderInventoryDetailPanel({
                       )}
                       onDoubleClick={() => setEditingSummaryRowKey(row.key)}
                     >
+                      <Td>
+                        <button
+                          type="button"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-card text-muted shadow-sm transition-colors hover:border-accent/40 hover:bg-accent/10 hover:text-accent"
+                          title="Open row editor"
+                          aria-label="Open row editor"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openSummaryRowModal(row.deviceId, row.summaryIdx);
+                          }}
+                        >
+                          <PencilLine size={14} aria-hidden />
+                        </button>
+                      </Td>
                       <Td>
                         {isEditing ? (
                           deviceTypeOptions.length > 0 ? (
@@ -4022,7 +4269,19 @@ export function OrderInventoryDetailPanel({
                       <Td>{isEditing ? <input type="date" className="input-surface w-[140px]" value={s.data_wipe_calendar} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { data_wipe_calendar: e.target.value })} /> : s.data_wipe_calendar || '—'}</Td>
                       <Td>{isEditing ? <input className="input-surface w-[130px]" value={s.hdd_model} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { hdd_model: e.target.value })} /> : s.hdd_model || '—'}</Td>
                       <Td>{isEditing ? <input className="input-surface w-[130px]" value={s.hdd_serial_number} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { hdd_serial_number: e.target.value })} /> : s.hdd_serial_number || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[140px]" value={s.next_step} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { next_step: e.target.value })} /> : s.next_step || '—'}</Td>
+                      <Td>
+                        {isEditing ? (
+                          <NextStepMultiSelect
+                            value={s.next_step}
+                            options={nextStepOptions}
+                            onChange={(next) =>
+                              patchDeviceSummary(row.deviceId, row.summaryIdx, { next_step: next })
+                            }
+                          />
+                        ) : (
+                          <NextStepPreview value={s.next_step} />
+                        )}
+                      </Td>
                       <Td>{isEditing ? <input className="input-surface w-[180px]" value={s.notes} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { notes: e.target.value })} /> : s.notes || '—'}</Td>
                       <Td>
                         {isEditing ? (
@@ -4067,6 +4326,186 @@ export function OrderInventoryDetailPanel({
           </div>
         ) : null}
       </div>
+      {summaryRowModalDraft ? (
+        <ModalFrame
+          panelClassName="max-w-[calc(100vw-2rem)] p-5 sm:p-6 lg:max-w-[min(56rem,calc(100vw-26rem))]"
+          onBackdropClick={closeSummaryRowModal}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="label-mono">Edit Summary Row</p>
+              <h3 className="font-display mt-1 text-xl font-semibold text-fg">
+                {summaryRowModalDraft.device_type || 'Inventory row'}
+              </h3>
+            </div>
+            <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={closeSummaryRowModal}>
+              Close
+            </button>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <label className="block">
+              <span className="label-mono">Type</span>
+              {deviceTypeOptions.length > 0 ? (
+                <select
+                  className="input-surface mt-1 w-full"
+                  value={summaryRowModalDraft.device_type}
+                  onChange={(event) => patchSummaryRowModalDraft({ device_type: event.target.value })}
+                >
+                  <option value="">—</option>
+                  {summaryRowModalDraft.device_type && !deviceTypeOptions.includes(summaryRowModalDraft.device_type) ? (
+                    <option value={summaryRowModalDraft.device_type}>{summaryRowModalDraft.device_type}</option>
+                  ) : null}
+                  {deviceTypeOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="input-surface mt-1 w-full"
+                  value={summaryRowModalDraft.device_type}
+                  onChange={(event) => patchSummaryRowModalDraft({ device_type: event.target.value })}
+                />
+              )}
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Order ID</span>
+              <div className="mt-1">
+                <SummaryOrderIdField
+                  orderId={summaryRowModalDraft.order_id}
+                  sourceOrderId={String(order.source_order_id ?? '')}
+                  onChange={(next) => patchSummaryRowModalDraft({ order_id: next })}
+                />
+              </div>
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Location</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.location} onChange={(event) => patchSummaryRowModalDraft({ location: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Serial</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.serial_number} onChange={(event) => patchSummaryRowModalDraft({ serial_number: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Model</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.model_type} onChange={(event) => patchSummaryRowModalDraft({ model_type: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Processor</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.processor} onChange={(event) => patchSummaryRowModalDraft({ processor: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">GPU</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.gpu} onChange={(event) => patchSummaryRowModalDraft({ gpu: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">RAM</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.ram} onChange={(event) => patchSummaryRowModalDraft({ ram: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Storage</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.storage} onChange={(event) => patchSummaryRowModalDraft({ storage: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">OS</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.os} onChange={(event) => patchSummaryRowModalDraft({ os: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Battery</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.battery_health} onChange={(event) => patchSummaryRowModalDraft({ battery_health: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Display</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.display} onChange={(event) => patchSummaryRowModalDraft({ display: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Touch</span>
+              <select className="input-surface mt-1 w-full" value={summaryRowModalDraft.touch} onChange={(event) => patchSummaryRowModalDraft({ touch: event.target.value })}>
+                <option value="No">No</option>
+                <option value="Yes">Yes</option>
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Grade</span>
+              <select className="input-surface mt-1 w-full" value={summaryRowModalDraft.cosmetic_condition_grade} onChange={(event) => patchSummaryRowModalDraft({ cosmetic_condition_grade: event.target.value })}>
+                <option value="">—</option>
+                {cosmeticGradeOptions.map((gradeOption) => (
+                  <option key={gradeOption} value={gradeOption}>
+                    {gradeOption}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Data Wipe</span>
+              <select className="input-surface mt-1 w-full" value={summaryRowModalDraft.data_wipe_enabled ? 'Yes' : 'No'} onChange={(event) => patchSummaryRowModalDraft({ data_wipe_enabled: event.target.value === 'Yes' })}>
+                <option value="No">No</option>
+                <option value="Yes">Yes</option>
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Wipe Date</span>
+              <input type="date" className="input-surface mt-1 w-full" value={summaryRowModalDraft.data_wipe_calendar} onChange={(event) => patchSummaryRowModalDraft({ data_wipe_calendar: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">HDD Model</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.hdd_model} onChange={(event) => patchSummaryRowModalDraft({ hdd_model: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">HDD Serial</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.hdd_serial_number} onChange={(event) => patchSummaryRowModalDraft({ hdd_serial_number: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Next Step</span>
+              <div className="mt-1">
+                <NextStepMultiSelect
+                  value={summaryRowModalDraft.next_step}
+                  options={nextStepOptions}
+                  onChange={(next) => patchSummaryRowModalDraft({ next_step: next })}
+                />
+              </div>
+            </label>
+
+            <label className="block md:col-span-2">
+              <span className="label-mono">Notes</span>
+              <textarea
+                className="input-surface mt-1 min-h-24 w-full resize-y"
+                value={summaryRowModalDraft.notes}
+                onChange={(event) => patchSummaryRowModalDraft({ notes: event.target.value })}
+              />
+            </label>
+          </div>
+
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
+            <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={closeSummaryRowModal}>
+              Cancel
+            </button>
+            <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={saveSummaryRowModal}>
+              Save Row
+            </button>
+          </div>
+        </ModalFrame>
+      ) : null}
       {servicesUpdateConfirmOpen ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"
@@ -4094,90 +4533,6 @@ export function OrderInventoryDetailPanel({
                 disabled={isUpdatingServicesSelection}
               >
                 {isUpdatingServicesSelection ? 'Updating...' : 'Yes, update'}
-              </button>
-            </div>
-          </div>
-        </ModalFrameSplit>
-      ) : null}
-      {outsideEditConfirmOpen ? (
-        <ModalFrameSplit
-          ref={outsideEditConfirmRef}
-          backdropZClass="z-[55]"
-          shellZClass="z-[56]"
-          panelClassName="max-w-md p-6 shadow-xl"
-        >
-          <div role="alertdialog" aria-labelledby="outside-edit-confirm-title">
-            <p id="outside-edit-confirm-title" className="text-base font-semibold text-primary">
-              Save changes?
-            </p>
-            <p className="mt-2 text-sm text-secondary">
-              You clicked outside the row while editing. Close the editor? Your edits stay in the table until you save the
-              order.
-            </p>
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
-              <button
-                type="button"
-                className="btn-secondary px-4 py-2 text-sm"
-                onClick={() => setOutsideEditConfirmOpen(false)}
-              >
-                No, keep editing
-              </button>
-              <button
-                type="button"
-                className="btn-primary px-4 py-2 text-sm"
-                onClick={() => {
-                  setOutsideEditConfirmOpen(false);
-                  setEditingSummaryRowKey(null);
-                }}
-              >
-                Yes, close editor
-              </button>
-            </div>
-          </div>
-        </ModalFrameSplit>
-      ) : null}
-      {outsideSimpleEditConfirmOpen ? (
-        <ModalFrameSplit
-          ref={outsideSimpleEditConfirmRef}
-          backdropZClass="z-[57]"
-          shellZClass="z-[58]"
-          panelClassName="max-w-md p-6 shadow-xl"
-        >
-          <div role="alertdialog" aria-labelledby="outside-simple-edit-confirm-title">
-            <p id="outside-simple-edit-confirm-title" className="text-base font-semibold text-primary">
-              Save changes?
-            </p>
-            <p className="mt-2 text-sm text-secondary">
-              You clicked outside the summary row while editing. Save your changes to the row, keep editing, or discard
-              them?
-            </p>
-            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-              <button
-                type="button"
-                className="btn-secondary px-4 py-2 text-sm"
-                onClick={() => setOutsideSimpleEditConfirmOpen(false)}
-              >
-                Keep editing
-              </button>
-              <button
-                type="button"
-                className="btn-secondary px-4 py-2 text-sm"
-                onClick={() => {
-                  setOutsideSimpleEditConfirmOpen(false);
-                  discardSimpleRowEdit();
-                }}
-              >
-                Discard changes
-              </button>
-              <button
-                type="button"
-                className="btn-primary px-4 py-2 text-sm"
-                onClick={() => {
-                  setOutsideSimpleEditConfirmOpen(false);
-                  commitSimpleRowEdit();
-                }}
-              >
-                Save row
               </button>
             </div>
           </div>

@@ -138,7 +138,9 @@ export function ModalFrame({
       )}
       <MagicCard
         className={`modal-panel animate-modal-in relative z-10 max-h-[min(90vh,48rem)] w-full overflow-y-auto ${panelClassName}`}
-        glowOpacity={0.45}
+        glowOpacity={0}
+        gradientFrom="transparent"
+        gradientTo="transparent"
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
@@ -171,7 +173,9 @@ export const ModalFrameSplit = forwardRef<
       >
         <MagicCard
           className={`modal-panel animate-modal-in pointer-events-auto relative max-h-[min(90vh,48rem)] w-full overflow-y-auto ${panelClassName}`}
-          glowOpacity={0.45}
+          glowOpacity={0}
+          gradientFrom="transparent"
+          gradientTo="transparent"
           onClick={(e) => e.stopPropagation()}
         >
           {children}

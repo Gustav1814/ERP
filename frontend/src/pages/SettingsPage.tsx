@@ -29,6 +29,12 @@ type PickupByItem = {
   sort_order: number;
 };
 
+type NextStepItem = {
+  id: number;
+  name: string;
+  sort_order: number;
+};
+
 type IndustryTypeItem = {
   id: number;
   name: string;
@@ -45,6 +51,7 @@ type DeleteTarget =
   | { kind: 'service'; id: number; name: string }
   | { kind: 'inventory'; id: number; name: string }
   | { kind: 'pickupBy'; id: number; name: string }
+  | { kind: 'nextStep'; id: number; name: string }
   | { kind: 'industryType'; id: number; name: string }
   | { kind: 'accountManager'; id: number; name: string };
 
@@ -86,6 +93,7 @@ export default function SettingsPage({
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
   const [pickupByOptions, setPickupByOptions] = useState<PickupByItem[]>([]);
+  const [nextStepOptions, setNextStepOptions] = useState<NextStepItem[]>([]);
   const [industryTypes, setIndustryTypes] = useState<IndustryTypeItem[]>([]);
   const [accountManagers, setAccountManagers] = useState<AccountManagerItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,6 +112,9 @@ export default function SettingsPage({
   const [pickupByModalOpen, setPickupByModalOpen] = useState(false);
   const [pickupByEditing, setPickupByEditing] = useState<PickupByItem | null>(null);
   const [pickupByName, setPickupByName] = useState('');
+  const [nextStepModalOpen, setNextStepModalOpen] = useState(false);
+  const [nextStepEditing, setNextStepEditing] = useState<NextStepItem | null>(null);
+  const [nextStepName, setNextStepName] = useState('');
   const [industryModalOpen, setIndustryModalOpen] = useState(false);
   const [industryEditing, setIndustryEditing] = useState<IndustryTypeItem | null>(null);
   const [industryName, setIndustryName] = useState('');
@@ -113,16 +124,17 @@ export default function SettingsPage({
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [activeSection, setActiveSection] = useState<
-    'services' | 'inventory' | 'pickupBy' | 'industry' | 'accountManagers'
+    'services' | 'inventory' | 'pickupBy' | 'nextSteps' | 'industry' | 'accountManagers'
   >('services');
 
   const sectionItems = useMemo(() => {
     if (activeSection === 'services') return services;
     if (activeSection === 'inventory') return inventoryTypes;
     if (activeSection === 'pickupBy') return pickupByOptions;
+    if (activeSection === 'nextSteps') return nextStepOptions;
     if (activeSection === 'industry') return industryTypes;
     return accountManagers;
-  }, [activeSection, services, inventoryTypes, pickupByOptions, industryTypes, accountManagers]);
+  }, [activeSection, services, inventoryTypes, pickupByOptions, nextStepOptions, industryTypes, accountManagers]);
 
   const {
     page: sectionPage,
@@ -138,14 +150,16 @@ export default function SettingsPage({
     setError('');
     setCrmUnavailable(false);
     try {
-      const [servicesJson, inventoryJson, pickupByJson] = await Promise.all([
+      const [servicesJson, inventoryJson, pickupByJson, nextStepsJson] = await Promise.all([
         fetchJson('/api/v1/crm/settings/services'),
         fetchJson('/api/v1/crm/settings/inventory-types'),
         fetchJson('/api/v1/crm/settings/pickup-by'),
+        fetchJson('/api/v1/crm/settings/next-steps'),
       ]);
       setServices(Array.isArray(servicesJson?.data) ? servicesJson.data : []);
       setInventoryTypes(Array.isArray(inventoryJson?.data) ? inventoryJson.data : []);
       setPickupByOptions(Array.isArray(pickupByJson?.data) ? pickupByJson.data : []);
+      setNextStepOptions(Array.isArray(nextStepsJson?.data) ? nextStepsJson.data : []);
       try {
         const [industryJson, accountManagersJson] = await Promise.all([
           fetchJson('/api/v1/crm/settings/industry-types'),
@@ -164,6 +178,7 @@ export default function SettingsPage({
         setServices([]);
         setInventoryTypes([]);
         setPickupByOptions([]);
+        setNextStepOptions([]);
         setIndustryTypes([]);
         setAccountManagers([]);
       } else {
@@ -249,6 +264,10 @@ export default function SettingsPage({
   const pickupByModalTitle = useMemo(
     () => (pickupByEditing ? 'Edit Pickup By' : 'Add Pickup By'),
     [pickupByEditing],
+  );
+  const nextStepModalTitle = useMemo(
+    () => (nextStepEditing ? 'Edit Next Step' : 'Add Next Step'),
+    [nextStepEditing],
   );
 
   const openServiceCreateModal = () => {
@@ -349,6 +368,24 @@ export default function SettingsPage({
     setPickupByName('');
   };
 
+  const openNextStepCreateModal = () => {
+    setNextStepEditing(null);
+    setNextStepName('');
+    setNextStepModalOpen(true);
+  };
+
+  const openNextStepEditModal = (item: NextStepItem) => {
+    setNextStepEditing(item);
+    setNextStepName(item.name);
+    setNextStepModalOpen(true);
+  };
+
+  const closeNextStepModal = () => {
+    setNextStepModalOpen(false);
+    setNextStepEditing(null);
+    setNextStepName('');
+  };
+
   const openIndustryCreateModal = () => {
     setIndustryEditing(null);
     setIndustryName('');
@@ -413,6 +450,39 @@ export default function SettingsPage({
       return;
     }
     closePickupByModal();
+    await loadSettings();
+    await refreshSharedCrmData();
+    setSaving(false);
+  };
+
+  const submitNextStep = async () => {
+    const name = nextStepName.trim();
+    if (!name) return;
+    setSaving(true);
+    setError('');
+    const res = await fetchWithFallback(
+      nextStepEditing
+        ? `/api/v1/crm/settings/next-steps/${nextStepEditing.id}`
+        : '/api/v1/crm/settings/next-steps',
+      {
+        method: nextStepEditing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          sort_order: nextStepEditing?.sort_order ?? 0,
+        }),
+      },
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setError(
+        json?.message ||
+          (nextStepEditing ? 'Unable to update next step option.' : 'Unable to create next step option.'),
+      );
+      setSaving(false);
+      return;
+    }
+    closeNextStepModal();
     await loadSettings();
     await refreshSharedCrmData();
     setSaving(false);
@@ -560,6 +630,16 @@ export default function SettingsPage({
         setSaving(false);
         return;
       }
+    } else if (deleteTarget.kind === 'nextStep') {
+      const res = await fetchWithFallback(`/api/v1/crm/settings/next-steps/${deleteTarget.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json?.message || 'Unable to delete next step option.');
+        setSaving(false);
+        return;
+      }
     } else if (deleteTarget.kind === 'industryType') {
       const res = await fetchWithFallback(`/api/v1/crm/settings/industry-types/${deleteTarget.id}`, {
         method: 'DELETE',
@@ -661,6 +741,10 @@ export default function SettingsPage({
                 <span className="font-semibold text-fg">{pickupByOptions.length}</span>
               </div>
               <div className="flex items-center justify-between">
+                <span className="text-muted">Next steps</span>
+                <span className="font-semibold text-fg">{nextStepOptions.length}</span>
+              </div>
+              <div className="flex items-center justify-between">
                 <span className="text-muted">Account managers</span>
                 <span className="font-semibold text-fg">{accountManagers.length}</span>
               </div>
@@ -722,6 +806,17 @@ export default function SettingsPage({
               </button>
               <button
                 type="button"
+                onClick={() => setActiveSection('nextSteps')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  activeSection === 'nextSteps'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                Next steps
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveSection('industry')}
                 className={`rounded-full px-3 py-1 text-xs font-semibold ${
                   activeSection === 'industry'
@@ -770,6 +865,15 @@ export default function SettingsPage({
                 disabled={crmUnavailable}
               >
                 Add Pickup By
+              </button>
+            ) : activeSection === 'nextSteps' ? (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={openNextStepCreateModal}
+                disabled={crmUnavailable}
+              >
+                Add Next Step
               </button>
             ) : activeSection === 'industry' ? (
               <button
@@ -912,6 +1016,48 @@ export default function SettingsPage({
                 </>
               ) : (
                 <Empty label="No pickup by options found." />
+              )
+            ) : activeSection === 'nextSteps' ? (
+              sectionTotal > 0 ? (
+                <>
+                  <div className="rounded-xl border border-divider bg-subtle/40 px-3 py-2 text-xs text-muted">
+                    Used in <span className="font-semibold text-fg">Orders</span> → inventory detail →{' '}
+                    <span className="font-semibold text-fg">Next Step</span> multi-select.
+                    <a href="#/orders" className="ml-2 font-semibold text-accent hover:underline">
+                      Go to Orders
+                    </a>
+                  </div>
+                  {pagedSectionItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
+                    >
+                      <span className="text-sm text-fg">{item.name}</span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                          onClick={() => openNextStepEditModal(item)}
+                          disabled={crmUnavailable}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="text-xs text-rose hover:underline"
+                          onClick={() =>
+                            setDeleteTarget({ kind: 'nextStep', id: item.id, name: item.name })
+                          }
+                          disabled={crmUnavailable}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <Empty label="No next step options found." />
               )
             ) : activeSection === 'industry' ? (
               sectionTotal > 0 ? (
@@ -1123,6 +1269,39 @@ export default function SettingsPage({
                 disabled={saving}
               >
                 {saving ? 'Saving...' : pickupByEditing ? 'Update Pickup By' : 'Create Pickup By'}
+              </button>
+            </div>
+          </div>
+        </ModalShell>
+      ) : null}
+
+      {nextStepModalOpen ? (
+        <ModalShell
+          title={nextStepModalTitle}
+          subtitle="Manage Next Step options used in the inventory detail table."
+          onClose={closeNextStepModal}
+        >
+          <div className="space-y-4">
+            <div>
+              <label className="label-mono">Next Step Name</label>
+              <input
+                value={nextStepName}
+                onChange={(e) => setNextStepName(e.target.value)}
+                placeholder="e.g. Clean"
+                className="input-surface mt-1 w-full"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={closeNextStepModal}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void submitNextStep()}
+                disabled={saving}
+              >
+                {saving ? 'Saving...' : nextStepEditing ? 'Update Next Step' : 'Create Next Step'}
               </button>
             </div>
           </div>

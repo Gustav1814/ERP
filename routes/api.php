@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\Crm\ImportCommitController;
 use App\Http\Controllers\Api\Crm\IndustryTypeController;
 use App\Http\Controllers\Api\Crm\IntakeController;
 use App\Http\Controllers\Api\Crm\InventoryTypeController;
+use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
 use App\Http\Controllers\Api\Crm\PickupByOptionController;
 use App\Http\Controllers\Api\Crm\ServiceCatalogController;
@@ -93,6 +94,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/settings/services', [ServiceCatalogController::class, 'index']);
         Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
         Route::get('/settings/pickup-by', [PickupByOptionController::class, 'index']);
+        Route::get('/settings/next-steps', [NextStepOptionController::class, 'index']);
         Route::get('/settings/industry-types', [IndustryTypeController::class, 'index']);
         Route::get('/settings/account-managers', [AccountManagerController::class, 'index']);
     });
@@ -108,6 +110,10 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::post('/settings/pickup-by', [PickupByOptionController::class, 'store']);
         Route::patch('/settings/pickup-by/{pickupByOption}', [PickupByOptionController::class, 'update']);
         Route::delete('/settings/pickup-by/{pickupByOption}', [PickupByOptionController::class, 'destroy']);
+
+        Route::post('/settings/next-steps', [NextStepOptionController::class, 'store']);
+        Route::patch('/settings/next-steps/{nextStepOption}', [NextStepOptionController::class, 'update']);
+        Route::delete('/settings/next-steps/{nextStepOption}', [NextStepOptionController::class, 'destroy']);
 
         Route::post('/settings/industry-types', [IndustryTypeController::class, 'store']);
         Route::patch('/settings/industry-types/{industryType}', [IndustryTypeController::class, 'update']);
