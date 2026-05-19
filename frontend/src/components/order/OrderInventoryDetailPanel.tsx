@@ -1626,7 +1626,7 @@ export function OrderInventoryDetailPanel({
           key,
           label,
           status: currentStatus,
-          tableHref: tableStage ? `#/${inhouseHashPrefix(key, tableStage)}/${order.id}` : null,
+          tableHref: tableStage ? `#/${inhouseHashPrefix(key, tableStage)}` : null,
           activityText: when
             ? who
               ? `Last changed by ${who} on ${when}`
@@ -3341,7 +3341,7 @@ export function OrderInventoryDetailPanel({
                       <a
                         href={row.tableHref}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
-                        title={`Open ${row.label} table for this order`}
+                        title={`Open ${row.label} table`}
                       >
                         Open in table
                         <span aria-hidden>→</span>
