@@ -49,6 +49,33 @@ class OrderIngestController extends Controller
         ]);
     }
 
+    public function pushToMarketplace(ErpOrder $order)
+    {
+        if ($order->marketplace_pushed_at !== null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Order was already pushed to Marketplace.',
+            ], 422);
+        }
+
+        $order->forceFill(['marketplace_pushed_at' => now()])->save();
+
+        ActivityLogger::record(
+            'order.marketplace_pushed',
+            'erp_order',
+            (int) $order->id,
+            [
+                'source_order_id' => (string) ($order->source_order_id ?? ''),
+                'company_id' => (int) $order->company_id,
+            ],
+        );
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $order->fresh()->load(['company', 'detailRows']),
+        ]);
+    }
+
     public function update(Request $request, ErpOrder $order)
     {
         $validator = Validator::make(

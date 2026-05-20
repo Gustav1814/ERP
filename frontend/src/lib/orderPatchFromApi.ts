@@ -16,6 +16,7 @@ export type OrderSavedPatch = {
   pickup_inbound_count?: number | null;
   pickup_total_weight_lbs?: number | null;
   pickup_photos_json?: unknown[] | null;
+  marketplace_pushed_at?: string | null;
 };
 
 export function orderPatchFromApiData(data: unknown): OrderSavedPatch {
@@ -87,6 +88,11 @@ export function orderPatchFromApiData(data: unknown): OrderSavedPatch {
     } else if (Array.isArray(p)) {
       patch.pickup_photos_json = p;
     }
+  }
+  if ('marketplace_pushed_at' in o) {
+    const pushed = o.marketplace_pushed_at;
+    patch.marketplace_pushed_at =
+      pushed === null || pushed === undefined || pushed === '' ? null : String(pushed);
   }
 
   return patch;

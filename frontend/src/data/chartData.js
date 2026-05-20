@@ -2,6 +2,7 @@ export const navItems = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'companies', label: 'Companies' },
   { id: 'orders', label: 'Orders' },
+  { id: 'marketplace', label: 'Marketplace' },
   { id: 'serialization', label: 'Serialization', requireAnyPermission: ['serialization.view'] },
   { id: 'users', label: 'User Management', requireAnyPermission: ['users.manage', 'roles.manage'] },
   { id: 'activity', label: 'Activity Logs', requireAnyPermission: ['auditlogs.view'] },

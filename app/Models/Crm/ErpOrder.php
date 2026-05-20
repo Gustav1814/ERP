@@ -43,6 +43,7 @@ class ErpOrder extends Model
         'pickup_date',
         'serialization_pending_at',
         'picked_up_at',
+        'marketplace_pushed_at',
     ];
 
     protected $casts = [
@@ -60,6 +61,7 @@ class ErpOrder extends Model
         'pickup_date' => 'date:Y-m-d',
         'serialization_pending_at' => 'datetime',
         'picked_up_at' => 'datetime',
+        'marketplace_pushed_at' => 'datetime',
     ];
 
     public function company(): BelongsTo

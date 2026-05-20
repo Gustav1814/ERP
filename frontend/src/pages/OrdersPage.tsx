@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2 } from 'lucide-react';
+import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2, Store } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
@@ -44,6 +44,7 @@ import {
 import { DockWorkflowAnimatedKpiCards } from '@/src/components/dock/DockWorkflowAnimatedKpiCards';
 import { PickupCalendar } from '@/src/components/dock/PickupCalendar';
 import type { OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
+import { orderPatchFromApiData } from '@/src/lib/orderPatchFromApi';
 import { cn } from '@/src/lib/utils';
 
 type OrderRow = ErpOrder & {
@@ -84,6 +85,8 @@ function buildOrderRow(order: any, company: any): OrderRow {
     pickup_date: String(order?.pickup_date ?? ''),
     serialization_pending_at: order?.serialization_pending_at != null ? String(order.serialization_pending_at) : undefined,
     picked_up_at: order?.picked_up_at != null ? String(order.picked_up_at) : undefined,
+    marketplace_pushed_at:
+      order?.marketplace_pushed_at != null ? String(order.marketplace_pushed_at) : null,
     updated_at: order?.updated_at != null ? String(order.updated_at) : undefined,
     services: stripEquipmentOnlyServiceLabel(
       normalizeManualServices(order?.crm_payload_json ?? null),
@@ -149,7 +152,23 @@ function applyOrderSavedPatch(order: OrderRow, orderId: number, patch: OrderSave
         String(order.type_of_equipment ?? ''),
       ),
     }),
+    ...(patch.marketplace_pushed_at !== undefined && {
+      marketplace_pushed_at: patch.marketplace_pushed_at,
+    }),
   };
+}
+
+function mergeMarketplacePushedIntoCompanies(
+  companies: Company[],
+  orderId: number,
+  pushedAt: string | null,
+): Company[] {
+  return companies.map((company) => ({
+    ...company,
+    orders: company.orders.map((order) =>
+      orderIdsMatch(order.id, orderId) ? { ...order, marketplace_pushed_at: pushedAt } : order,
+    ),
+  }));
 }
 
 function toPanelCompany(raw: any): Company {
@@ -272,6 +291,8 @@ type OrdersPageProps = {
   hashListRoute?: string;
   /** Rendered directly under KPI / metrics cards (e.g. serialization stage pills). */
   afterDockMetrics?: ReactNode;
+  /** Marketplace hub: only pushed orders, laptop-focused detail. */
+  marketplaceMode?: boolean;
 };
 
 export default function OrdersPage({
@@ -280,16 +301,19 @@ export default function OrdersPage({
   embedded = false,
   hashListRoute: hashListRouteProp,
   afterDockMetrics,
+  marketplaceMode = false,
 }: OrdersPageProps = {}) {
-  const listRoute = hashListRouteProp ?? queueNavId ?? 'orders';
+  const listRoute = marketplaceMode ? 'marketplace' : (hashListRouteProp ?? queueNavId ?? 'orders');
   const inhouseQueue = inhouseQueueConfigFromNavId(queueNavId);
   const isCompletedInhouseQueue = inhouseQueue?.stage === 'completed';
   const queueStatusFilter = inhouseQueue ? null : queueNavId ? queueStatusFilterForNav(queueNavId) : null;
-  const queueDisplayTitle = inhouseQueue
-    ? inhousePageTitle(inhouseQueue.service, inhouseQueue.stage)
-    : queueNavId
-      ? queuePageTitle(queueNavId)
-      : 'Orders';
+  const queueDisplayTitle = marketplaceMode
+    ? 'Marketplace'
+    : inhouseQueue
+      ? inhousePageTitle(inhouseQueue.service, inhouseQueue.stage)
+      : queueNavId
+        ? queuePageTitle(queueNavId)
+        : 'Orders';
   const { companies, setCompanies, refreshCompanies, companiesLoaded } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
   const rows = useMemo(() => {
@@ -331,6 +355,8 @@ export default function OrdersPage({
   const [statusPatchSaving, setStatusPatchSaving] = useState(false);
   const [statusPatchError, setStatusPatchError] = useState('');
   const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
+  const [pushingMarketplaceOrderId, setPushingMarketplaceOrderId] = useState<number | null>(null);
+  const [marketplacePushError, setMarketplacePushError] = useState('');
 
   const softDeleteOrder = async (orderId: number) => {
     setDeletingOrderId(orderId);
@@ -358,6 +384,9 @@ export default function OrdersPage({
   }, [listRoute]);
 
   const queueRows = useMemo(() => {
+    if (marketplaceMode) {
+      return rows.filter((r) => r.marketplace_pushed_at != null && String(r.marketplace_pushed_at).trim() !== '');
+    }
     if (inhouseQueue) {
       return rows.filter((r) => orderMatchesInhouseQueue(r, inhouseQueue.service, inhouseQueue.stage));
     }
@@ -366,7 +395,34 @@ export default function OrdersPage({
       const statusLabels = r.statuses?.length ? r.statuses : [r.status];
       return statusLabels.includes(queueStatusFilter);
     });
-  }, [rows, queueStatusFilter, inhouseQueue]);
+  }, [rows, queueStatusFilter, inhouseQueue, marketplaceMode]);
+
+  const pushOrderToMarketplace = async (orderId: number) => {
+    setPushingMarketplaceOrderId(orderId);
+    setMarketplacePushError('');
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${orderId}/push-marketplace`, {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error((json as { message?: string }).message || `Push failed (${res.status})`);
+      }
+      const patch = orderPatchFromApiData((json as { data?: unknown }).data);
+      const pushedAt = patch.marketplace_pushed_at ?? new Date().toISOString();
+      setFetchedOrder((prev) =>
+        prev && orderIdsMatch(prev.id, orderId)
+          ? applyOrderSavedPatch(prev, orderId, { marketplace_pushed_at: pushedAt })
+          : prev,
+      );
+      setCompanies((prev) => mergeMarketplacePushedIntoCompanies(prev, orderId, pushedAt));
+    } catch (err: unknown) {
+      setMarketplacePushError(err instanceof Error ? err.message : 'Unable to push to Marketplace.');
+    } finally {
+      setPushingMarketplaceOrderId(null);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -663,14 +719,23 @@ export default function OrdersPage({
   };
 
   if (!companiesLoaded) {
-    return <PageLoader label="Loading orders…" layout="screen" />;
+    return <PageLoader label={marketplaceMode ? 'Loading marketplace…' : 'Loading orders…'} layout="screen" />;
   }
 
   if (activeOrder) {
+    const marketplacePushed =
+      activeOrder.marketplace_pushed_at != null && String(activeOrder.marketplace_pushed_at).trim() !== '';
     return (
+      <div className="space-y-4">
+        {marketplacePushError ? (
+          <p className="rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">
+            {marketplacePushError}
+          </p>
+        ) : null}
       <OrderInventoryDetailPanel
         company={activeOrder.panelCompany}
         order={activeOrder}
+        viewMode={marketplaceMode ? 'marketplace' : 'full'}
         onBack={() => {
           setSelectedOrderId(null);
           setFetchedOrder(null);
@@ -678,12 +743,27 @@ export default function OrdersPage({
           navigateOrdersHash(null, listRoute);
         }}
         crossLinks={
-          <a
-            href={`#/companies/${activeOrder.company_id}`}
-            className="btn-secondary px-3 py-1.5 text-xs"
-          >
-            Company record
-          </a>
+          <>
+            {!marketplaceMode && !marketplacePushed ? (
+              <button
+                type="button"
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                disabled={pushingMarketplaceOrderId === activeOrder.id}
+                onClick={() => void pushOrderToMarketplace(activeOrder.id)}
+              >
+                <Store size={14} aria-hidden />
+                {pushingMarketplaceOrderId === activeOrder.id ? 'Pushing…' : 'Push to Marketplace'}
+              </button>
+            ) : null}
+            {!marketplaceMode ? (
+              <a
+                href={`#/companies/${activeOrder.company_id}`}
+                className="btn-secondary px-3 py-1.5 text-xs"
+              >
+                Company record
+              </a>
+            ) : null}
+          </>
         }
         onInventoryDetailSaved={(orderId, patch) => {
           const manager = accountManagerFromOrderPayload(patch.crm_payload_json ?? null);
@@ -721,6 +801,9 @@ export default function OrdersPage({
                         ...(patch.pickup_photos_json !== undefined && {
                           pickup_photos_json: patch.pickup_photos_json ?? [],
                         }),
+                        ...(patch.marketplace_pushed_at !== undefined && {
+                          marketplace_pushed_at: patch.marketplace_pushed_at,
+                        }),
                         ...(patch.crm_payload_json !== undefined && {
                           crm_payload_json: patch.crm_payload_json,
                           services: stripEquipmentOnlyServiceLabel(
@@ -742,6 +825,7 @@ export default function OrdersPage({
           setCompanies((prev) => prev.map((c) => (c.id === nextCompany.id ? nextCompany : c)));
         }}
       />
+      </div>
     );
   }
   if (selectedOrderId != null) {
@@ -761,7 +845,7 @@ export default function OrdersPage({
           }}
           className="btn-secondary text-sm"
         >
-          Back to orders
+          Back to {marketplaceMode ? 'marketplace' : 'orders'}
         </button>
       </Card>
     );
@@ -772,7 +856,13 @@ export default function OrdersPage({
       {!embedded ? (
         <PageHeader
           title={queueDisplayTitle}
-          description={queueNavId ? queuePageDescription() : 'View, search, and manage orders.'}
+          description={
+            marketplaceMode
+              ? 'Orders pushed to Marketplace with laptop inventory summary.'
+              : queueNavId
+                ? queuePageDescription()
+                : 'View, search, and manage orders.'
+          }
         />
       ) : null}
 
@@ -1044,7 +1134,7 @@ export default function OrdersPage({
                 </button>
               </div>
             ) : null}
-            {!isQueueWorkflowNav(queueNavId) ? (
+            {!isQueueWorkflowNav(queueNavId) && !marketplaceMode ? (
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(true)}
@@ -1079,10 +1169,17 @@ export default function OrdersPage({
             <tr>
               <Th className="w-[160px]">Order</Th>
               <Th className="w-[240px]">Company</Th>
-              <Th className="w-[260px]">Services</Th>
-              <Th className="w-[220px]">Status</Th>
+              {marketplaceMode ? (
+                <Th className="w-[180px]">Marketplace pushed</Th>
+              ) : (
+                <>
+                  <Th className="w-[260px]">Services</Th>
+                  <Th className="w-[220px]">Status</Th>
+                  <Th className="w-[140px]">Marketplace</Th>
+                </>
+              )}
               <Th className="w-[90px]" align="right">Volume</Th>
-              <Th className="w-[170px]">Dates</Th>
+              {!marketplaceMode ? <Th className="w-[170px]">Dates</Th> : null}
               <Th className="w-10" align="right">{' '}</Th>
               {showDeleteColumn && <Th className="w-10" align="right">{' '}</Th>}
             </tr>
@@ -1127,7 +1224,7 @@ export default function OrdersPage({
               >
                 <Td className="w-[160px] align-middle">
                   <a
-                    href={`#/orders/${r.id}`}
+                    href={marketplaceMode ? `#/marketplace/${r.id}` : `#/orders/${r.id}`}
                     onClick={(event) => event.stopPropagation()}
                     className="block truncate text-[13px] font-semibold text-accent hover:underline"
                     title="Open inventory detail"
@@ -1145,58 +1242,77 @@ export default function OrdersPage({
                     popoverDisabled={isQueueWorkflowNav(queueNavId)}
                   />
                 </Td>
-                <Td className="w-[260px] align-middle">
-                  <TableCellPopover
-                    value={serviceText}
-                    previewValue={servicePreview}
-                    emptyLabel="none"
-                    popoverTitle="Services"
-                    hoverClassName=""
-                    className="w-full hover:bg-transparent"
-                    textClassName="text-[13px]"
-                    minCharsForPopover={serviceLabels.length > 2 ? 0 : 44}
-                    popoverDisabled={isQueueWorkflowNav(queueNavId)}
-                  />
-                </Td>
-                <Td className="w-[220px] align-middle">
-                  <OrderStatusCell
-                    statuses={statusLabels}
-                    onClick={
-                      inhouseQueue
-                        ? () => {
-                            if (isCompletedInhouseQueue) {
-                              setSelectedOrderId(r.id);
-                              navigateOrdersHash(r.id, listRoute);
-                              return;
-                            }
-                            setStatusPatchError('');
-                            setStatusDialogOrder(r);
-                          }
-                        : undefined
-                    }
-                    actionLabel={isCompletedInhouseQueue ? 'Open full order' : 'Update status'}
-                  />
-                </Td>
+                {marketplaceMode ? (
+                  <Td className="w-[180px] align-middle text-[13px] font-medium text-fg">
+                    {fmtDate(String(r.marketplace_pushed_at ?? ''))}
+                  </Td>
+                ) : (
+                  <>
+                    <Td className="w-[260px] align-middle">
+                      <TableCellPopover
+                        value={serviceText}
+                        previewValue={servicePreview}
+                        emptyLabel="none"
+                        popoverTitle="Services"
+                        hoverClassName=""
+                        className="w-full hover:bg-transparent"
+                        textClassName="text-[13px]"
+                        minCharsForPopover={serviceLabels.length > 2 ? 0 : 44}
+                        popoverDisabled={isQueueWorkflowNav(queueNavId)}
+                      />
+                    </Td>
+                    <Td className="w-[220px] align-middle">
+                      <OrderStatusCell
+                        statuses={statusLabels}
+                        onClick={
+                          inhouseQueue
+                            ? () => {
+                                if (isCompletedInhouseQueue) {
+                                  setSelectedOrderId(r.id);
+                                  navigateOrdersHash(r.id, listRoute);
+                                  return;
+                                }
+                                setStatusPatchError('');
+                                setStatusDialogOrder(r);
+                              }
+                            : undefined
+                        }
+                        actionLabel={isCompletedInhouseQueue ? 'Open full order' : 'Update status'}
+                      />
+                    </Td>
+                    <Td className="w-[140px] align-middle">
+                      {r.marketplace_pushed_at ? (
+                        <span className="text-[13px] font-medium text-emerald">
+                          {fmtDate(String(r.marketplace_pushed_at))}
+                        </span>
+                      ) : (
+                        <span className="text-[13px] text-muted">—</span>
+                      )}
+                    </Td>
+                  </>
+                )}
                 <Td align="right" className="w-[90px] tabular-nums text-[13px] font-medium text-fg">
                   {volumeDisplay}
                 </Td>
-                <Td className="w-[170px] align-middle">
-                  <div className="grid grid-cols-[72px_1fr] items-center gap-x-2 text-[12px] text-muted">
-                    <span className="font-medium">Pickup:</span>
-                    <span className="font-medium text-fg">{fmtDate(r.pickup_date)}</span>
-                    <span className="font-medium">Completed:</span>
-                    <span className="font-medium text-fg">
-                      {fmtDate(completedDateFromPayload(r.crm_payload_json))}
-                    </span>
-                    {serializationWorkflowKpiVariantFromNav(queueNavId ?? '') === 'serialization_pending' &&
-                    r.picked_up_at ? (
-                      <>
-                        <span className="font-medium">Picked up:</span>
-                        <span className="font-medium text-fg">{fmtDate(String(r.picked_up_at))}</span>
-                      </>
-                    ) : null}
-                  </div>
-                </Td>
+                {!marketplaceMode ? (
+                  <Td className="w-[170px] align-middle">
+                    <div className="grid grid-cols-[72px_1fr] items-center gap-x-2 text-[12px] text-muted">
+                      <span className="font-medium">Pickup:</span>
+                      <span className="font-medium text-fg">{fmtDate(r.pickup_date)}</span>
+                      <span className="font-medium">Completed:</span>
+                      <span className="font-medium text-fg">
+                        {fmtDate(completedDateFromPayload(r.crm_payload_json))}
+                      </span>
+                      {serializationWorkflowKpiVariantFromNav(queueNavId ?? '') === 'serialization_pending' &&
+                      r.picked_up_at ? (
+                        <>
+                          <span className="font-medium">Picked up:</span>
+                          <span className="font-medium text-fg">{fmtDate(String(r.picked_up_at))}</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </Td>
+                ) : null}
                 <Td align="right" className="pr-5">
                   {isCompletedInhouseQueue ? (
                     <a

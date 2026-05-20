@@ -58,6 +58,7 @@ export type ErpOrder = {
   serialization_pending_at?: string | null;
   /** Wall time when marked picked up / serialization pending. */
   picked_up_at?: string | null;
+  marketplace_pushed_at?: string | null;
   attachments: string[];
   created_at: string;
   updated_at?: string;

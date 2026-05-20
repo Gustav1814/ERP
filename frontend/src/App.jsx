@@ -45,6 +45,7 @@ import {
 import { navItems } from './data/chartData';
 import CompaniesPage from './pages/CompaniesPage';
 import OrdersPage from './pages/OrdersPage';
+import MarketplacePage from './pages/MarketplacePage';
 import SerializationPage from './pages/SerializationPage';
 import InhouseServicesPage from './pages/InhouseServicesPage';
 import HandoffTokensPage from './pages/HandoffTokensPage';
@@ -111,6 +112,7 @@ function resolveActiveNavFromRoute(route) {
     'dashboard',
     'companies',
     'orders',
+    'marketplace',
     'serialization',
     'users',
     'activity',
@@ -654,6 +656,8 @@ export default function App() {
         const showDelete = hashRoute === 'orders/?del' || hashRoute.startsWith('orders/?del');
         return <OrdersPage showDeleteColumn={showDelete} />;
       }
+      case 'marketplace':
+        return <MarketplacePage />;
       case 'users':
         return <UserManagementPage />;
       case 'activity':

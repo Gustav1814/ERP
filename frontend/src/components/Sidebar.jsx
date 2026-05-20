@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { isInhouseSidebarNavId } from '@/src/lib/inhouseNav';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, GitMerge, Key,
-  LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Users, Warehouse, Workflow, X,
+  LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Store, Users, Warehouse, Workflow, X,
 } from 'lucide-react';
 
 const iconMap = {
   dashboard: LayoutDashboard,
   companies: Building2,
   orders: ListOrdered,
+  marketplace: Store,
   serialization: Warehouse,
   inhouse: Workflow,
   'inhouse-root': Workflow,

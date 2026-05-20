@@ -17,6 +17,7 @@ import {
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { isLaptopInventoryType } from '@/src/lib/isLaptopInventoryType';
 import {
   loadVisibleSummaryColumns,
   nextSummarySortStack,
@@ -601,6 +602,7 @@ export function OrderInventoryDetailPanel({
   onBack,
   crossLinks,
   embedded = false,
+  viewMode = 'full',
   onInventoryDetailSaved,
   onCompanyUpdated,
 }: {
@@ -609,11 +611,14 @@ export function OrderInventoryDetailPanel({
   onBack: () => void;
   crossLinks?: ReactNode;
   embedded?: boolean;
+  /** `marketplace` shows laptop summary table only (read-only). */
+  viewMode?: 'full' | 'marketplace';
   /** Called after PATCH so parent can merge order fields from API (`pickup_address_id`, dates, `crm_payload_json`). */
   onInventoryDetailSaved?: (orderId: number, patch: OrderSavedPatch) => void;
   /** Called after company PATCH (e.g. new pickup address) so parent can refresh `company.addresses`. */
   onCompanyUpdated?: (company: Company) => void;
 }) {
+  const isMarketplaceView = viewMode === 'marketplace';
   const crm = useCrmSharedData();
   const nextStepOptions = crm.nextStepNames.length > 0 ? crm.nextStepNames : DEFAULT_NEXT_STEP_OPTIONS;
   const cosmeticGradeOptions = [
@@ -1298,19 +1303,36 @@ export function OrderInventoryDetailPanel({
   const isSimpleInventoryView = simpleSummaryRows.length > 0;
   const summaryRows = useMemo(() => {
     if (isSimpleInventoryView) return [];
-    return deviceEntries.flatMap((entry) => {
+    const entriesForSummary = isMarketplaceView
+      ? deviceEntries.filter((entry) => {
+          const type = resolveInventoryTypeForRow(
+            entry.inventory_type,
+            entry.summaries[0]?.device_type ?? '',
+          );
+          if (isLaptopInventoryType(type)) return true;
+          return entry.summaries.some((s) =>
+            isLaptopInventoryType(resolveInventoryTypeForRow(entry.inventory_type, s.device_type)),
+          );
+        })
+      : deviceEntries;
+    return entriesForSummary.flatMap((entry) => {
       const m = Math.max(1, entry.summaries.length);
       const qtyPerRow = quantityPerSummaryRow(entry.inventory_number, m);
-      return entry.summaries.map((summary, summaryIdx) => ({
-        key: `${entry.id}-${summaryIdx}`,
-        deviceId: entry.id,
-        summaryIdx,
-        inventoryType: resolveInventoryTypeForRow(entry.inventory_type, summary.device_type),
-        quantityForRow: qtyPerRow,
-        summary,
-      }));
+      return entry.summaries
+        .map((summary, summaryIdx) => ({
+          key: `${entry.id}-${summaryIdx}`,
+          deviceId: entry.id,
+          summaryIdx,
+          inventoryType: resolveInventoryTypeForRow(entry.inventory_type, summary.device_type),
+          quantityForRow: qtyPerRow,
+          summary,
+        }))
+        .filter(
+          (row) =>
+            !isMarketplaceView || isLaptopInventoryType(row.inventoryType) || isLaptopInventoryType(row.summary.device_type),
+        );
     });
-  }, [deviceEntries, isSimpleInventoryView]);
+  }, [deviceEntries, isSimpleInventoryView, isMarketplaceView]);
 
   const [visibleSummaryColumns, setVisibleSummaryColumns] = useState<Set<SummaryColumnId>>(() =>
     new Set(loadVisibleSummaryColumns()),
@@ -2780,14 +2802,16 @@ export function OrderInventoryDetailPanel({
       {embedded ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {crossLinks}
-          <button
-            type="button"
-            className="btn-primary px-3 py-1.5 text-xs"
-            onClick={() => void saveInventoryDetail()}
-            disabled={isSavingInventoryDetail || hasBlockingUnknownTypes}
-          >
-            {isSavingInventoryDetail ? 'Saving...' : 'Save Changes'}
-          </button>
+          {!isMarketplaceView ? (
+            <button
+              type="button"
+              className="btn-primary px-3 py-1.5 text-xs"
+              onClick={() => void saveInventoryDetail()}
+              disabled={isSavingInventoryDetail || hasBlockingUnknownTypes}
+            >
+              {isSavingInventoryDetail ? 'Saving...' : 'Save Changes'}
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -2800,32 +2824,39 @@ export function OrderInventoryDetailPanel({
               <ArrowLeft size={16} />
             </button>
             <div>
-              <p className="label-mono">Order Detail</p>
+              <p className="label-mono">{isMarketplaceView ? 'Marketplace' : 'Order Detail'}</p>
               <h2 className="font-display mt-1 text-2xl font-bold text-fg">
                 {order.source_order_id || `Order #${order.id}`}
               </h2>
               <p className="mt-1 text-sm text-muted">
                 {company.name}
               </p>
+              {isMarketplaceView && order.marketplace_pushed_at ? (
+                <p className="mt-1 text-xs text-muted">
+                  Pushed {new Date(String(order.marketplace_pushed_at)).toLocaleString()}
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="flex items-center gap-2">
             {crossLinks}
-            <button
-              type="button"
-              className="btn-primary px-3 py-1.5 text-xs"
-              onClick={() => void saveInventoryDetail()}
-              disabled={isSavingInventoryDetail || hasBlockingUnknownTypes}
-            >
-              {isSavingInventoryDetail ? 'Saving...' : 'Save Changes'}
-            </button>
+            {!isMarketplaceView ? (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs"
+                onClick={() => void saveInventoryDetail()}
+                disabled={isSavingInventoryDetail || hasBlockingUnknownTypes}
+              >
+                {isSavingInventoryDetail ? 'Saving...' : 'Save Changes'}
+              </button>
+            ) : null}
           </div>
         </div>
       )}
       {inventorySaveError ? <p className="text-sm text-rose">{inventorySaveError}</p> : null}
       {inventorySaveOk ? <p className="text-sm text-emerald">{inventorySaveOk}</p> : null}
 
-      {hasBlockingUnknownTypes ? (
+      {!isMarketplaceView && hasBlockingUnknownTypes ? (
         <div className="rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-sm text-fg">
           <p className="font-semibold text-amber">Device / inventory type not in ERP</p>
           <p className="mt-1 text-muted">
@@ -2843,6 +2874,8 @@ export function OrderInventoryDetailPanel({
         </div>
       ) : null}
 
+      {!isMarketplaceView ? (
+      <>
       <div className="glass-card p-6">
         <div className="flex items-center justify-between gap-3">
           <p className="label-mono">Contact</p>
@@ -4043,11 +4076,13 @@ export function OrderInventoryDetailPanel({
           ) : null}
         </div>
       )}
+      </>
+      ) : null}
 
       <div className="glass-card overflow-visible p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="label-mono">Summary Table</p>
+            <p className="label-mono">{isMarketplaceView ? 'Laptop summary' : 'Summary Table'}</p>
             {!isSimpleInventoryView && summaryRows.length > 0 ? (
               <p className="mt-1 text-[11px] text-muted">
                 Click column headers to sort. Hold Shift and click to sort by multiple columns.
@@ -4055,7 +4090,7 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {summaryTableDirty ? (
+            {!isMarketplaceView && summaryTableDirty ? (
               <button
                 type="button"
                 className="btn-primary px-3 py-1.5 text-xs"
@@ -4066,36 +4101,40 @@ export function OrderInventoryDetailPanel({
                 {isSavingInventoryDetail ? 'Saving...' : 'Save Table'}
               </button>
             ) : null}
-            <button
-              type="button"
-              className="btn-secondary px-3 py-1.5 text-xs text-rose"
-              onClick={() => {
-                setSummaryTableDirty(true);
-                setDeviceEntries([]);
-                setSimpleSummaryRows([]);
-                setEditingSimpleRowId(null);
-                setSimpleRowDraft(null);
-                setEditingSummaryRowKey(null);
-              }}
-            >
-              Clear Table
-            </button>
-            <button
-              type="button"
-              className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
-              onClick={addEmptySummaryTableRow}
-              title="Add empty row (base order # locked, digits after — only)"
-            >
-              <Plus size={14} aria-hidden />
-              Row
-            </button>
-            <button
-              type="button"
-              className="btn-secondary px-3 py-1.5 text-xs"
-              onClick={openAddDataModal}
-            >
-              Add Data
-            </button>
+            {!isMarketplaceView ? (
+              <>
+                <button
+                  type="button"
+                  className="btn-secondary px-3 py-1.5 text-xs text-rose"
+                  onClick={() => {
+                    setSummaryTableDirty(true);
+                    setDeviceEntries([]);
+                    setSimpleSummaryRows([]);
+                    setEditingSimpleRowId(null);
+                    setSimpleRowDraft(null);
+                    setEditingSummaryRowKey(null);
+                  }}
+                >
+                  Clear Table
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
+                  onClick={addEmptySummaryTableRow}
+                  title="Add empty row (base order # locked, digits after — only)"
+                >
+                  <Plus size={14} aria-hidden />
+                  Row
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary px-3 py-1.5 text-xs"
+                  onClick={openAddDataModal}
+                >
+                  Add Data
+                </button>
+              </>
+            ) : null}
             {!isSimpleInventoryView && summaryRows.length > 0 ? (
               <SummaryTableColumnMenu
                 visibleColumns={visibleSummaryColumns}
@@ -4115,10 +4154,14 @@ export function OrderInventoryDetailPanel({
         </div>
         {summaryRows.length === 0 && simpleSummaryRows.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-divider bg-subtle/40 px-6 py-14 text-center">
-            <p className="text-sm text-muted">No inventory summary yet.</p>
+            <p className="text-sm text-muted">
+              {isMarketplaceView ? 'No laptop devices in this order.' : 'No inventory summary yet.'}
+            </p>
+            {!isMarketplaceView ? (
             <p className="mt-1 text-xs text-muted">
               Use Add Data for a short summary line (order #, type, count, total weight lbs) or a full per-unit table.
             </p>
+            ) : null}
           </div>
         ) : isSimpleInventoryView ? (
           <div ref={summaryTableWrapRef} className="mt-4 overflow-x-auto">
@@ -4272,7 +4315,7 @@ export function OrderInventoryDetailPanel({
             <table className="w-full min-w-[2140px] border-collapse text-sm">
               <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--divider)]">
                 <tr>
-                  <Th>{' '}</Th>
+                  {!isMarketplaceView ? <Th>{' '}</Th> : null}
                   {isSummaryColumnVisible('type') ? (
                     <SortableSummaryTh
                       columnId="type"
@@ -4433,12 +4476,12 @@ export function OrderInventoryDetailPanel({
                       onSort={handleSummarySortClick}
                     />
                   ) : null}
-                  <Th>Actions</Th>
+                  {!isMarketplaceView ? <Th>Actions</Th> : null}
                 </tr>
               </thead>
               <tbody>
                 {displayedSummaryRows.map((row) => {
-                  const isEditing = editingSummaryRowKey === row.key;
+                  const isEditing = !isMarketplaceView && editingSummaryRowKey === row.key;
                   const s = row.summary;
                   const rowUnknown = settingsInventoryResolved && inventoryAnalysis.unknownRowKeys.has(row.key);
                   const typeSelectValue = (s.device_type || row.inventoryType || '').trim();
@@ -4450,8 +4493,11 @@ export function OrderInventoryDetailPanel({
                         'border-t border-divider hover:bg-subtle',
                         rowUnknown && 'bg-rose/[0.06] ring-1 ring-rose/30 ring-inset',
                       )}
-                      onDoubleClick={() => setEditingSummaryRowKey(row.key)}
+                      onDoubleClick={
+                        isMarketplaceView ? undefined : () => setEditingSummaryRowKey(row.key)
+                      }
                     >
+                      {!isMarketplaceView ? (
                       <Td>
                         <button
                           type="button"
@@ -4466,6 +4512,7 @@ export function OrderInventoryDetailPanel({
                           <PencilLine size={14} aria-hidden />
                         </button>
                       </Td>
+                      ) : null}
                       {isSummaryColumnVisible('type') ? (
                         <Td>
                           {isEditing ? (
@@ -4821,6 +4868,7 @@ export function OrderInventoryDetailPanel({
                           )}
                         </Td>
                       ) : null}
+                      {!isMarketplaceView ? (
                       <Td>
                         {isEditing ? (
                           <div className="flex gap-2">
@@ -4837,6 +4885,7 @@ export function OrderInventoryDetailPanel({
                           </button>
                         )}
                       </Td>
+                      ) : null}
                     </tr>
                   );
                 })}

@@ -52,6 +52,8 @@ export function hydrateCompany(company: any): Company {
       pickup_photos_json: Array.isArray(order?.pickup_photos_json) ? order.pickup_photos_json : [],
       serialization_pending_at: order?.serialization_pending_at != null ? String(order.serialization_pending_at) : undefined,
       picked_up_at: order?.picked_up_at != null ? String(order.picked_up_at) : undefined,
+      marketplace_pushed_at:
+        order?.marketplace_pushed_at != null ? String(order.marketplace_pushed_at) : null,
       updated_at: order?.updated_at != null ? String(order.updated_at) : undefined,
       services: stripEquipmentOnlyServiceLabel(
         normalizeManualServices(order?.crm_payload_json ?? null),

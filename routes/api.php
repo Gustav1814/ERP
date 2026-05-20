@@ -75,6 +75,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     });
     Route::middleware('permission:orders.edit,sanctum')->group(function () {
         Route::post('/orders', [OrderIngestController::class, 'store']);
+        Route::post('/orders/{order}/push-marketplace', [OrderIngestController::class, 'pushToMarketplace']);
         Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
         Route::delete('/orders/{order}', [OrderIngestController::class, 'destroy']);
     });
