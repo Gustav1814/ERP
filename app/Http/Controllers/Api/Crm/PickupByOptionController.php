@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Api\Crm;
 
 use App\Http\Controllers\Controller;
 use App\Models\Crm\PickupByOption;
+use App\Services\Crm\PickupBySyncService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class PickupByOptionController extends Controller
 {
-    public function index()
+    public function index(PickupBySyncService $pickupBySync)
     {
+        $pickupBySync->migrateLegacyPickupByValues();
+
         return response()->json([
             'status' => 'ok',
             'data' => PickupByOption::query()->orderBy('sort_order')->orderBy('name')->get(),
@@ -32,7 +35,7 @@ class PickupByOptionController extends Controller
         return response()->json(['status' => 'ok', 'data' => $item], 201);
     }
 
-    public function update(Request $request, PickupByOption $pickupByOption)
+    public function update(Request $request, PickupByOption $pickupByOption, PickupBySyncService $pickupBySync)
     {
         $data = $request->validate([
             'name' => [
@@ -44,10 +47,17 @@ class PickupByOptionController extends Controller
             'sort_order' => ['nullable', 'integer', 'min:0'],
         ]);
 
+        $previousName = (string) $pickupByOption->name;
+        $nextName = trim((string) $data['name']);
+
         $pickupByOption->update([
-            'name' => trim((string) $data['name']),
+            'name' => $nextName,
             'sort_order' => (int) ($data['sort_order'] ?? $pickupByOption->sort_order ?? 0),
         ]);
+
+        if ($previousName !== $nextName) {
+            $pickupBySync->propagateRename($previousName, $nextName);
+        }
 
         return response()->json(['status' => 'ok', 'data' => $pickupByOption->fresh()]);
     }

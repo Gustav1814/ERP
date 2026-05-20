@@ -13,6 +13,7 @@ use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\ErpOrderStatusService;
 use App\Services\Crm\OrderCertificateService;
 use App\Services\Crm\OrderPickupPhotoService;
+use App\Services\Crm\PickupBySyncService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -86,7 +87,8 @@ class OrderIngestController extends Controller
                 'devices.*.count' => ['nullable', 'integer'],
                 'devices.*.notes' => ['nullable', 'string'],
                 'inventory_detail' => ['nullable', 'array'],
-                'inventory_detail.pickup_by' => ['nullable', 'string'],
+                'inventory_detail.pickup_by' => ['nullable', 'string', 'max:120'],
+                'inventory_detail.tracking_number' => ['nullable', 'string', 'max:120'],
                 'inventory_detail.account_manager' => ['nullable', 'string', 'max:120'],
                 'inventory_detail.delivered_date' => ['nullable', 'date'],
                 'inventory_detail.bol' => ['nullable', 'string'],
@@ -184,13 +186,25 @@ class OrderIngestController extends Controller
         }
 
         $incomingInventoryDetail = (array) ($data['inventory_detail'] ?? []);
+        $existingInventoryDetailForPickup = (array) data_get($order->crm_payload_json, 'inventory_detail', []);
+        $pickupBySync = app(PickupBySyncService::class);
+        $pickupValidationError = $pickupBySync->validateInventoryDetailPickupFields(
+            $incomingInventoryDetail,
+            $existingInventoryDetailForPickup,
+        );
+        if ($pickupValidationError !== null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $pickupValidationError,
+            ], 422);
+        }
         $shouldSyncAccountManager = array_key_exists('account_manager', $incomingInventoryDetail);
         $recordServicesSelectionUpdate = ! empty($data['record_services_selection_update'])
             || array_key_exists('services', $data)
             || array_key_exists('serialization_services', $data);
         $actingUser = $request->user();
 
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $actingUser) {
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $actingUser, $pickupBySync) {
             $services = collect((array) ($data['services'] ?? []))
                 ->map(fn ($s) => trim((string) $s))
                 ->filter()
@@ -307,10 +321,21 @@ class OrderIngestController extends Controller
                 ? $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []))
                 : $this->normalizeRoughSummary((array) ($existingInventoryDetail['rough_summary'] ?? []));
 
+            $optionNames = $pickupBySync->optionNames();
+            $mergedPickupBy = array_key_exists('pickup_by', $incomingInventoryDetail)
+                ? trim((string) ($incomingInventoryDetail['pickup_by'] ?? ''))
+                : trim((string) ($existingInventoryDetail['pickup_by'] ?? ''));
+            $mergedTracking = array_key_exists('tracking_number', $incomingInventoryDetail)
+                ? trim((string) ($incomingInventoryDetail['tracking_number'] ?? ''))
+                : trim((string) ($existingInventoryDetail['tracking_number'] ?? ''));
+            $normalizedPickupBy = $pickupBySync->normalizePickupBy($mergedPickupBy, $optionNames);
+            if (! $pickupBySync->isCarrierPickupBy($normalizedPickupBy, $optionNames)) {
+                $mergedTracking = $mergedTracking !== '' ? $mergedTracking : '';
+            }
+
             $normalizedInventoryDetail = array_merge($existingInventoryDetail, [
-                'pickup_by' => array_key_exists('pickup_by', $incomingInventoryDetail)
-                    ? trim((string) ($incomingInventoryDetail['pickup_by'] ?? ''))
-                    : ($existingInventoryDetail['pickup_by'] ?? ''),
+                'pickup_by' => $normalizedPickupBy,
+                'tracking_number' => $mergedTracking !== '' ? $mergedTracking : null,
                 'account_manager' => array_key_exists('account_manager', $incomingInventoryDetail)
                     ? trim((string) ($incomingInventoryDetail['account_manager'] ?? ''))
                     : ($existingInventoryDetail['account_manager'] ?? ''),

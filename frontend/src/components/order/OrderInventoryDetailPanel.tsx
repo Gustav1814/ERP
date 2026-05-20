@@ -17,6 +17,12 @@ import {
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import {
+  isCarrierPickupBy,
+  normalizePickupBy,
+  pickupBySelectOptions,
+  pickupInventoryDetailPatch,
+} from '@/src/lib/pickupBy';
 import { Empty, ModalFrame, ModalFrameSplit } from '@/src/components/ui';
 import { PickupPhotosInteractiveStrip } from '@/src/components/order/PickupPhotosInteractiveStrip';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
@@ -833,6 +839,7 @@ export function OrderInventoryDetailPanel({
     pickupAddressesLocal.find((a) => String(a.id) === String(pickupAddressId)) ?? pickupAddress;
   const [pickupBy, setPickupBy] = useState('HB Team');
   const [pickupByOptions, setPickupByOptions] = useState<string[]>(['HB Team', 'Mubarak', 'JKA']);
+  const [trackingNumber, setTrackingNumber] = useState('');
   const [accountManager, setAccountManager] = useState('');
   const [accountManagerOptions, setAccountManagerOptions] = useState<string[]>([]);
   const [deliveredDate, setDeliveredDate] = useState('');
@@ -1643,12 +1650,19 @@ export function OrderInventoryDetailPanel({
     const options = crm.pickupByNames;
     setPickupByOptions(options);
     const preferred = String(inventoryDetail.pickup_by ?? '').trim();
-    if (preferred && options.includes(preferred)) {
+    const normalized = normalizePickupBy(preferred, options);
+    if (normalized) {
+      setPickupBy(normalized);
+    } else if (preferred) {
       setPickupBy(preferred);
     } else {
-      setPickupBy((prev) => (options.includes(prev) ? prev : options[0]));
+      setPickupBy((prev) => (options.includes(prev) ? prev : options[0] ?? ''));
     }
   }, [crm.loaded, crm.pickupByNames, inventoryDetail.pickup_by]);
+
+  useEffect(() => {
+    setTrackingNumber(String(inventoryDetail.tracking_number ?? '').trim());
+  }, [inventoryDetail.tracking_number, inventoryDetailSig]);
 
   useEffect(() => {
     if (!crm.loaded || crm.accountManagerNames.length === 0) return;
@@ -1739,7 +1753,9 @@ export function OrderInventoryDetailPanel({
     setDeliveredDate(String(inventoryDetail.delivered_date ?? '').trim());
     setBol(String(inventoryDetail.bol ?? '').trim());
     const preferred = String(inventoryDetail.pickup_by ?? '').trim();
-    if (preferred) setPickupBy(preferred);
+    const normalized = normalizePickupBy(preferred, pickupByOptions);
+    setPickupBy(normalized || preferred);
+    setTrackingNumber(String(inventoryDetail.tracking_number ?? '').trim());
     setAccountManager(String(company.project_manager ?? inventoryDetail.account_manager ?? '').trim());
     const inbound = String(
       (order as ErpOrder & { pickup_inbound_source?: string | null }).pickup_inbound_source ?? '',
@@ -1768,6 +1784,9 @@ export function OrderInventoryDetailPanel({
           'Total weight must use digits with at most one decimal point (optional). No +/− or scientific notation.',
         );
       }
+      if (isCarrierPickupBy(pickupBy, pickupByOptions) && !trackingNumber.trim()) {
+        throw new Error('Tracking number is required when Pickup By is UPS/USPS/FedEx/DHL.');
+      }
       const inboundCountParsed =
         pickupInboundCount.trim() === '' ? null : Number.parseInt(pickupInboundCount.trim(), 10);
       if (pickupInboundCount.trim() !== '') {
@@ -1792,12 +1811,14 @@ export function OrderInventoryDetailPanel({
           pickup_inbound_source: pickupInboundSource || null,
           pickup_inbound_count: inboundCountParsed,
           pickup_total_weight_lbs: weightParsed,
-          inventory_detail: {
-            pickup_by: pickupBy,
-            account_manager: accountManager,
-            delivered_date: deliveredDate || null,
-            bol: bol.trim() || null,
-          },
+          inventory_detail: pickupInventoryDetailPatch(
+            pickupBy,
+            pickupByOptions,
+            accountManager,
+            deliveredDate,
+            bol,
+            trackingNumber,
+          ),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -2570,10 +2591,14 @@ export function OrderInventoryDetailPanel({
             pickup_date: pickupDate || null,
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
             inventory_detail: {
-              pickup_by: pickupBy,
-              account_manager: accountManager,
-              delivered_date: deliveredDate || null,
-              bol: bol.trim() || null,
+              ...pickupInventoryDetailPatch(
+                pickupBy,
+                pickupByOptions,
+                accountManager,
+                deliveredDate,
+                bol,
+                trackingNumber,
+              ),
               summary_layout: 'simple',
               summary: summaryStub,
               devices: [],
@@ -2671,10 +2696,14 @@ export function OrderInventoryDetailPanel({
             pickup_date: pickupDate || null,
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
           inventory_detail: {
-            pickup_by: pickupBy,
-            account_manager: accountManager,
-            delivered_date: deliveredDate || null,
-            bol: bol.trim() || null,
+            ...pickupInventoryDetailPatch(
+              pickupBy,
+              pickupByOptions,
+              accountManager,
+              deliveredDate,
+              bol,
+              trackingNumber,
+            ),
             summary_layout: 'detailed',
             summary: normalizedEntries[0]?.summaries?.[0] ?? makeSummaryState({}, String(order.source_order_id ?? ''), ''),
             devices: normalizedEntries.flatMap((entry) =>
@@ -2920,7 +2949,7 @@ export function OrderInventoryDetailPanel({
                 onChange={(event) => setPickupBy(event.target.value)}
                 className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
               >
-                {pickupByOptions.map((option) => (
+                {pickupBySelectOptions(pickupByOptions, String(inventoryDetail.pickup_by ?? pickupBy)).map((option) => (
                   <option key={option} value={option}>
                     {option}
                   </option>
@@ -2932,6 +2961,25 @@ export function OrderInventoryDetailPanel({
               <InfoRow icon={User2} label="Pickup By" value={pickupBy || '—'} />
             </div>
           )}
+
+          {isEditingPickupDetails && isCarrierPickupBy(pickupBy, pickupByOptions) ? (
+            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
+              <p className="label-mono">
+                Tracking number <span className="text-rose">*</span>
+              </p>
+              <input
+                value={trackingNumber}
+                onChange={(event) => setTrackingNumber(event.target.value)}
+                placeholder="Enter carrier tracking number"
+                required
+                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
+              />
+            </label>
+          ) : !isEditingPickupDetails && trackingNumber.trim() ? (
+            <div className="min-w-0">
+              <InfoRow icon={Package} label="Tracking number" value={trackingNumber.trim()} />
+            </div>
+          ) : null}
 
           {isEditingPickupDetails ? (
             <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
