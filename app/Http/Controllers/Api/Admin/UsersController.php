@@ -17,8 +17,8 @@ class UsersController extends Controller
     {
         $q = trim((string) $request->query('q', ''));
 
-        $page = max((int) $request->query('page', 1), 1);
-        $perPage = min(max((int) $request->query('per_page', 10), 1), 100);
+        $page = max(1, (int) ($request->query('page', 1) ?? 1));
+        $perPage = min(max((int) ($request->query('per_page', 10) ?? 10), 1), 100);
 
         $paginator = User::query()
             ->when($q !== '', function ($query) use ($q) {

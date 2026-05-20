@@ -455,7 +455,7 @@ export function PaginationBar({
 }) {
   const pageSizeId = useId();
 
-  if (!shouldShowPagination(totalItems)) {
+  if (!shouldShowPagination(totalItems, pageSize)) {
     return null;
   }
 

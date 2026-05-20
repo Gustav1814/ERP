@@ -10,7 +10,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { fetchJson } from '@/src/lib/api';
+import { fetchAllPaginated } from '@/src/lib/pagination';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { type Company } from '@/src/data/companies';
 
@@ -44,9 +44,8 @@ export function CompaniesSyncProvider({ children, enabled }: { children: ReactNo
       setCompaniesLoaded(false);
     }
     try {
-      const json = await fetchJson('/api/v1/crm/companies?per_page=100');
-      const rawCompanies = Array.isArray(json?.data) ? json.data : [];
-      setCompanies(rawCompanies.map(hydrateCompany));
+      const rawCompanies = await fetchAllPaginated<Record<string, unknown>>('/api/v1/crm/companies?all=1');
+      setCompanies(rawCompanies.map((row) => hydrateCompany(row)));
     } catch {
       if (!silent && !CRM_OPTIONAL_MODE) {
         setCompanies([]);

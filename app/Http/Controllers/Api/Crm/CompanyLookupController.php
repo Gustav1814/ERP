@@ -59,11 +59,39 @@ class CompanyLookupController extends Controller
 
     public function index(Request $request)
     {
-        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
-        return Company::query()
+        $query = Company::query()
             ->with(['addresses', 'orders.detailRows', 'users.pickupAddresses'])
-            ->latest('id')
-            ->paginate($perPage);
+            ->latest('id');
+
+        if ($request->boolean('all')) {
+            $companies = $query->get();
+            $total = $companies->count();
+
+            return response()->json([
+                'data' => $companies,
+                'meta' => [
+                    'current_page' => 1,
+                    'last_page' => 1,
+                    'per_page' => $total,
+                    'total' => $total,
+                ],
+            ]);
+        }
+
+        $page = max(1, (int) ($request->input('page', 1) ?? 1));
+        $perPage = min(max((int) ($request->input('per_page', 10) ?? 10), 1), 500);
+
+        $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+
+        return response()->json([
+            'data' => $paginator->items(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
     }
 
     public function destroy(Company $company)

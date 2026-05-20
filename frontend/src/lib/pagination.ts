@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
+import { fetchJson } from '@/src/lib/api';
 
 export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 export type PageSizeOption = (typeof PAGE_SIZE_OPTIONS)[number];
 export const DEFAULT_PAGE_SIZE: PageSizeOption = 10;
 
-export function shouldShowPagination(totalItems: number): boolean {
-  return totalItems > DEFAULT_PAGE_SIZE;
+/** Max records per API request when bulk-loading paginated lists. */
+export const API_MAX_PER_PAGE = 500;
+
+export function shouldShowPagination(totalItems: number, pageSize: number = DEFAULT_PAGE_SIZE): boolean {
+  return totalItems > Math.max(1, pageSize);
 }
 
 export type PaginationMeta = {
@@ -17,7 +21,9 @@ export type PaginationMeta = {
 
 export function parsePaginationMeta(raw: unknown): PaginationMeta | null {
   if (!raw || typeof raw !== 'object') return null;
-  const meta = raw as Record<string, unknown>;
+  const source = raw as Record<string, unknown>;
+  const meta =
+    source.meta && typeof source.meta === 'object' ? (source.meta as Record<string, unknown>) : source;
   const currentPage = Number(meta.current_page);
   const lastPage = Number(meta.last_page);
   const perPage = Number(meta.per_page);
@@ -31,6 +37,54 @@ export function parsePaginationMeta(raw: unknown): PaginationMeta | null {
     per_page: Math.max(1, perPage),
     total: Math.max(0, total),
   };
+}
+
+function appendQueryParams(path: string, params: Record<string, string>): string {
+  const [pathname, search = ''] = path.split('?');
+  const qs = new URLSearchParams(search);
+  for (const [key, value] of Object.entries(params)) {
+    qs.set(key, value);
+  }
+  const query = qs.toString();
+  return query ? `${pathname}?${query}` : pathname;
+}
+
+/**
+ * Fetches every page from a paginated API endpoint and returns the combined `data` array.
+ * Supports both `{ data, meta }` envelopes and Laravel's top-level pagination fields.
+ */
+export async function fetchAllPaginated<T = unknown>(
+  path: string,
+  options?: { perPage?: number; maxPages?: number },
+): Promise<T[]> {
+  const perPage = Math.min(Math.max(options?.perPage ?? API_MAX_PER_PAGE, 1), API_MAX_PER_PAGE);
+  const maxPages = Math.max(options?.maxPages ?? 50, 1);
+  const all: T[] = [];
+  let page = 1;
+
+  while (page <= maxPages) {
+    const pagePath = appendQueryParams(path, {
+      page: String(page),
+      per_page: String(perPage),
+    });
+    const json = await fetchJson(pagePath);
+    const batch = Array.isArray(json?.data) ? (json.data as T[]) : [];
+    if (batch.length === 0) {
+      break;
+    }
+    all.push(...batch);
+    const meta = parsePaginationMeta(json);
+    if (meta != null) {
+      if (page >= meta.last_page) {
+        break;
+      }
+    } else if (batch.length < perPage) {
+      break;
+    }
+    page += 1;
+  }
+
+  return all;
 }
 
 export function normalizePageSize(value: number): PageSizeOption {

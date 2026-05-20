@@ -50,8 +50,8 @@ class ActivityLogsController extends Controller
             $query->where('created_at', '<=', $toTs);
         }
 
-        $page = max((int) $request->query('page', 1), 1);
-        $perPage = min(max((int) $request->query('per_page', 10), 1), 100);
+        $page = max(1, (int) ($request->query('page', 1) ?? 1));
+        $perPage = min(max((int) ($request->query('per_page', 10) ?? 10), 1), 100);
 
         $paginator = $query
             ->latest('id')
