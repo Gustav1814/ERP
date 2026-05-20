@@ -681,6 +681,22 @@ select.input-surface {
   background: color-mix(in srgb, var(--accent) 16%, #070a12);
 }
 
+.erp-columns-popover {
+  border: 1px solid color-mix(in srgb, var(--glass-border) 75%, var(--divider));
+  background: #ffffff;
+  background-color: #ffffff;
+  box-shadow:
+    0 22px 48px color-mix(in srgb, var(--card-shadow) 90%, rgba(0, 0, 0, 0.14)),
+    inset 0 1px 0 var(--card-shine);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-erp-theme="dark"] .erp-columns-popover {
+  background: #070a12;
+  background-color: #070a12;
+}
+
 /* ─── SCROLLBARS ─── */
 ::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
 ::-webkit-scrollbar { width: 5px; height: 5px; }

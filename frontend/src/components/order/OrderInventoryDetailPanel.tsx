@@ -18,6 +18,15 @@ import {
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import {
+  loadVisibleSummaryColumns,
+  nextSummarySortStack,
+  saveVisibleSummaryColumns,
+  sortSummaryRows,
+  type SummaryColumnId,
+  type SummarySortEntry,
+} from '@/src/lib/summaryTableColumns';
+import { SummaryTableColumnMenu } from '@/src/components/order/SummaryTableColumnMenu';
+import {
   isCarrierPickupBy,
   normalizePickupBy,
   pickupBySelectOptions,
@@ -1302,6 +1311,27 @@ export function OrderInventoryDetailPanel({
       }));
     });
   }, [deviceEntries, isSimpleInventoryView]);
+
+  const [visibleSummaryColumns, setVisibleSummaryColumns] = useState<Set<SummaryColumnId>>(() =>
+    new Set(loadVisibleSummaryColumns()),
+  );
+  const [summarySortStack, setSummarySortStack] = useState<SummarySortEntry[]>([]);
+
+  const isSummaryColumnVisible = (id: SummaryColumnId) => visibleSummaryColumns.has(id);
+
+  const handleSummaryColumnVisibilityChange = (next: Set<SummaryColumnId>) => {
+    setVisibleSummaryColumns(next);
+    saveVisibleSummaryColumns([...next]);
+  };
+
+  const handleSummarySortClick = (columnId: SummaryColumnId, shiftKey: boolean) => {
+    setSummarySortStack((prev) => nextSummarySortStack(prev, columnId, shiftKey));
+  };
+
+  const displayedSummaryRows = useMemo(
+    () => sortSummaryRows(summaryRows, summarySortStack),
+    [summaryRows, summarySortStack],
+  );
 
   const openSummaryRowModal = (deviceId: string, summaryIdx: number) => {
     const summary = deviceEntries.find((entry) => entry.id === deviceId)?.summaries[summaryIdx];
@@ -4014,10 +4044,17 @@ export function OrderInventoryDetailPanel({
         </div>
       )}
 
-      <div className="glass-card p-6">
-        <div className="flex items-center justify-between gap-3">
-          <p className="label-mono">Summary Table</p>
-          <div className="flex items-center gap-2">
+      <div className="glass-card overflow-visible p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="label-mono">Summary Table</p>
+            {!isSimpleInventoryView && summaryRows.length > 0 ? (
+              <p className="mt-1 text-[11px] text-muted">
+                Click column headers to sort. Hold Shift and click to sort by multiple columns.
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {summaryTableDirty ? (
               <button
                 type="button"
@@ -4059,6 +4096,21 @@ export function OrderInventoryDetailPanel({
             >
               Add Data
             </button>
+            {!isSimpleInventoryView && summaryRows.length > 0 ? (
+              <SummaryTableColumnMenu
+                visibleColumns={visibleSummaryColumns}
+                onChange={handleSummaryColumnVisibilityChange}
+              />
+            ) : null}
+            {!isSimpleInventoryView && summarySortStack.length > 0 ? (
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={() => setSummarySortStack([])}
+              >
+                Clear sort
+              </button>
+            ) : null}
           </div>
         </div>
         {summaryRows.length === 0 && simpleSummaryRows.length === 0 ? (
@@ -4213,36 +4265,179 @@ export function OrderInventoryDetailPanel({
             </table>
           </div>
         ) : (
-          <div ref={summaryTableWrapRef} className="mt-4 overflow-x-auto">
+          <div
+            ref={summaryTableWrapRef}
+            className="mt-4 overflow-x-auto rounded-xl border border-divider bg-card shadow-[inset_0_1px_0_var(--card-shine)]"
+          >
             <table className="w-full min-w-[2140px] border-collapse text-sm">
-              <thead className="bg-subtle/60">
+              <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--divider)]">
                 <tr>
                   <Th>{' '}</Th>
-                  <Th>Type</Th>
-                  <Th>Order ID</Th>
-                  <Th>Location</Th>
-                  <Th>Serial</Th>
-                  <Th>Model</Th>
-                  <Th>Processor</Th>
-                  <Th>GPU</Th>
-                  <Th>RAM</Th>
-                  <Th>Storage</Th>
-                  <Th>OS</Th>
-                  <Th>Battery</Th>
-                  <Th>Display</Th>
-                  <Th>Touch</Th>
-                  <Th>Grade</Th>
-                  <Th>Data Wipe</Th>
-                  <Th>Wipe Date</Th>
-                  <Th>HDD Model</Th>
-                  <Th>HDD Serial</Th>
-                  <Th>Next Step</Th>
-                  <Th>Notes</Th>
+                  {isSummaryColumnVisible('type') ? (
+                    <SortableSummaryTh
+                      columnId="type"
+                      label="Type"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('order_id') ? (
+                    <SortableSummaryTh
+                      columnId="order_id"
+                      label="Order ID"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('location') ? (
+                    <SortableSummaryTh
+                      columnId="location"
+                      label="Location"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('serial_number') ? (
+                    <SortableSummaryTh
+                      columnId="serial_number"
+                      label="Serial"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('model_type') ? (
+                    <SortableSummaryTh
+                      columnId="model_type"
+                      label="Model"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('processor') ? (
+                    <SortableSummaryTh
+                      columnId="processor"
+                      label="Processor"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('gpu') ? (
+                    <SortableSummaryTh
+                      columnId="gpu"
+                      label="GPU"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('ram') ? (
+                    <SortableSummaryTh
+                      columnId="ram"
+                      label="RAM"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('storage') ? (
+                    <SortableSummaryTh
+                      columnId="storage"
+                      label="Storage"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('os') ? (
+                    <SortableSummaryTh
+                      columnId="os"
+                      label="OS"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('battery_health') ? (
+                    <SortableSummaryTh
+                      columnId="battery_health"
+                      label="Battery"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('display') ? (
+                    <SortableSummaryTh
+                      columnId="display"
+                      label="Display"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('touch') ? (
+                    <SortableSummaryTh
+                      columnId="touch"
+                      label="Touch"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('cosmetic_condition_grade') ? (
+                    <SortableSummaryTh
+                      columnId="cosmetic_condition_grade"
+                      label="Grade"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('data_wipe_enabled') ? (
+                    <SortableSummaryTh
+                      columnId="data_wipe_enabled"
+                      label="Data Wipe"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('data_wipe_calendar') ? (
+                    <SortableSummaryTh
+                      columnId="data_wipe_calendar"
+                      label="Wipe Date"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('hdd_model') ? (
+                    <SortableSummaryTh
+                      columnId="hdd_model"
+                      label="HDD Model"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('hdd_serial_number') ? (
+                    <SortableSummaryTh
+                      columnId="hdd_serial_number"
+                      label="HDD Serial"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('next_step') ? (
+                    <SortableSummaryTh
+                      columnId="next_step"
+                      label="Next Step"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('notes') ? (
+                    <SortableSummaryTh
+                      columnId="notes"
+                      label="Notes"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
                   <Th>Actions</Th>
                 </tr>
               </thead>
               <tbody>
-                {summaryRows.map((row) => {
+                {displayedSummaryRows.map((row) => {
                   const isEditing = editingSummaryRowKey === row.key;
                   const s = row.summary;
                   const rowUnknown = settingsInventoryResolved && inventoryAnalysis.unknownRowKeys.has(row.key);
@@ -4271,118 +4466,361 @@ export function OrderInventoryDetailPanel({
                           <PencilLine size={14} aria-hidden />
                         </button>
                       </Td>
-                      <Td>
-                        {isEditing ? (
-                          deviceTypeOptions.length > 0 ? (
+                      {isSummaryColumnVisible('type') ? (
+                        <Td>
+                          {isEditing ? (
+                            deviceTypeOptions.length > 0 ? (
+                              <select
+                                className="input-surface min-w-[140px]"
+                                value={typeSelectValue}
+                                onChange={(e) =>
+                                  patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                    device_type: e.target.value,
+                                  })
+                                }
+                              >
+                                <option value="">—</option>
+                                {typeSelectValue && !deviceTypeOptions.includes(typeSelectValue) ? (
+                                  <option value={typeSelectValue}>{typeSelectValue}</option>
+                                ) : null}
+                                {deviceTypeOptions.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                className="input-surface min-w-[140px]"
+                                value={s.device_type}
+                                onChange={(e) =>
+                                  patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                    device_type: e.target.value,
+                                  })
+                                }
+                              />
+                            )
+                          ) : (
+                            <>
+                              <div className={cn('font-medium', rowUnknown && 'text-rose')}>
+                                {row.inventoryType || '—'}
+                              </div>
+                              {rowUnknown ? (
+                                <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose">
+                                  Not in ERP
+                                </p>
+                              ) : null}
+                            </>
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('order_id') ? (
+                        <Td>
+                          {isEditing ? (
+                            <SummaryOrderIdField
+                              orderId={s.order_id}
+                              sourceOrderId={String(order.source_order_id ?? '')}
+                              onChange={(next) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { order_id: next })
+                              }
+                            />
+                          ) : (
+                            <span className="font-mono text-sm text-fg">{s.order_id || '—'}</span>
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('location') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[140px]"
+                              value={s.location}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { location: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.location || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('serial_number') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[140px]"
+                              value={s.serial_number}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { serial_number: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.serial_number || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('model_type') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[140px]"
+                              value={s.model_type}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { model_type: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.model_type || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('processor') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[140px]"
+                              value={s.processor}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { processor: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.processor || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('gpu') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[140px]"
+                              value={s.gpu}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { gpu: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.gpu || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('ram') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[100px]"
+                              value={s.ram}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { ram: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.ram || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('storage') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[120px]"
+                              value={s.storage}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { storage: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.storage || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('os') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[120px]"
+                              value={s.os}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { os: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.os || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('battery_health') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[120px]"
+                              value={s.battery_health}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { battery_health: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.battery_health || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('display') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[120px]"
+                              value={s.display}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { display: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.display || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('touch') ? (
+                        <Td>
+                          {isEditing ? (
                             <select
-                              className="input-surface min-w-[140px]"
-                              value={typeSelectValue}
+                              className="input-surface w-[90px]"
+                              value={s.touch}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { touch: e.target.value })
+                              }
+                            >
+                              <option value="Yes">Yes</option>
+                              <option value="No">No</option>
+                            </select>
+                          ) : (
+                            s.touch || 'No'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('cosmetic_condition_grade') ? (
+                        <Td>
+                          {isEditing ? (
+                            <select
+                              className="input-surface w-[90px]"
+                              value={s.cosmetic_condition_grade}
                               onChange={(e) =>
                                 patchDeviceSummary(row.deviceId, row.summaryIdx, {
-                                  device_type: e.target.value,
+                                  cosmetic_condition_grade: e.target.value,
                                 })
                               }
                             >
-                              <option value="">—</option>
-                              {typeSelectValue && !deviceTypeOptions.includes(typeSelectValue) ? (
-                                <option value={typeSelectValue}>{typeSelectValue}</option>
-                              ) : null}
-                              {deviceTypeOptions.map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
+                              <option value="">-</option>
+                              {cosmeticGradeOptions.map((gradeOption) => (
+                                <option key={gradeOption} value={gradeOption}>
+                                  {gradeOption}
                                 </option>
                               ))}
                             </select>
                           ) : (
-                            <input
-                              className="input-surface min-w-[140px]"
-                              value={s.device_type}
+                            s.cosmetic_condition_grade || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('data_wipe_enabled') ? (
+                        <Td>
+                          {isEditing ? (
+                            <select
+                              className="input-surface w-[90px]"
+                              value={s.data_wipe_enabled ? 'Yes' : 'No'}
                               onChange={(e) =>
                                 patchDeviceSummary(row.deviceId, row.summaryIdx, {
-                                  device_type: e.target.value,
+                                  data_wipe_enabled: e.target.value === 'Yes',
+                                })
+                              }
+                            >
+                              <option value="No">No</option>
+                              <option value="Yes">Yes</option>
+                            </select>
+                          ) : (
+                            s.data_wipe_enabled ? 'Yes' : 'No'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('data_wipe_calendar') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              type="date"
+                              className="input-surface w-[140px]"
+                              value={s.data_wipe_calendar}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                  data_wipe_calendar: e.target.value,
                                 })
                               }
                             />
-                          )
-                        ) : (
-                          <>
-                            <div className={cn('font-medium', rowUnknown && 'text-rose')}>
-                              {row.inventoryType || '—'}
-                            </div>
-                            {rowUnknown ? (
-                              <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose">
-                                Not in ERP
-                              </p>
-                            ) : null}
-                          </>
-                        )}
-                      </Td>
-                      <Td>
-                        {isEditing ? (
-                          <SummaryOrderIdField
-                            orderId={s.order_id}
-                            sourceOrderId={String(order.source_order_id ?? '')}
-                            onChange={(next) =>
-                              patchDeviceSummary(row.deviceId, row.summaryIdx, { order_id: next })
-                            }
-                          />
-                        ) : (
-                          <span className="font-mono text-sm text-fg">{s.order_id || '—'}</span>
-                        )}
-                      </Td>
-                      <Td>{isEditing ? <input className="input-surface w-[140px]" value={s.location} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { location: e.target.value })} /> : s.location || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[140px]" value={s.serial_number} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { serial_number: e.target.value })} /> : s.serial_number || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[140px]" value={s.model_type} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { model_type: e.target.value })} /> : s.model_type || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[140px]" value={s.processor} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { processor: e.target.value })} /> : s.processor || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[140px]" value={s.gpu} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { gpu: e.target.value })} /> : s.gpu || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[100px]" value={s.ram} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { ram: e.target.value })} /> : s.ram || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[120px]" value={s.storage} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { storage: e.target.value })} /> : s.storage || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[120px]" value={s.os} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { os: e.target.value })} /> : s.os || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[120px]" value={s.battery_health} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { battery_health: e.target.value })} /> : s.battery_health || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[120px]" value={s.display} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { display: e.target.value })} /> : s.display || '—'}</Td>
-                      <Td>
-                        {isEditing ? (
-                          <select className="input-surface w-[90px]" value={s.touch} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { touch: e.target.value })}>
-                            <option value="Yes">Yes</option>
-                            <option value="No">No</option>
-                          </select>
-                        ) : (s.touch || 'No')}
-                      </Td>
-                      <Td>
-                        {isEditing ? (
-                          <select className="input-surface w-[90px]" value={s.cosmetic_condition_grade} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { cosmetic_condition_grade: e.target.value })}>
-                            <option value="">-</option>
-                            {cosmeticGradeOptions.map((gradeOption) => (
-                              <option key={gradeOption} value={gradeOption}>{gradeOption}</option>
-                            ))}
-                          </select>
-                        ) : (s.cosmetic_condition_grade || '—')}
-                      </Td>
-                      <Td>
-                        {isEditing ? (
-                          <select className="input-surface w-[90px]" value={s.data_wipe_enabled ? 'Yes' : 'No'} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { data_wipe_enabled: e.target.value === 'Yes' })}>
-                            <option value="No">No</option>
-                            <option value="Yes">Yes</option>
-                          </select>
-                        ) : (s.data_wipe_enabled ? 'Yes' : 'No')}
-                      </Td>
-                      <Td>{isEditing ? <input type="date" className="input-surface w-[140px]" value={s.data_wipe_calendar} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { data_wipe_calendar: e.target.value })} /> : s.data_wipe_calendar || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[130px]" value={s.hdd_model} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { hdd_model: e.target.value })} /> : s.hdd_model || '—'}</Td>
-                      <Td>{isEditing ? <input className="input-surface w-[130px]" value={s.hdd_serial_number} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { hdd_serial_number: e.target.value })} /> : s.hdd_serial_number || '—'}</Td>
-                      <Td>
-                        {isEditing ? (
-                          <NextStepMultiSelect
-                            value={s.next_step}
-                            options={nextStepOptions}
-                            onChange={(next) =>
-                              patchDeviceSummary(row.deviceId, row.summaryIdx, { next_step: next })
-                            }
-                          />
-                        ) : (
-                          <NextStepPreview value={s.next_step} />
-                        )}
-                      </Td>
-                      <Td>{isEditing ? <input className="input-surface w-[180px]" value={s.notes} onChange={(e) => patchDeviceSummary(row.deviceId, row.summaryIdx, { notes: e.target.value })} /> : s.notes || '—'}</Td>
+                          ) : (
+                            s.data_wipe_calendar || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('hdd_model') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[130px]"
+                              value={s.hdd_model}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { hdd_model: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.hdd_model || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('hdd_serial_number') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[130px]"
+                              value={s.hdd_serial_number}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                  hdd_serial_number: e.target.value,
+                                })
+                              }
+                            />
+                          ) : (
+                            s.hdd_serial_number || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('next_step') ? (
+                        <Td>
+                          {isEditing ? (
+                            <NextStepMultiSelect
+                              value={s.next_step}
+                              options={nextStepOptions}
+                              onChange={(next) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { next_step: next })
+                              }
+                            />
+                          ) : (
+                            <NextStepPreview value={s.next_step} />
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('notes') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[180px]"
+                              value={s.notes}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { notes: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.notes || '—'
+                          )}
+                        </Td>
+                      ) : null}
                       <Td>
                         {isEditing ? (
                           <div className="flex gap-2">
@@ -4772,6 +5210,48 @@ function SummaryOrderIdField({
         aria-label="Order line number (digits only)"
       />
     </div>
+  );
+}
+
+function SortableSummaryTh({
+  columnId,
+  label,
+  sortStack,
+  onSort,
+  className,
+}: {
+  columnId: SummaryColumnId;
+  label: string;
+  sortStack: SummarySortEntry[];
+  onSort: (columnId: SummaryColumnId, shiftKey: boolean) => void;
+  className?: string;
+}) {
+  const entry = sortStack.find((item) => item.id === columnId);
+  const sortOrder = entry ? sortStack.findIndex((item) => item.id === columnId) + 1 : null;
+  return (
+    <th
+      className={cn(
+        'whitespace-nowrap px-6 py-3.5 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-muted',
+        className,
+      )}
+    >
+      <button
+        type="button"
+        className="inline-flex max-w-full items-center gap-1 rounded-md text-left transition-colors hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+        onClick={(event) => onSort(columnId, event.shiftKey)}
+        title="Click to sort. Shift+click to add another sort column."
+      >
+        <span>{label}</span>
+        {entry ? (
+          <span className="inline-flex items-center gap-0.5 rounded-md bg-accent/10 px-1 py-0.5 tabular-nums text-accent">
+            {entry.direction === 'asc' ? '↑' : '↓'}
+            {sortStack.length > 1 && sortOrder != null ? (
+              <span className="text-[9px] font-bold opacity-80">{sortOrder}</span>
+            ) : null}
+          </span>
+        ) : null}
+      </button>
+    </th>
   );
 }
 

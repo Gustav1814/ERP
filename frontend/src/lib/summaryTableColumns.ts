@@ -1,0 +1,208 @@
+export type SummaryColumnId =
+  | 'type'
+  | 'order_id'
+  | 'location'
+  | 'serial_number'
+  | 'model_type'
+  | 'processor'
+  | 'gpu'
+  | 'ram'
+  | 'storage'
+  | 'os'
+  | 'battery_health'
+  | 'display'
+  | 'touch'
+  | 'cosmetic_condition_grade'
+  | 'data_wipe_enabled'
+  | 'data_wipe_calendar'
+  | 'hdd_model'
+  | 'hdd_serial_number'
+  | 'next_step'
+  | 'notes';
+
+export type SummarySortDirection = 'asc' | 'desc';
+
+export type SummarySortEntry = {
+  id: SummaryColumnId;
+  direction: SummarySortDirection;
+};
+
+export type SummaryRowSortSource = {
+  inventoryType: string;
+  summary: {
+    order_id: string;
+    location: string;
+    device_type: string;
+    serial_number: string;
+    model_type: string;
+    processor: string;
+    gpu: string;
+    ram: string;
+    storage: string;
+    os: string;
+    battery_health: string;
+    display: string;
+    touch: string;
+    cosmetic_condition_grade: string;
+    notes: string;
+    data_wipe_enabled: boolean;
+    data_wipe_calendar: string;
+    hdd_model: string;
+    hdd_serial_number: string;
+    next_step: string;
+  };
+};
+
+export const SUMMARY_TABLE_COLUMNS: {
+  id: SummaryColumnId;
+  label: string;
+  defaultVisible: boolean;
+}[] = [
+  { id: 'type', label: 'Type', defaultVisible: true },
+  { id: 'order_id', label: 'Order ID', defaultVisible: true },
+  { id: 'location', label: 'Location', defaultVisible: true },
+  { id: 'serial_number', label: 'Serial', defaultVisible: true },
+  { id: 'model_type', label: 'Model', defaultVisible: true },
+  { id: 'processor', label: 'Processor', defaultVisible: true },
+  { id: 'gpu', label: 'GPU', defaultVisible: true },
+  { id: 'ram', label: 'RAM', defaultVisible: true },
+  { id: 'storage', label: 'Storage', defaultVisible: true },
+  { id: 'os', label: 'OS', defaultVisible: true },
+  { id: 'battery_health', label: 'Battery', defaultVisible: true },
+  { id: 'display', label: 'Display', defaultVisible: true },
+  { id: 'touch', label: 'Touch', defaultVisible: true },
+  { id: 'cosmetic_condition_grade', label: 'Grade', defaultVisible: true },
+  { id: 'data_wipe_enabled', label: 'Data Wipe', defaultVisible: true },
+  { id: 'data_wipe_calendar', label: 'Wipe Date', defaultVisible: true },
+  { id: 'hdd_model', label: 'HDD Model', defaultVisible: true },
+  { id: 'hdd_serial_number', label: 'HDD Serial', defaultVisible: true },
+  { id: 'next_step', label: 'Next Step', defaultVisible: true },
+  { id: 'notes', label: 'Notes', defaultVisible: true },
+];
+
+const STORAGE_KEY = 'erp_detailed_summary_visible_columns';
+
+export const DEFAULT_VISIBLE_SUMMARY_COLUMNS: SummaryColumnId[] = SUMMARY_TABLE_COLUMNS.filter(
+  (c) => c.defaultVisible,
+).map((c) => c.id);
+
+export function loadVisibleSummaryColumns(): SummaryColumnId[] {
+  if (typeof window === 'undefined') return [...DEFAULT_VISIBLE_SUMMARY_COLUMNS];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [...DEFAULT_VISIBLE_SUMMARY_COLUMNS];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [...DEFAULT_VISIBLE_SUMMARY_COLUMNS];
+    const allowed = new Set(SUMMARY_TABLE_COLUMNS.map((c) => c.id));
+    const filtered = parsed.filter((id): id is SummaryColumnId => typeof id === 'string' && allowed.has(id as SummaryColumnId));
+    return filtered.length > 0 ? filtered : [...DEFAULT_VISIBLE_SUMMARY_COLUMNS];
+  } catch {
+    return [...DEFAULT_VISIBLE_SUMMARY_COLUMNS];
+  }
+}
+
+export function saveVisibleSummaryColumns(ids: SummaryColumnId[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    /* ignore */
+  }
+}
+
+function sortableText(value: unknown): string {
+  if (value == null) return '';
+  if (typeof value === 'boolean') return value ? '1' : '0';
+  return String(value).trim().toLowerCase();
+}
+
+export function summaryCellSortValue(row: SummaryRowSortSource, columnId: SummaryColumnId): string {
+  const s = row.summary;
+  switch (columnId) {
+    case 'type':
+      return sortableText(row.inventoryType || s.device_type);
+    case 'order_id':
+      return sortableText(s.order_id);
+    case 'location':
+      return sortableText(s.location);
+    case 'serial_number':
+      return sortableText(s.serial_number);
+    case 'model_type':
+      return sortableText(s.model_type);
+    case 'processor':
+      return sortableText(s.processor);
+    case 'gpu':
+      return sortableText(s.gpu);
+    case 'ram':
+      return sortableText(s.ram);
+    case 'storage':
+      return sortableText(s.storage);
+    case 'os':
+      return sortableText(s.os);
+    case 'battery_health':
+      return sortableText(s.battery_health);
+    case 'display':
+      return sortableText(s.display);
+    case 'touch':
+      return sortableText(s.touch);
+    case 'cosmetic_condition_grade':
+      return sortableText(s.cosmetic_condition_grade);
+    case 'data_wipe_enabled':
+      return sortableText(s.data_wipe_enabled);
+    case 'data_wipe_calendar':
+      return sortableText(s.data_wipe_calendar);
+    case 'hdd_model':
+      return sortableText(s.hdd_model);
+    case 'hdd_serial_number':
+      return sortableText(s.hdd_serial_number);
+    case 'next_step':
+      return sortableText(s.next_step);
+    case 'notes':
+      return sortableText(s.notes);
+    default:
+      return '';
+  }
+}
+
+function compareText(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+export function sortSummaryRows<T extends SummaryRowSortSource>(rows: T[], stack: SummarySortEntry[]): T[] {
+  if (stack.length === 0) return rows;
+  return [...rows].sort((left, right) => {
+    for (const entry of stack) {
+      const a = summaryCellSortValue(left, entry.id);
+      const b = summaryCellSortValue(right, entry.id);
+      const cmp = compareText(a, b);
+      if (cmp !== 0) return entry.direction === 'asc' ? cmp : -cmp;
+    }
+    return 0;
+  });
+}
+
+export function nextSummarySortStack(
+  stack: SummarySortEntry[],
+  columnId: SummaryColumnId,
+  shiftKey: boolean,
+): SummarySortEntry[] {
+  const index = stack.findIndex((entry) => entry.id === columnId);
+  if (!shiftKey) {
+    if (index === -1) return [{ id: columnId, direction: 'asc' }];
+    const current = stack[index];
+    if (stack.length === 1 && current.direction === 'asc') {
+      return [{ id: columnId, direction: 'desc' }];
+    }
+    if (stack.length === 1 && current.direction === 'desc') {
+      return [];
+    }
+    return [{ id: columnId, direction: 'asc' }];
+  }
+  if (index === -1) return [...stack, { id: columnId, direction: 'asc' }];
+  const current = stack[index];
+  if (current.direction === 'asc') {
+    return stack.map((entry, i) => (i === index ? { ...entry, direction: 'desc' } : entry));
+  }
+  return stack.filter((_, i) => i !== index);
+}
