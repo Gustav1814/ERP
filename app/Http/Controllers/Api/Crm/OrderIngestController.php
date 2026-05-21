@@ -122,6 +122,7 @@ class OrderIngestController extends Controller
                 'inventory_detail.summary' => ['nullable', 'array'],
                 'inventory_detail.summary.order_id' => ['nullable', 'string'],
                 'inventory_detail.summary.location' => ['nullable', 'string'],
+                'inventory_detail.summary.part_number' => ['nullable', 'string'],
                 'inventory_detail.summary.device_type' => ['nullable', 'string'],
                 'inventory_detail.summary.serial_number' => ['nullable', 'string'],
                 'inventory_detail.summary.model_type' => ['nullable', 'string'],
@@ -136,7 +137,7 @@ class OrderIngestController extends Controller
                 'inventory_detail.summary.cosmetic_condition_grade' => ['nullable', 'string'],
                 'inventory_detail.summary.notes' => ['nullable', 'string'],
                 'inventory_detail.summary.data_wipe_enabled' => ['nullable', 'boolean'],
-                'inventory_detail.summary.data_wipe_calendar' => ['nullable', 'date'],
+                'inventory_detail.summary.data_wipe_calendar' => ['nullable', 'string', 'max:64'],
                 'inventory_detail.summary.hdd_model' => ['nullable', 'string'],
                 'inventory_detail.summary.hdd_serial_number' => ['nullable', 'string'],
                 'inventory_detail.summary.next_step' => ['nullable', 'string'],
@@ -146,6 +147,7 @@ class OrderIngestController extends Controller
                 'inventory_detail.devices.*.summary' => ['nullable', 'array'],
                 'inventory_detail.devices.*.summary.order_id' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.location' => ['nullable', 'string'],
+                'inventory_detail.devices.*.summary.part_number' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.device_type' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.serial_number' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.model_type' => ['nullable', 'string'],
@@ -160,7 +162,7 @@ class OrderIngestController extends Controller
                 'inventory_detail.devices.*.summary.cosmetic_condition_grade' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.notes' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.data_wipe_enabled' => ['nullable', 'boolean'],
-                'inventory_detail.devices.*.summary.data_wipe_calendar' => ['nullable', 'date'],
+                'inventory_detail.devices.*.summary.data_wipe_calendar' => ['nullable', 'string', 'max:64'],
                 'inventory_detail.devices.*.summary.hdd_model' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.hdd_serial_number' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.next_step' => ['nullable', 'string'],
@@ -259,6 +261,7 @@ class OrderIngestController extends Controller
             $summaryFields = [
                 'order_id',
                 'location',
+                'part_number',
                 'device_type',
                 'serial_number',
                 'model_type',
@@ -1277,10 +1280,96 @@ class OrderIngestController extends Controller
             ? (bool) $incomingSummary['data_wipe_enabled']
             : (bool) ($existingSummary['data_wipe_enabled'] ?? false);
         $normalizedSummary['data_wipe_calendar'] = array_key_exists('data_wipe_calendar', $incomingSummary)
-            ? ($incomingSummary['data_wipe_calendar'] ?: null)
-            : ($existingSummary['data_wipe_calendar'] ?? null);
+            ? $this->normalizeWipeCalendarDate($incomingSummary['data_wipe_calendar'] ?? null)
+            : $this->normalizeWipeCalendarDate($existingSummary['data_wipe_calendar'] ?? null);
 
         return $normalizedSummary;
+    }
+
+    /**
+     * Accept Excel / US datetime strings and store as Y-m-d for summary wipe dates.
+     */
+    private function normalizeWipeCalendarDate(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $s = trim((string) $value);
+        if ($s === '') {
+            return null;
+        }
+
+        $iso = $this->isoDateFromParts($s);
+        if ($iso !== null) {
+            return $iso;
+        }
+
+        if (preg_match(
+            '/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:AM|PM))?)?/i',
+            $s,
+            $m
+        )) {
+            $year = (int) $m[3];
+            if ($year < 100) {
+                $year += $year < 50 ? 2000 : 1900;
+            }
+            $iso = $this->isoDateFromParts(sprintf('%d-%d-%d', $year, (int) $m[1], (int) $m[2]));
+            if ($iso !== null) {
+                return $iso;
+            }
+        }
+
+        if (is_numeric($s) && (float) $s >= 30000) {
+            $unix = (int) round(((float) $s - 25569) * 86400);
+
+            return gmdate('Y-m-d', $unix) ?: null;
+        }
+
+        $ts = strtotime($s);
+        if ($ts !== false) {
+            $formatted = date('Y-m-d', $ts);
+            $y = (int) date('Y', $ts);
+            if ($y >= 1980 && $y <= 2100 && $formatted !== '1900-01-18') {
+                return $formatted;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  string  $yearMonthDay  "Y-M-D" numeric parts (may be Y-D-M from bad legacy imports)
+     */
+    private function isoDateFromParts(string $yearMonthDay): ?string
+    {
+        if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $yearMonthDay, $m)) {
+            $y = (int) $m[1];
+            $a = (int) $m[2];
+            $b = (int) $m[3];
+            if ($y < 1980 || $y > 2100) {
+                return null;
+            }
+            $month = $a;
+            $day = $b;
+            if ($a > 12 && $b >= 1 && $b <= 12) {
+                $day = $a;
+                $month = $b;
+            } elseif ($b > 12 && $a >= 1 && $a <= 12) {
+                $month = $a;
+                $day = $b;
+            }
+            if ($month < 1 || $month > 12 || $day < 1 || $day > 31) {
+                return null;
+            }
+
+            return sprintf('%04d-%02d-%02d', $y, $month, $day);
+        }
+
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $yearMonthDay, $m)) {
+            return $this->isoDateFromParts(sprintf('%d-%d-%d', (int) $m[1], (int) $m[2], (int) $m[3]));
+        }
+
+        return null;
     }
 
     private function buildManualPayload(

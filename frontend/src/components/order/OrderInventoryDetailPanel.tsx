@@ -19,6 +19,13 @@ import {
 import { cn } from '@/src/lib/utils';
 import { isLaptopInventoryType } from '@/src/lib/isLaptopInventoryType';
 import {
+  formatSummaryWipeDate,
+  groupSummaryCsvRows,
+  normalizeWipeCalendarValue,
+  parseSummaryCsvImport,
+} from '@/src/lib/summaryCsvImport';
+import { tracksForServices, type InhouseStatusTrack } from '@/src/lib/inhouseServiceTracks';
+import {
   loadVisibleSummaryColumns,
   nextSummarySortStack,
   saveVisibleSummaryColumns,
@@ -69,8 +76,6 @@ function orderIdSuffixDigitsOnly(s: string): string {
   return String(s ?? '').replace(/\D/g, '');
 }
 
-type InhouseStatusTrack = 'data_wipe' | 'physical_destruction' | 'buyback';
-
 type StatusActivityEntry = {
   status: ErpOrderStatus | null;
   updatedAt: string | null;
@@ -83,38 +88,6 @@ const INHOUSE_STATUS_TRACKS: Array<{ key: InhouseStatusTrack; label: string }> =
   { key: 'physical_destruction', label: 'Physical Destruction' },
   { key: 'buyback', label: 'Buyback' },
 ];
-
-function trackForServiceLabel(label: string): InhouseStatusTrack | null {
-  const n = String(label ?? '').trim().toLowerCase();
-  if (!n) return null;
-  if (n.includes('data wipe') || n.includes('datawipe') || n.includes('data_wipe') || n.includes('wipe')) {
-    return 'data_wipe';
-  }
-  if (n.includes('buyback') || n.includes('buy back') || n.includes('buy-back')) {
-    return 'buyback';
-  }
-  if (
-    n.includes('physical')
-    || n.includes('destruction')
-    || n.includes('destroy')
-    || n.includes('hardkill')
-    || n.includes('hard kill')
-    || n.includes('shred')
-    || n.includes('recycle')
-  ) {
-    return 'physical_destruction';
-  }
-  return null;
-}
-
-function tracksForServices(services: string[]): Set<InhouseStatusTrack> {
-  const out = new Set<InhouseStatusTrack>();
-  for (const service of services) {
-    const track = trackForServiceLabel(service);
-    if (track) out.add(track);
-  }
-  return out;
-}
 
 const INHOUSE_STATUS_VALUES = new Set<string>([
   'data_wipe_scheduled',
@@ -631,6 +604,7 @@ export function OrderInventoryDetailPanel({
     'inventory_number',
     'order_id',
     'location',
+    'part_number',
     'serial_number',
     'model_type',
     'processor',
@@ -655,6 +629,7 @@ export function OrderInventoryDetailPanel({
   type SummaryFormState = {
     order_id: string;
     location: string;
+    part_number: string;
     device_type: string;
     serial_number: string;
     model_type: string;
@@ -712,6 +687,7 @@ export function OrderInventoryDetailPanel({
   const makeSummaryState = (summary: Record<string, any> = {}, fallbackOrderId = '', fallbackType = ''): SummaryFormState => ({
     order_id: String((summary.order_id ?? fallbackOrderId)).trim(),
     location: String(summary.location ?? '').trim(),
+    part_number: String(summary.part_number ?? '').trim(),
     device_type: String(summary.device_type ?? fallbackType).trim(),
     serial_number: String(summary.serial_number ?? '').trim(),
     model_type: String(summary.model_type ?? '').trim(),
@@ -726,7 +702,7 @@ export function OrderInventoryDetailPanel({
     cosmetic_condition_grade: String(summary.cosmetic_condition_grade ?? '').trim(),
     notes: String(summary.notes ?? '').trim(),
     data_wipe_enabled: Boolean(summary.data_wipe_enabled ?? false),
-    data_wipe_calendar: String(summary.data_wipe_calendar ?? '').trim(),
+    data_wipe_calendar: normalizeWipeCalendarValue(String(summary.data_wipe_calendar ?? '')),
     hdd_model: String(summary.hdd_model ?? '').trim(),
     hdd_serial_number: String(summary.hdd_serial_number ?? '').trim(),
     next_step: String(summary.next_step ?? '').trim(),
@@ -1039,42 +1015,13 @@ export function OrderInventoryDetailPanel({
     parseRoughSummaryLines(inventoryDetail as Record<string, unknown>),
   );
 
-  const parseCsvRow = (line: string): string[] => {
-    const result: string[] = [];
-    let current = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i += 1) {
-      const ch = line[i];
-      if (ch === '"') {
-        const next = line[i + 1];
-        if (inQuotes && next === '"') {
-          current += '"';
-          i += 1;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if (ch === ',' && !inQuotes) {
-        result.push(current.trim());
-        current = '';
-      } else {
-        current += ch;
-      }
-    }
-    result.push(current.trim());
-    return result.map((value) => value.replace(/^"|"$/g, '').trim());
-  };
-
-  const asBoolean = (value: string) => {
-    const v = value.trim().toLowerCase();
-    return v === '1' || v === 'true' || v === 'yes' || v === 'y';
-  };
-
   const handleDownloadCsvTemplate = () => {
     const sampleLine = [
       'Laptop',
       '1',
       String(order.source_order_id ?? ''),
       '',
+      '5DD33UP#ABA',
       '',
       '',
       '',
@@ -1113,77 +1060,45 @@ export function OrderInventoryDetailPanel({
     setInventorySaveOk('');
     try {
       const text = await file.text();
-      const lines = text
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line !== '');
-      if (lines.length < 2) {
-        throw new Error('CSV is empty. Please use the ERP template.');
-      }
-      const headerRow = parseCsvRow(lines[0]).map((header) => header.toLowerCase());
-      const headerIndex = new Map<string, number>();
-      headerRow.forEach((header, idx) => headerIndex.set(header, idx));
-      const requiredHeaders = ['inventory_type', 'inventory_number'];
-      const missing = requiredHeaders.filter((header) => !headerIndex.has(header));
-      if (missing.length > 0) {
-        throw new Error(`Missing CSV columns: ${missing.join(', ')}`);
-      }
-
-      const grouped = new Map<string, { inventory_type: string; summaries: SummaryFormState[] }>();
-      for (let i = 1; i < lines.length; i += 1) {
-        const columns = parseCsvRow(lines[i]);
-        const get = (key: string) => {
-          const idx = headerIndex.get(key);
-          return idx == null ? '' : String(columns[idx] ?? '').trim();
-        };
-        const inventoryType = get('inventory_type');
-        if (!inventoryType) continue;
-        const summary: SummaryFormState = {
-          order_id: get('order_id') || String(order.source_order_id ?? ''),
-          location: get('location'),
-          device_type: inventoryType,
-          serial_number: get('serial_number'),
-          model_type: get('model_type'),
-          processor: get('processor'),
-          gpu: get('gpu'),
-          ram: get('ram'),
-          storage: get('storage'),
-          os: get('os'),
-          battery_health: get('battery_health'),
-          display: get('display'),
-          touch: get('touch') || 'No',
-          cosmetic_condition_grade: get('cosmetic_condition_grade'),
-          notes: get('notes'),
-          data_wipe_enabled: asBoolean(get('data_wipe_enabled')),
-          data_wipe_calendar: get('data_wipe_calendar'),
-          hdd_model: get('hdd_model'),
-          hdd_serial_number: get('hdd_serial_number'),
-          next_step: get('next_step'),
-        };
-        const key = inventoryType.toLowerCase();
-        const existing = grouped.get(key);
-        if (existing) {
-          existing.summaries.push(summary);
-        } else {
-          grouped.set(key, { inventory_type: inventoryType, summaries: [summary] });
-        }
-      }
-
-      const nextEntries: InventoryDeviceEntry[] = Array.from(grouped.values()).map((group, idx) => ({
+      const { format, rows } = parseSummaryCsvImport(text, String(order.source_order_id ?? ''));
+      const groups = groupSummaryCsvRows(rows);
+      const nextEntries: InventoryDeviceEntry[] = groups.map((group, idx) => ({
         id: `device-csv-${Date.now()}-${idx + 1}`,
         inventory_type: group.inventory_type,
         inventory_number: String(group.summaries.length),
-        summaries: group.summaries,
+        summaries: group.summaries.map((row) => ({
+          order_id: row.order_id,
+          location: row.location,
+          part_number: row.part_number,
+          device_type: row.device_type,
+          serial_number: row.serial_number,
+          model_type: row.model_type,
+          processor: row.processor,
+          gpu: row.gpu,
+          ram: row.ram,
+          storage: row.storage,
+          os: row.os,
+          battery_health: row.battery_health,
+          display: row.display,
+          touch: row.touch || 'No',
+          cosmetic_condition_grade: row.cosmetic_condition_grade,
+          notes: row.notes,
+          data_wipe_enabled: row.data_wipe_enabled,
+          data_wipe_calendar: row.data_wipe_calendar,
+          hdd_model: row.hdd_model,
+          hdd_serial_number: row.hdd_serial_number,
+          next_step: row.next_step,
+        })),
       }));
-      if (nextEntries.length === 0) {
-        throw new Error('No valid inventory rows found in CSV.');
-      }
       setEditingSimpleRowId(null);
       setSimpleRowDraft(null);
       setSimpleSummaryRows([]);
       setDeviceEntries(nextEntries);
       setSummaryTableDirty(true);
-      setInventorySaveOk('CSV imported. Review and click Save Table or Save Changes.');
+      const formatLabel = format === 'aiken' ? 'Aiken report' : 'ERP template';
+      setInventorySaveOk(
+        `Imported ${rows.length} row(s) from ${formatLabel} CSV. Review and click Save Table or Save Changes.`,
+      );
       setIsAddDataModalOpen(false);
     } catch (error) {
       setInventorySaveError(error instanceof Error ? error.message : 'Unable to import CSV.');
@@ -2780,6 +2695,11 @@ export function OrderInventoryDetailPanel({
       const patch = orderPatchFromApiData(json?.data);
       if (patch.crm_payload_json) {
         setServicesSelectionAudit(parseServicesSelectionAudit(patch.crm_payload_json));
+        const savedDetail = (patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>;
+        const sid = String(order.source_order_id ?? '');
+        const simple = parseInitialSimpleRows(savedDetail, sid);
+        setSimpleSummaryRows(simple);
+        setDeviceEntries(buildDeviceEntriesFromDetail(savedDetail, sid, simple));
       }
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
@@ -4340,6 +4260,14 @@ export function OrderInventoryDetailPanel({
                       onSort={handleSummarySortClick}
                     />
                   ) : null}
+                  {isSummaryColumnVisible('part_number') ? (
+                    <SortableSummaryTh
+                      columnId="part_number"
+                      label="Part #"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                    />
+                  ) : null}
                   {isSummaryColumnVisible('serial_number') ? (
                     <SortableSummaryTh
                       columnId="serial_number"
@@ -4591,6 +4519,21 @@ export function OrderInventoryDetailPanel({
                           )}
                         </Td>
                       ) : null}
+                      {isSummaryColumnVisible('part_number') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[140px]"
+                              value={s.part_number}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, { part_number: e.target.value })
+                              }
+                            />
+                          ) : (
+                            s.part_number || '—'
+                          )}
+                        </Td>
+                      ) : null}
                       {isSummaryColumnVisible('serial_number') ? (
                         <Td>
                           {isEditing ? (
@@ -4794,15 +4737,15 @@ export function OrderInventoryDetailPanel({
                             <input
                               type="date"
                               className="input-surface w-[140px]"
-                              value={s.data_wipe_calendar}
+                              value={normalizeWipeCalendarValue(s.data_wipe_calendar)}
                               onChange={(e) =>
                                 patchDeviceSummary(row.deviceId, row.summaryIdx, {
-                                  data_wipe_calendar: e.target.value,
+                                  data_wipe_calendar: normalizeWipeCalendarValue(e.target.value),
                                 })
                               }
                             />
                           ) : (
-                            s.data_wipe_calendar || '—'
+                            formatSummaryWipeDate(s.data_wipe_calendar)
                           )}
                         </Td>
                       ) : null}
@@ -4975,6 +4918,11 @@ export function OrderInventoryDetailPanel({
             </label>
 
             <label className="block">
+              <span className="label-mono">Part #</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.part_number} onChange={(event) => patchSummaryRowModalDraft({ part_number: event.target.value })} />
+            </label>
+
+            <label className="block">
               <span className="label-mono">Serial</span>
               <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.serial_number} onChange={(event) => patchSummaryRowModalDraft({ serial_number: event.target.value })} />
             </label>
@@ -5049,7 +4997,16 @@ export function OrderInventoryDetailPanel({
 
             <label className="block">
               <span className="label-mono">Wipe Date</span>
-              <input type="date" className="input-surface mt-1 w-full" value={summaryRowModalDraft.data_wipe_calendar} onChange={(event) => patchSummaryRowModalDraft({ data_wipe_calendar: event.target.value })} />
+              <input
+                type="date"
+                className="input-surface mt-1 w-full"
+                value={normalizeWipeCalendarValue(summaryRowModalDraft.data_wipe_calendar)}
+                onChange={(event) =>
+                  patchSummaryRowModalDraft({
+                    data_wipe_calendar: normalizeWipeCalendarValue(event.target.value),
+                  })
+                }
+              />
             </label>
 
             <label className="block">
@@ -5142,7 +5099,13 @@ export function OrderInventoryDetailPanel({
                 </button>
                 <label className="btn-secondary cursor-pointer px-2.5 py-1 text-[11px] leading-tight">
                   Upload CSV
-                  <input type="file" accept=".csv,text/csv" className="hidden" onChange={handleCsvUpload} />
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={handleCsvUpload}
+                    title="ERP template or Aiken report (save Excel as CSV)"
+                  />
                 </label>
                 <button
                   type="button"
@@ -5153,6 +5116,10 @@ export function OrderInventoryDetailPanel({
                 </button>
               </div>
             </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-muted">
+              Upload accepts the ERP CSV template or an Aiken report export (save the Excel file as CSV). Format is
+              detected automatically from column headers.
+            </p>
             <div className="mt-5 space-y-4">
               <label className="block">
                 <span className="label-mono">Device / inventory type</span>

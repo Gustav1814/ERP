@@ -1,6 +1,10 @@
 import { type Company } from '@/src/data/companies';
 import { normalizeErpOrderStatus, normalizeErpOrderStatuses } from '@/src/lib/erpOrderStatus';
-import { flattenErpOrderCurrentStatuses, normalizeErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
+import {
+  filterCurrentStatusesBySelectedServices,
+  flattenErpOrderCurrentStatuses,
+  normalizeErpOrderCurrentStatuses,
+} from '@/src/lib/erpOrderCurrentStatuses';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 
 /** Normalize CRM API company payload into `Company` shape used by the ERP UI. */
@@ -21,12 +25,20 @@ export function hydrateCompany(company: any): Company {
     created_at: c?.created_at ?? new Date().toISOString(),
     addresses,
     orders: orders.map((order: any) => {
-      const currentStatuses = normalizeErpOrderCurrentStatuses(order?.current_statuses, order?.statuses ?? order?.status);
+      const crm_payload_json = order?.crm_payload_json ?? null;
+      const serviceLabels = stripEquipmentOnlyServiceLabel(
+        normalizeManualServices(crm_payload_json),
+        String(order?.type_of_equipment ?? ''),
+      );
+      const currentStatuses = filterCurrentStatusesBySelectedServices(
+        normalizeErpOrderCurrentStatuses(order?.current_statuses, order?.statuses ?? order?.status),
+        serviceLabels,
+      );
       const statuses = flattenErpOrderCurrentStatuses(currentStatuses);
 
       return {
       ...order,
-      crm_payload_json: order?.crm_payload_json ?? null,
+      crm_payload_json,
       source_order_id: order?.source_order_id ?? '',
       title: order?.title ?? '',
       type_of_equipment: order?.type_of_equipment ?? '',
@@ -55,10 +67,7 @@ export function hydrateCompany(company: any): Company {
       marketplace_pushed_at:
         order?.marketplace_pushed_at != null ? String(order.marketplace_pushed_at) : null,
       updated_at: order?.updated_at != null ? String(order.updated_at) : undefined,
-      services: stripEquipmentOnlyServiceLabel(
-        normalizeManualServices(order?.crm_payload_json ?? null),
-        String(order?.type_of_equipment ?? ''),
-      ),
+      services: serviceLabels,
       attachments: order?.attachments_json ?? [],
       detail_rows: Array.isArray(order?.detail_rows) ? order.detail_rows : [],
     };

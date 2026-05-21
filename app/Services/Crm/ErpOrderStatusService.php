@@ -117,6 +117,31 @@ class ErpOrderStatusService
     }
 
     /**
+     * Remove inhouse track statuses that are not backed by a selected CRM service label.
+     * Use when presenting orders so stale physical_destruction rows (e.g. from legacy Recycle mapping) are hidden.
+     */
+    public function filterInhouseTracksBySelectedServices(
+        array $currentStatuses,
+        array $services,
+        array $serializationServices = [],
+    ): array {
+        $current = $this->normalizeCurrentStatuses($currentStatuses);
+        $selectedInhouseTracks = array_values(array_filter(
+            $this->tracksForSelections($services, $serializationServices),
+            fn (string $track) => $track !== self::TRACK_SERIALIZATION && $track !== self::TRACK_SCHEDULED,
+        ));
+        $selectedLookup = array_flip($selectedInhouseTracks);
+
+        foreach ([self::TRACK_DATA_WIPE, self::TRACK_PHYSICAL_DESTRUCTION, self::TRACK_BUYBACK] as $track) {
+            if (! isset($selectedLookup[$track])) {
+                unset($current[$track]);
+            }
+        }
+
+        return $this->normalizeCurrentStatuses($current);
+    }
+
+    /**
      * Returns the status that best represents the order's current workflow stage for UI
      * pills, dashboards, and the `erp_orders.status` column. Prefers (in order):
      *  - The most advanced inhouse track that is in_progress or completed.
@@ -397,7 +422,6 @@ class ErpOrderStatusService
             || str_contains($normalized, 'hardkill')
             || str_contains($normalized, 'hard kill')
             || str_contains($normalized, 'shred')
-            || str_contains($normalized, 'recycle')
         ) {
             return self::TRACK_PHYSICAL_DESTRUCTION;
         }

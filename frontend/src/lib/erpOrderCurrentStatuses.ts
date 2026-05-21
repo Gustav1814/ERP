@@ -4,6 +4,7 @@ import {
   type ErpOrderStatus,
   normalizeErpOrderStatuses,
 } from './erpOrderStatus';
+import { tracksForServices, type InhouseStatusTrack } from './inhouseServiceTracks';
 
 export const ERP_ORDER_WORKFLOW_TRACKS = [
   'scheduled',
@@ -86,6 +87,23 @@ export function normalizeErpOrderCurrentStatuses(
     out.scheduled = ERP_ORDER_STATUS_DEFAULT;
   }
 
+  return out;
+}
+
+const INHOUSE_STATUS_TRACKS: InhouseStatusTrack[] = ['data_wipe', 'physical_destruction', 'buyback'];
+
+/** Drop inhouse workflow statuses that do not match the order's selected CRM services. */
+export function filterCurrentStatusesBySelectedServices(
+  current: ErpOrderCurrentStatuses,
+  services: string[],
+): ErpOrderCurrentStatuses {
+  const allowed = tracksForServices(services);
+  const out: ErpOrderCurrentStatuses = { ...current };
+  for (const track of INHOUSE_STATUS_TRACKS) {
+    if (!allowed.has(track)) {
+      delete out[track];
+    }
+  }
   return out;
 }
 

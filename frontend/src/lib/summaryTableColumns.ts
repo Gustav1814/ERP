@@ -2,6 +2,7 @@ export type SummaryColumnId =
   | 'type'
   | 'order_id'
   | 'location'
+  | 'part_number'
   | 'serial_number'
   | 'model_type'
   | 'processor'
@@ -32,6 +33,7 @@ export type SummaryRowSortSource = {
   summary: {
     order_id: string;
     location: string;
+    part_number: string;
     device_type: string;
     serial_number: string;
     model_type: string;
@@ -61,6 +63,7 @@ export const SUMMARY_TABLE_COLUMNS: {
   { id: 'type', label: 'Type', defaultVisible: true },
   { id: 'order_id', label: 'Order ID', defaultVisible: true },
   { id: 'location', label: 'Location', defaultVisible: true },
+  { id: 'part_number', label: 'Part #', defaultVisible: true },
   { id: 'serial_number', label: 'Serial', defaultVisible: true },
   { id: 'model_type', label: 'Model', defaultVisible: true },
   { id: 'processor', label: 'Processor', defaultVisible: true },
@@ -95,7 +98,12 @@ export function loadVisibleSummaryColumns(): SummaryColumnId[] {
     if (!Array.isArray(parsed)) return [...DEFAULT_VISIBLE_SUMMARY_COLUMNS];
     const allowed = new Set(SUMMARY_TABLE_COLUMNS.map((c) => c.id));
     const filtered = parsed.filter((id): id is SummaryColumnId => typeof id === 'string' && allowed.has(id as SummaryColumnId));
-    return filtered.length > 0 ? filtered : [...DEFAULT_VISIBLE_SUMMARY_COLUMNS];
+    if (filtered.length === 0) return [...DEFAULT_VISIBLE_SUMMARY_COLUMNS];
+    const merged = new Set<SummaryColumnId>(filtered);
+    for (const col of SUMMARY_TABLE_COLUMNS) {
+      if (col.defaultVisible) merged.add(col.id);
+    }
+    return SUMMARY_TABLE_COLUMNS.map((c) => c.id).filter((id) => merged.has(id));
   } catch {
     return [...DEFAULT_VISIBLE_SUMMARY_COLUMNS];
   }
@@ -125,6 +133,8 @@ export function summaryCellSortValue(row: SummaryRowSortSource, columnId: Summar
       return sortableText(s.order_id);
     case 'location':
       return sortableText(s.location);
+    case 'part_number':
+      return sortableText(s.part_number);
     case 'serial_number':
       return sortableText(s.serial_number);
     case 'model_type':

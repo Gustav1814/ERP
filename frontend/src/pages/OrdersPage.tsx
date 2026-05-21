@@ -16,7 +16,11 @@ import {
 } from '@/src/lib/crmManualServices';
 import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
 import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus, orderHasCompletedStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
-import { flattenErpOrderCurrentStatuses, normalizeErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
+import {
+  filterCurrentStatusesBySelectedServices,
+  flattenErpOrderCurrentStatuses,
+  normalizeErpOrderCurrentStatuses,
+} from '@/src/lib/erpOrderCurrentStatuses';
 import {
   isDockSerializationWorkflowNav,
   queuePageDescription,
@@ -62,7 +66,14 @@ function orderIdsMatch(left: unknown, right: unknown): boolean {
 
 function buildOrderRow(order: any, company: any): OrderRow {
   const panelCompany = toPanelCompany(company);
-  const currentStatuses = normalizeErpOrderCurrentStatuses(order?.current_statuses, order?.statuses ?? order?.status);
+  const serviceLabels = stripEquipmentOnlyServiceLabel(
+    normalizeManualServices(order?.crm_payload_json ?? null),
+    String(order?.type_of_equipment ?? ''),
+  );
+  const currentStatuses = filterCurrentStatusesBySelectedServices(
+    normalizeErpOrderCurrentStatuses(order?.current_statuses, order?.statuses ?? order?.status),
+    serviceLabels,
+  );
   const statuses = flattenErpOrderCurrentStatuses(currentStatuses);
   return {
     ...order,
@@ -88,10 +99,7 @@ function buildOrderRow(order: any, company: any): OrderRow {
     marketplace_pushed_at:
       order?.marketplace_pushed_at != null ? String(order.marketplace_pushed_at) : null,
     updated_at: order?.updated_at != null ? String(order.updated_at) : undefined,
-    services: stripEquipmentOnlyServiceLabel(
-      normalizeManualServices(order?.crm_payload_json ?? null),
-      String(order?.type_of_equipment ?? ''),
-    ),
+    services: serviceLabels,
     attachments: order?.attachments_json ?? [],
     detail_rows: order?.detail_rows ?? [],
   };
