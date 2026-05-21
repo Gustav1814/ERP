@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -61,6 +61,12 @@ import {
   formatServicesSelectionUpdatedAt,
   parseServicesSelectionAudit,
 } from '@/src/lib/servicesSelectionAudit';
+import {
+  buildRoughSummaryPayload,
+  isRoughSummaryLocked,
+  parseRoughSummaryAudit,
+  storedRoughSummaryPayload,
+} from '@/src/lib/roughSummaryAudit';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import { erpOrderStatusTone, formatErpOrderStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import { inhouseHashPrefix, type InhouseStage } from '@/src/lib/inhouseNav';
@@ -546,6 +552,22 @@ function roughCountMultiplier(value: string): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
+function roughLineIsComplete(
+  line: RoughSummaryLine,
+  inventoryProfiles: Map<string, { weightLbs: number }>,
+): boolean {
+  const deviceType = String(line.device_type ?? '').trim();
+  const count = String(line.count ?? '').trim();
+  if (!deviceType || !isValidRoughCount(count)) return false;
+  if (line.weight_mode === 'manual') {
+    const wt = Number.parseFloat(String(line.weight_lbs ?? ''));
+    return Number.isFinite(wt) && wt > 0;
+  }
+  const mult = roughCountMultiplier(count);
+  if (mult === null || mult <= 0) return false;
+  return inventoryProfiles.has(deviceType.trim().toLowerCase());
+}
+
 function parseRoughSummaryLines(detail: Record<string, unknown>): RoughSummaryLine[] {
   const rs = detail?.rough_summary as Record<string, unknown> | undefined;
   const rawGlobal = String(rs?.weight_mode ?? '').toLowerCase();
@@ -576,6 +598,9 @@ export function OrderInventoryDetailPanel({
   crossLinks,
   embedded = false,
   viewMode = 'full',
+  stickyHeader = false,
+  headerPlacement = 'inline',
+  headerAlert,
   onInventoryDetailSaved,
   onCompanyUpdated,
 }: {
@@ -586,6 +611,12 @@ export function OrderInventoryDetailPanel({
   embedded?: boolean;
   /** `marketplace` shows laptop summary table only (read-only). */
   viewMode?: 'full' | 'marketplace';
+  /** Pin order header (back, title, actions) while scrolling — legacy inline mode. */
+  stickyHeader?: boolean;
+  /** `topbar` renders header in app top bar (Orders inventory page only). */
+  headerPlacement?: 'inline' | 'topbar';
+  /** Optional alert shown under header actions (e.g. marketplace push error). */
+  headerAlert?: ReactNode;
   /** Called after PATCH so parent can merge order fields from API (`pickup_address_id`, dates, `crm_payload_json`). */
   onInventoryDetailSaved?: (orderId: number, patch: OrderSavedPatch) => void;
   /** Called after company PATCH (e.g. new pickup address) so parent can refresh `company.addresses`. */
@@ -1014,6 +1045,9 @@ export function OrderInventoryDetailPanel({
   const [roughSummaryLines, setRoughSummaryLines] = useState<RoughSummaryLine[]>(() =>
     parseRoughSummaryLines(inventoryDetail as Record<string, unknown>),
   );
+  const [roughCompleteConfirmOpen, setRoughCompleteConfirmOpen] = useState(false);
+  const [isSavingRoughComplete, setIsSavingRoughComplete] = useState(false);
+  const [roughCompleteError, setRoughCompleteError] = useState('');
 
   const handleDownloadCsvTemplate = () => {
     const sampleLine = [
@@ -1848,6 +1882,14 @@ export function OrderInventoryDetailPanel({
   const activeInhouseTracks = useMemo(() => tracksForServices(selectedServices), [selectedServices]);
   const serializationCompleted =
     (order.current_statuses?.serialization ?? null) === 'serialization_completed';
+  const roughLocked = useMemo(
+    () => isRoughSummaryLocked(inventoryDetail as Record<string, unknown>),
+    [inventoryDetailSig],
+  );
+  const roughCanCompleteSave = useMemo(() => {
+    if (roughLocked || serializationCompleted || isMarketplaceView) return false;
+    return roughSummaryLines.some((line) => roughLineIsComplete(line, inventoryProfiles));
+  }, [roughLocked, serializationCompleted, isMarketplaceView, roughSummaryLines, inventoryProfiles]);
   const inhouseStatusRows = useMemo(
     () =>
       INHOUSE_STATUS_TRACKS.filter(({ key }) => activeInhouseTracks.has(key)).map(({ key, label }) => {
@@ -2452,6 +2494,64 @@ export function OrderInventoryDetailPanel({
     }
   };
 
+  const buildRoughSummaryPayloadFromState = () =>
+    buildRoughSummaryPayload(
+      roughSummaryLines.map((l) => ({
+        device_type: l.device_type,
+        count: l.count,
+        weight_lbs: l.weight_lbs,
+        weight_mode: l.weight_mode,
+      })),
+    );
+
+  const saveRoughAndCompleteSerialization = async () => {
+    setRoughCompleteConfirmOpen(false);
+    setIsSavingRoughComplete(true);
+    setRoughCompleteError('');
+    setInventorySaveError('');
+    setInventorySaveOk('');
+    try {
+      const roughSummaryPayload = buildRoughSummaryPayloadFromState();
+      if (roughSummaryPayload.lines.length === 0) {
+        throw new Error(
+          'Rough summary: finish each started line (device type and count like 1, 2 box, or 1 bin). For rows on Manual lbs, enter weight; for Auto (settings), use a type that exists in Settings.',
+        );
+      }
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          inventory_detail: {
+            rough_summary: roughSummaryPayload,
+          },
+          complete_serialization: true,
+          current_statuses: {
+            serialization: 'serialization_completed',
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to complete serialization.'));
+      }
+      const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json) {
+        const savedDetail = (patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>;
+        setRoughSummaryLines(parseRoughSummaryLines(savedDetail));
+      }
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+      setRoughCompleteError('');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to complete serialization.';
+      setRoughCompleteError(message);
+      setInventorySaveError(message);
+    } finally {
+      setIsSavingRoughComplete(false);
+    }
+  };
+
   const saveInventoryDetail = async () => {
     if (hasBlockingUnknownTypes) {
       setInventorySaveError(
@@ -2489,29 +2589,9 @@ export function OrderInventoryDetailPanel({
       return;
     }
 
-    const roughSummaryPayload = {
-      lines: roughSummaryLines
-        .map((l) => ({
-          device_type: String(l.device_type ?? '').trim(),
-          count: String(l.count ?? '').trim(),
-          weight_lbs: String(l.weight_lbs ?? '').trim(),
-          weight_mode: l.weight_mode,
-        }))
-        .filter((l) => {
-          if (!l.device_type || !isValidRoughCount(l.count)) return false;
-          if (l.weight_mode === 'manual') {
-            const wt = Number.parseFloat(l.weight_lbs);
-            return Number.isFinite(wt) && wt > 0;
-          }
-          return true;
-        })
-        .map((l) => ({
-          device_type: l.device_type,
-          count: l.count.trim(),
-          weight_lbs: l.weight_mode === 'manual' ? l.weight_lbs : '',
-          weight_mode: l.weight_mode,
-        })),
-    };
+    const roughSummaryPayload = roughLocked
+      ? storedRoughSummaryPayload(inventoryDetail as Record<string, unknown>)
+      : buildRoughSummaryPayloadFromState();
 
     if (isSimpleInventoryView) {
       const effectiveSimpleSummaryRows = simpleSummaryRows.map((row) =>
@@ -2717,48 +2797,11 @@ export function OrderInventoryDetailPanel({
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {embedded ? (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {crossLinks}
-          {!isMarketplaceView ? (
-            <button
-              type="button"
-              className="btn-primary px-3 py-1.5 text-xs"
-              onClick={() => void saveInventoryDetail()}
-              disabled={isSavingInventoryDetail || hasBlockingUnknownTypes}
-            >
-              {isSavingInventoryDetail ? 'Saving...' : 'Save Changes'}
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <button
-              type="button"
-              onClick={onBack}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-divider bg-subtle text-muted hover:text-fg"
-            >
-              <ArrowLeft size={16} />
-            </button>
-            <div>
-              <p className="label-mono">{isMarketplaceView ? 'Marketplace' : 'Order Detail'}</p>
-              <h2 className="font-display mt-1 text-2xl font-bold text-fg">
-                {order.source_order_id || `Order #${order.id}`}
-              </h2>
-              <p className="mt-1 text-sm text-muted">
-                {company.name}
-              </p>
-              {isMarketplaceView && order.marketplace_pushed_at ? (
-                <p className="mt-1 text-xs text-muted">
-                  Pushed {new Date(String(order.marketplace_pushed_at)).toLocaleString()}
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
+  const orderDetailHeader = useMemo(
+    () => (
+      <div className="space-y-2">
+        {embedded ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {crossLinks}
             {!isMarketplaceView ? (
               <button
@@ -2771,28 +2814,106 @@ export function OrderInventoryDetailPanel({
               </button>
             ) : null}
           </div>
-        </div>
-      )}
-      {inventorySaveError ? <p className="text-sm text-rose">{inventorySaveError}</p> : null}
-      {inventorySaveOk ? <p className="text-sm text-emerald">{inventorySaveOk}</p> : null}
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-4">
+              <button
+                type="button"
+                onClick={onBack}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-divider bg-subtle text-muted hover:text-fg"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <div className="min-w-0">
+                <p className="label-mono">{isMarketplaceView ? 'Marketplace' : 'Order Detail'}</p>
+                <h2 className="font-display mt-1 truncate text-2xl font-bold text-fg">
+                  {order.source_order_id || `Order #${order.id}`}
+                </h2>
+                <p className="mt-1 truncate text-sm text-muted">{company.name}</p>
+                {isMarketplaceView && order.marketplace_pushed_at ? (
+                  <p className="mt-1 text-xs text-muted">
+                    Pushed {new Date(String(order.marketplace_pushed_at)).toLocaleString()}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              {crossLinks}
+              {!isMarketplaceView ? (
+                <button
+                  type="button"
+                  className="btn-primary px-3 py-1.5 text-xs"
+                  onClick={() => void saveInventoryDetail()}
+                  disabled={isSavingInventoryDetail || hasBlockingUnknownTypes}
+                >
+                  {isSavingInventoryDetail ? 'Saving...' : 'Save Changes'}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        )}
+        {headerAlert}
+        {inventorySaveError ? (
+          <p className="erp-notice erp-notice--error">{inventorySaveError}</p>
+        ) : null}
+        {inventorySaveOk ? (
+          <p className="erp-notice erp-notice--success">{inventorySaveOk}</p>
+        ) : null}
+        {!isMarketplaceView && hasBlockingUnknownTypes ? (
+          <div className="rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-sm text-fg">
+            <p className="font-semibold text-amber">Device / inventory type not in ERP</p>
+            <p className="mt-1 text-muted">
+              Not defined under Settings → Inventory Types (match Type column or CSV{' '}
+              <span className="font-mono">inventory_type</span>):{' '}
+              <span className="font-medium text-fg">{inventoryAnalysis.unknownTypeLabels.join(', ')}</span>
+            </p>
+            <p className="mt-2 text-xs text-muted">
+              Add each type with default weight (lbs). For volume, add length, width, and height in inches. Save is
+              blocked until every row type exists in Settings.
+            </p>
+            <button type="button" className="btn-primary mt-3 px-3 py-1.5 text-xs" onClick={goToInventorySettings}>
+              Open Settings — Inventory types
+            </button>
+          </div>
+        ) : null}
+      </div>
+    ),
+    [
+      embedded,
+      crossLinks,
+      isMarketplaceView,
+      isSavingInventoryDetail,
+      hasBlockingUnknownTypes,
+      onBack,
+      order.id,
+      order.source_order_id,
+      order.marketplace_pushed_at,
+      company.name,
+      headerAlert,
+      inventorySaveError,
+      inventorySaveOk,
+      inventoryAnalysis.unknownTypeLabels,
+      saveInventoryDetail,
+      goToInventorySettings,
+    ],
+  );
 
-      {!isMarketplaceView && hasBlockingUnknownTypes ? (
-        <div className="rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-sm text-fg">
-          <p className="font-semibold text-amber">Device / inventory type not in ERP</p>
-          <p className="mt-1 text-muted">
-            Not defined under Settings → Inventory Types (match Type column or CSV{' '}
-            <span className="font-mono">inventory_type</span>):{' '}
-            <span className="font-medium text-fg">{inventoryAnalysis.unknownTypeLabels.join(', ')}</span>
-          </p>
-          <p className="mt-2 text-xs text-muted">
-            Add each type with default weight (lbs). For volume, add length, width, and height in inches. Save is blocked
-            until every row type exists in Settings.
-          </p>
-          <button type="button" className="btn-primary mt-3 px-3 py-1.5 text-xs" onClick={goToInventorySettings}>
-            Open Settings — Inventory types
-          </button>
-        </div>
-      ) : null}
+  const headerShellClass = stickyHeader
+    ? 'sticky top-0 z-30 -mx-4 space-y-2 border-b border-divider bg-subtle px-4 py-3 shadow-[0_1px_0_var(--divider)] backdrop-blur-md lg:-mx-6 lg:px-6'
+    : 'space-y-2';
+
+  return (
+    <div className="space-y-6">
+      <div
+        className={headerShellClass}
+        style={
+          stickyHeader
+            ? { backgroundColor: 'color-mix(in srgb, var(--subtle) 92%, transparent)' }
+            : undefined
+        }
+      >
+        {orderDetailHeader}
+      </div>
 
       {!isMarketplaceView ? (
       <>
@@ -3663,9 +3784,38 @@ export function OrderInventoryDetailPanel({
       <div className="glass-card p-5 sm:p-6">
         <div className="min-w-0">
           <p className="label-mono">Rough weight estimate</p>
+          {roughLocked ? (
+            <div className="erp-notice erp-notice--success mt-3">
+              <span className="erp-notice-title">Serialization completed</span>
+              {(() => {
+                const audit = parseRoughSummaryAudit(inventoryDetail as Record<string, unknown>);
+                const when = formatServicesSelectionUpdatedAt(audit.lockedAt);
+                const who = audit.lockedByName?.trim();
+                if (!when) return null;
+                return (
+                  <span>
+                    {who ? (
+                      <>
+                        {' — '}by <span className="font-medium text-fg">{who}</span>
+                      </>
+                    ) : null}{' '}
+                    on <span className="font-medium text-fg">{when}</span>
+                  </span>
+                );
+              })()}
+            </div>
+          ) : null}
+          {roughCompleteError ? (
+            <p className="erp-notice erp-notice--error mt-3">{roughCompleteError}</p>
+          ) : null}
         </div>
 
-        <div className="mt-4 overflow-hidden rounded-xl border border-divider bg-subtle/20">
+        <div
+          className={cn(
+            'mt-4 overflow-hidden rounded-xl border border-divider bg-subtle/20',
+            roughLocked && 'opacity-90',
+          )}
+        >
           <table className="w-full table-fixed border-collapse text-[13px]">
             <colgroup>
               <col />
@@ -3700,8 +3850,9 @@ export function OrderInventoryDetailPanel({
                   <td className="min-w-0 px-3 py-2.5">
                     {deviceTypeOptions.length > 0 ? (
                       <select
-                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 pl-3 pr-9 text-[13px] leading-normal"
+                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 pl-3 pr-9 text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-70"
                         value={line.device_type}
+                        disabled={roughLocked}
                         onChange={(e) =>
                           setRoughSummaryLines((prev) =>
                             prev.map((l) =>
@@ -3722,9 +3873,11 @@ export function OrderInventoryDetailPanel({
                       </select>
                     ) : (
                       <input
-                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 px-3 text-[13px] leading-normal"
+                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 px-3 text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-70"
                         value={line.device_type}
                         placeholder="Type"
+                        disabled={roughLocked}
+                        readOnly={roughLocked}
                         onChange={(e) =>
                           setRoughSummaryLines((prev) =>
                             prev.map((l) =>
@@ -3744,8 +3897,10 @@ export function OrderInventoryDetailPanel({
                         maxLength={40}
                         placeholder="1 box"
                         aria-label="Count"
-                        className="input-surface box-border h-10 w-[9.5rem] min-w-[9.5rem] max-w-[9.5rem] shrink-0 py-2 px-2 text-left text-[13px] leading-normal"
+                        className="input-surface box-border h-10 w-[9.5rem] min-w-[9.5rem] max-w-[9.5rem] shrink-0 py-2 px-2 text-left text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-70"
                         value={line.count}
+                        disabled={roughLocked}
+                        readOnly={roughLocked}
                         onChange={(e) => {
                           const next = normalizeRoughCountInput(e.target.value);
                           setRoughSummaryLines((prev) =>
@@ -3768,11 +3923,13 @@ export function OrderInventoryDetailPanel({
                       <button
                         type="button"
                         title="Weight from Settings (default lbs × count)"
+                        disabled={roughLocked}
                         className={cn(
                           'min-w-0 flex-1 rounded-md px-1.5 py-1 text-[11px] font-bold uppercase leading-tight transition-colors',
                           line.weight_mode === 'settings'
                             ? 'bg-accent text-white shadow-sm'
                             : 'text-muted hover:text-fg',
+                          roughLocked && 'cursor-not-allowed opacity-70',
                         )}
                         onClick={() =>
                           setRoughSummaryLines((prev) =>
@@ -3787,11 +3944,13 @@ export function OrderInventoryDetailPanel({
                       <button
                         type="button"
                         title="Enter lbs manually for this row"
+                        disabled={roughLocked}
                         className={cn(
                           'min-w-0 flex-1 rounded-md px-1.5 py-1 text-[11px] font-bold uppercase leading-tight transition-colors',
                           line.weight_mode === 'manual'
                             ? 'bg-accent text-white shadow-sm'
                             : 'text-muted hover:text-fg',
+                          roughLocked && 'cursor-not-allowed opacity-70',
                         )}
                         onClick={() =>
                           setRoughSummaryLines((prev) =>
@@ -3812,9 +3971,11 @@ export function OrderInventoryDetailPanel({
                         type="number"
                         min={0}
                         step="0.01"
-                        className="input-surface h-10 w-full py-2 px-3 text-right text-[13px] leading-normal tabular-nums"
+                        className="input-surface h-10 w-full py-2 px-3 text-right text-[13px] leading-normal tabular-nums disabled:cursor-not-allowed disabled:opacity-70"
                         value={line.weight_lbs}
                         placeholder="lbs"
+                        disabled={roughLocked}
+                        readOnly={roughLocked}
                         onChange={(e) =>
                           setRoughSummaryLines((prev) =>
                             prev.map((l) =>
@@ -3838,18 +3999,20 @@ export function OrderInventoryDetailPanel({
                     )}
                   </td>
                   <td className="px-2 py-2.5 text-right">
-                    <button
-                      type="button"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-rose/10 hover:text-rose"
-                      onClick={() =>
-                        setRoughSummaryLines((prev) =>
-                          prev.length <= 1 ? [makeRoughLine()] : prev.filter((l) => l.id !== line.id),
-                        )
-                      }
-                      aria-label="Remove row"
-                    >
-                      <X size={16} aria-hidden />
-                    </button>
+                    {!roughLocked ? (
+                      <button
+                        type="button"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-rose/10 hover:text-rose"
+                        onClick={() =>
+                          setRoughSummaryLines((prev) =>
+                            prev.length <= 1 ? [makeRoughLine()] : prev.filter((l) => l.id !== line.id),
+                          )
+                        }
+                        aria-label="Remove row"
+                      >
+                        <X size={16} aria-hidden />
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ))}
@@ -3858,19 +4021,35 @@ export function OrderInventoryDetailPanel({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
-            onClick={() => setRoughSummaryLines((prev) => [...prev, makeRoughLine()])}
-          >
-            <Plus size={14} aria-hidden />
-            Add device line
-          </button>
-          <div className="text-right">
-            <span className="text-[12px] font-semibold text-muted">Approx. total (lbs)</span>
-            <span className="ml-2 text-base font-bold tabular-nums text-fg">
-              {roughTotalLbs > 0 ? roughTotalLbs.toLocaleString() : '—'}
-            </span>
+          {!roughLocked ? (
+            <button
+              type="button"
+              className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
+              onClick={() => setRoughSummaryLines((prev) => [...prev, makeRoughLine()])}
+            >
+              <Plus size={14} aria-hidden />
+              Add device line
+            </button>
+          ) : (
+            <span className="text-[12px] font-medium text-muted">Rough summary is locked after serialization is completed.</span>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <div className="text-right">
+              <span className="text-[12px] font-semibold text-muted">Approx. total (lbs)</span>
+              <span className="ml-2 text-base font-bold tabular-nums text-fg">
+                {roughTotalLbs > 0 ? roughTotalLbs.toLocaleString() : '—'}
+              </span>
+            </div>
+            {roughCanCompleteSave ? (
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => setRoughCompleteConfirmOpen(true)}
+                disabled={isSavingRoughComplete}
+              >
+                {isSavingRoughComplete ? 'Saving...' : 'Save'}
+              </button>
+            ) : null}
           </div>
         </div>
         {roughSummaryLines.some((l) => l.weight_mode === 'settings') && inventoryProfiles.size === 0 ? (
@@ -5049,6 +5228,41 @@ export function OrderInventoryDetailPanel({
             </button>
           </div>
         </ModalFrame>
+      ) : null}
+      {roughCompleteConfirmOpen ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="rough-complete-confirm-title">
+            <p id="rough-complete-confirm-title" className="text-base font-semibold text-primary">
+              Complete serialization?
+            </p>
+            <p className="mt-2 text-sm text-secondary">
+              Are you sure serialization is completed? The rough weight summary will be locked and the order status
+              will move to Serialization Completed.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => setRoughCompleteConfirmOpen(false)}
+                disabled={isSavingRoughComplete}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void saveRoughAndCompleteSerialization()}
+                disabled={isSavingRoughComplete}
+              >
+                {isSavingRoughComplete ? 'Saving...' : 'Yes'}
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
       ) : null}
       {servicesUpdateConfirmOpen ? (
         <ModalFrameSplit

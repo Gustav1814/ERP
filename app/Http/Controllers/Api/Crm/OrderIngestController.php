@@ -106,6 +106,7 @@ class OrderIngestController extends Controller
                 'serialization_services' => ['nullable', 'array'],
                 'serialization_services.*' => ['string'],
                 'record_services_selection_update' => ['nullable', 'boolean'],
+                'complete_serialization' => ['nullable', 'boolean'],
                 'devices' => ['nullable', 'array'],
                 'devices.*.order_seq' => ['nullable', 'string'],
                 'devices.*.category' => ['nullable', 'string'],
@@ -231,9 +232,25 @@ class OrderIngestController extends Controller
         $recordServicesSelectionUpdate = ! empty($data['record_services_selection_update'])
             || array_key_exists('services', $data)
             || array_key_exists('serialization_services', $data);
+        $completeSerialization = ! empty($data['complete_serialization']);
+        if ($completeSerialization) {
+            $roughCandidate = $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []));
+            if (! $this->roughSummaryHasValidLines($roughCandidate)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Add at least one complete rough weight line (device type, count, and weight) before completing serialization.',
+                ], 422);
+            }
+        }
         $actingUser = $request->user();
 
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $actingUser, $pickupBySync) {
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $completeSerialization, $actingUser, $pickupBySync) {
+            if ($completeSerialization) {
+                $data['current_statuses'] = array_merge(
+                    is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
+                    [ErpOrderStatusService::TRACK_SERIALIZATION => ErpOrderStatus::SerializationCompleted->value],
+                );
+            }
             $services = collect((array) ($data['services'] ?? []))
                 ->map(fn ($s) => trim((string) $s))
                 ->filter()
@@ -347,9 +364,18 @@ class OrderIngestController extends Controller
             $summaryLayout = array_key_exists('summary_layout', $incomingInventoryDetail)
                 ? trim((string) ($incomingInventoryDetail['summary_layout'] ?? ''))
                 : trim((string) ($existingInventoryDetail['summary_layout'] ?? ''));
-            $normalizedRoughSummary = array_key_exists('rough_summary', $incomingInventoryDetail)
-                ? $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []))
-                : $this->normalizeRoughSummary((array) ($existingInventoryDetail['rough_summary'] ?? []));
+            $existingRoughNormalized = $this->normalizeRoughSummary((array) ($existingInventoryDetail['rough_summary'] ?? []));
+            $existingRoughLocked = trim((string) ($existingRoughNormalized['locked_at'] ?? '')) !== '';
+            if ($existingRoughLocked) {
+                $normalizedRoughSummary = $existingRoughNormalized;
+            } elseif (array_key_exists('rough_summary', $incomingInventoryDetail)) {
+                $incomingRoughNormalized = $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []));
+                $normalizedRoughSummary = $completeSerialization
+                    ? $this->lockRoughSummary($incomingRoughNormalized, $actingUser)
+                    : $incomingRoughNormalized;
+            } else {
+                $normalizedRoughSummary = $existingRoughNormalized;
+            }
 
             $optionNames = $pickupBySync->optionNames();
             $mergedPickupBy = array_key_exists('pickup_by', $incomingInventoryDetail)
@@ -558,6 +584,22 @@ class OrderIngestController extends Controller
                         'from_statuses' => $oldFlatNormalized,
                         'to_statuses' => $nextStatuses,
                         'changed_tracks' => $this->changedStatusTracks($existingCurrentStatuses, $nextCurrentStatuses),
+                    ],
+                    $request,
+                    $actingUser?->id,
+                );
+            }
+
+            if ($completeSerialization && ! $existingRoughLocked) {
+                ActivityLogger::record(
+                    'erp_order.rough_summary_completed',
+                    'erp_order',
+                    (int) $order->id,
+                    [
+                        'source_order_id' => (string) $order->source_order_id,
+                        'erp_order_id' => (int) $order->id,
+                        'rough_summary' => $normalizedRoughSummary,
+                        'serialization_status' => ErpOrderStatus::SerializationCompleted->value,
                     ],
                     $request,
                     $actingUser?->id,
@@ -1263,9 +1305,69 @@ class OrderIngestController extends Controller
             ];
         }
 
-        return [
+        $result = [
             'lines' => $lines,
         ];
+        $lockedAt = trim((string) ($raw['locked_at'] ?? ''));
+        if ($lockedAt !== '') {
+            $result['locked_at'] = $lockedAt;
+            $lockedBy = $raw['locked_by'] ?? null;
+            if (is_array($lockedBy)) {
+                $result['locked_by'] = [
+                    'id' => $lockedBy['id'] ?? null,
+                    'name' => trim((string) ($lockedBy['name'] ?? '')),
+                    'email' => trim((string) ($lockedBy['email'] ?? '')),
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array{lines: array<int, array<string, string>>}  $normalized
+     */
+    private function roughSummaryHasValidLines(array $normalized): bool
+    {
+        foreach ((array) ($normalized['lines'] ?? []) as $line) {
+            if (! is_array($line)) {
+                continue;
+            }
+            $deviceType = trim((string) ($line['device_type'] ?? ''));
+            $count = trim((string) ($line['count'] ?? ''));
+            if ($deviceType === '' || ! preg_match('/^\d{1,5}(?:\s*[A-Za-z][A-Za-z\s-]*)?$/i', $count)) {
+                continue;
+            }
+            $mode = strtolower(trim((string) ($line['weight_mode'] ?? 'settings')));
+            if ($mode === 'manual') {
+                $weight = (float) ($line['weight_lbs'] ?? 0);
+                if ($weight > 0) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array{lines: array<int, array<string, string>>}  $normalized
+     * @return array{lines: array<int, array<string, string>>, locked_at: string, locked_by: array<string, mixed>|null}
+     */
+    private function lockRoughSummary(array $normalized, $actingUser): array
+    {
+        $normalized['locked_at'] = now()->toIso8601String();
+        $normalized['locked_by'] = $actingUser ? [
+            'id' => $actingUser->id,
+            'name' => $this->actingUserAuditLabel($actingUser),
+            'email' => (string) $actingUser->email,
+        ] : null;
+
+        return $normalized;
     }
 
     private function normalizeInventorySummary(array $existingSummary, array $incomingSummary, array $summaryFields): array

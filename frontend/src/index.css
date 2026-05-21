@@ -191,6 +191,31 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   text-transform: uppercase; color: var(--muted);
 }
 
+/* Inline notices — use theme tokens (avoid Tailwind /opacity on custom colors) */
+.erp-notice {
+  border-radius: 0.75rem;
+  border-width: 1px;
+  border-style: solid;
+  padding: 0.625rem 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.erp-notice--success {
+  border-color: color-mix(in srgb, var(--emerald) 22%, var(--divider));
+  background: color-mix(in srgb, var(--emerald) 7%, var(--subtle));
+  color: var(--muted);
+}
+.erp-notice--success strong,
+.erp-notice--success .erp-notice-title {
+  color: var(--emerald);
+  font-weight: 600;
+}
+.erp-notice--error {
+  border-color: color-mix(in srgb, var(--rose) 22%, var(--divider));
+  background: color-mix(in srgb, var(--rose) 7%, var(--subtle));
+  color: var(--rose);
+}
+
 /* ─── THEME RING LOADER (Uiverse-style, strokes from theme tokens) ─── */
 .erp-pl {
   display: block;

@@ -679,123 +679,126 @@ export default function App() {
     }
   };
 
-  return (
-    !isAuthenticated ? (
-      <LoginPage darkMode={darkMode} accentId={accentId} onLogin={handleLogin} />
-    ) : (
+  return !isAuthenticated ? (
+    <LoginPage darkMode={darkMode} accentId={accentId} onLogin={handleLogin} />
+  ) : (
     <CompaniesSyncProvider enabled>
-    <CrmSharedDataProvider enabled>
-    <div
-      className="relative flex h-screen w-screen overflow-hidden"
-      data-erp-theme={darkMode ? 'dark' : 'light'}
-      style={{ ...cssVars, backgroundColor: t.bg }}
-    >
-      {/* Ambient depth gradient overlay */}
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage: darkMode
-            ? [
-                `radial-gradient(ellipse 1200px 900px at 18% 8%, ${t.meshAccent}, transparent 58%)`,
-                `radial-gradient(ellipse 880px 640px at 82% 78%, ${t.meshSecondary}, transparent 56%)`,
-                `radial-gradient(ellipse 560px 440px at 48% 40%, color-mix(in srgb, ${t.chartA} 5%, transparent), transparent 52%)`,
-              ].join(', ')
-            : [
-                `radial-gradient(ellipse 1100px 820px at 62% -8%, color-mix(in srgb, ${t.accent} 18%, transparent), transparent 52%)`,
-                `radial-gradient(ellipse 900px 640px at 10% 90%, color-mix(in srgb, ${t.accent} 10%, transparent), transparent 56%)`,
-                `radial-gradient(ellipse 720px 520px at 92% 18%, color-mix(in srgb, ${t.accent} 7%, transparent), transparent 50%)`,
-              ].join(', '),
-        }}
-      />
-      {/* Desktop Sidebar - hidden on mobile */}
-      <div className="hidden h-full shrink-0 lg:block">
-        <Sidebar
-          layout="desktop"
-          navItems={visibleNavItems}
-          activeNav={activeNav}
-          setActiveNav={handleNavChange}
-          t={t}
-        />
-      </div>
-
-      {/* Mobile Sidebar Overlay */}
-      {mobileSidebarOpen && (
-        <>
+      <CrmSharedDataProvider enabled>
+        <div
+          className="relative flex h-screen w-screen overflow-hidden"
+          data-erp-theme={darkMode ? 'dark' : 'light'}
+          style={{ ...cssVars, backgroundColor: t.bg }}
+        >
           <div
-            className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
-            onClick={() => setMobileSidebarOpen(false)}
+            className="pointer-events-none absolute inset-0"
+            style={{
+              backgroundImage: darkMode
+                ? [
+                    `radial-gradient(ellipse 1200px 900px at 18% 8%, ${t.meshAccent}, transparent 58%)`,
+                    `radial-gradient(ellipse 880px 640px at 82% 78%, ${t.meshSecondary}, transparent 56%)`,
+                    `radial-gradient(ellipse 560px 440px at 48% 40%, color-mix(in srgb, ${t.chartA} 5%, transparent), transparent 52%)`,
+                  ].join(', ')
+                : [
+                    `radial-gradient(ellipse 1100px 820px at 62% -8%, color-mix(in srgb, ${t.accent} 18%, transparent), transparent 52%)`,
+                    `radial-gradient(ellipse 900px 640px at 10% 90%, color-mix(in srgb, ${t.accent} 10%, transparent), transparent 56%)`,
+                    `radial-gradient(ellipse 720px 520px at 92% 18%, color-mix(in srgb, ${t.accent} 7%, transparent), transparent 50%)`,
+                  ].join(', '),
+            }}
           />
-          <div className="fixed left-0 top-0 z-50 h-full lg:hidden">
+          <div className="hidden h-full shrink-0 lg:block">
             <Sidebar
-              layout="drawer"
+              layout="desktop"
               navItems={visibleNavItems}
               activeNav={activeNav}
-              setActiveNav={(id) => {
-                handleNavChange(id);
-                setMobileSidebarOpen(false);
-              }}
+              setActiveNav={handleNavChange}
               t={t}
             />
           </div>
-        </>
-      )}
 
-      <main className="relative z-10 flex flex-1 flex-col overflow-auto min-w-0">
-        {/* Mobile Header with menu toggle */}
-        <div className="flex items-center justify-between gap-4 px-4 py-3 lg:px-6 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileSidebarOpen(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border transition-all"
-            style={{
-              borderColor: t.glassBorder,
-              color: t.textSecondary,
-              background: t.inputBg,
-            }}
-          >
-            <Menu size={18} />
-          </button>
-          <div className="flex items-center gap-2">
-            <div
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold"
-              style={{
-                background: `linear-gradient(135deg, ${t.avatarGradientA}, ${t.avatarGradientB})`,
-                color: '#fff',
-              }}
-            >
-              {userEmail?.split('@')[0]?.slice(0, 2).toUpperCase() || 'HB'}
+          {mobileSidebarOpen ? (
+            <>
+              <div
+                className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
+                onClick={() => setMobileSidebarOpen(false)}
+                aria-hidden
+              />
+              <div className="fixed left-0 top-0 z-50 h-full lg:hidden">
+                <Sidebar
+                  layout="drawer"
+                  navItems={visibleNavItems}
+                  activeNav={activeNav}
+                  setActiveNav={(id) => {
+                    handleNavChange(id);
+                    setMobileSidebarOpen(false);
+                  }}
+                  t={t}
+                />
+              </div>
+            </>
+          ) : null}
+
+          <main className="relative z-10 flex min-w-0 flex-1 flex-col overflow-auto">
+            <div className="flex shrink-0 items-center justify-between gap-4 px-4 py-3 lg:px-6 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border transition-all"
+                style={{
+                  borderColor: t.glassBorder,
+                  color: t.textSecondary,
+                  background: t.inputBg,
+                }}
+                aria-label="Open menu"
+              >
+                <Menu size={18} />
+              </button>
+              <div className="flex items-center gap-2">
+                <div
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold"
+                  style={{
+                    background: `linear-gradient(135deg, ${t.avatarGradientA}, ${t.avatarGradientB})`,
+                    color: '#fff',
+                  }}
+                >
+                  {userEmail?.split('@')[0]?.slice(0, 2).toUpperCase() || 'HB'}
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* Desktop TopBar */}
-        <div className="hidden lg:block px-6">
-          <TopBar darkMode={darkMode} setDarkMode={setDarkMode} t={t} userEmail={userEmail} onLogout={handleLogout} />
-        </div>
+            <div className="hidden shrink-0 lg:block px-6">
+              <TopBar
+                darkMode={darkMode}
+                setDarkMode={setDarkMode}
+                t={t}
+                userEmail={userEmail}
+                onLogout={handleLogout}
+              />
+            </div>
 
-        <div className="flex-1 overflow-auto px-4 pb-4 lg:px-6 lg:pb-6">
-          {getHashRoute() === CHANGE_PASSWORD_ROUTE && authMe?.must_change_password ? (
-            <ChangePasswordPage
-              onDone={async () => {
-                try {
-                  const json = await fetchJson('/api/v1/auth/me');
-                  const data = json?.data ?? null;
-                  setAuthMe(data);
-                  if (typeof window !== 'undefined') window.localStorage.setItem(AUTH_ME_KEY, JSON.stringify(data ?? null));
-                } finally {
-                  navigateToRoute(DEFAULT_NAV);
-                }
-              }}
-            />
-          ) : (
-            <div key={hashRoute}>{renderPage()}</div>
-          )}
+            <div className="flex-1 overflow-auto px-4 pb-4 lg:px-6 lg:pb-6">
+              {getHashRoute() === CHANGE_PASSWORD_ROUTE && authMe?.must_change_password ? (
+                <ChangePasswordPage
+                  onDone={async () => {
+                    try {
+                      const json = await fetchJson('/api/v1/auth/me');
+                      const data = json?.data ?? null;
+                      setAuthMe(data);
+                      if (typeof window !== 'undefined') {
+                        window.localStorage.setItem(AUTH_ME_KEY, JSON.stringify(data ?? null));
+                      }
+                    } finally {
+                      navigateToRoute(DEFAULT_NAV);
+                    }
+                  }}
+                />
+              ) : (
+                <div key={hashRoute}>{renderPage()}</div>
+              )}
+            </div>
+          </main>
         </div>
-      </main>
-    </div>
-    </CrmSharedDataProvider>
+      </CrmSharedDataProvider>
     </CompaniesSyncProvider>
-    )
   );
 }
 

@@ -735,15 +735,18 @@ export default function OrdersPage({
       activeOrder.marketplace_pushed_at != null && String(activeOrder.marketplace_pushed_at).trim() !== '';
     return (
       <div className="space-y-4">
-        {marketplacePushError ? (
-          <p className="rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">
-            {marketplacePushError}
-          </p>
-        ) : null}
       <OrderInventoryDetailPanel
         company={activeOrder.panelCompany}
         order={activeOrder}
         viewMode={marketplaceMode ? 'marketplace' : 'full'}
+        stickyHeader
+        headerAlert={
+          marketplacePushError ? (
+            <p className="rounded-lg border border-rose/30 bg-rose/10 px-3 py-2 text-sm text-rose">
+              {marketplacePushError}
+            </p>
+          ) : null
+        }
         onBack={() => {
           setSelectedOrderId(null);
           setFetchedOrder(null);
