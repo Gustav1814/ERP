@@ -48,6 +48,13 @@ class CrmOrderIngestService
             $ingestStatuses = $this->orderStatusService->flattenCurrentStatuses($ingestCurrentStatuses);
             $sourceOrderId = trim((string) data_get($payload, 'source.order_id', ''));
 
+            $industryType = trim((string) data_get($payload, 'company.industry_type', ''));
+            $accountManager = trim((string) data_get(
+                $payload,
+                'inventory_detail.account_manager',
+                data_get($payload, 'company.account_manager', '')
+            ));
+
             $order = ErpOrder::query()->updateOrCreate(
                 [
                     'source_system' => (string) data_get($payload, 'source.system', 'hb-leads-crm'),
@@ -78,7 +85,7 @@ class CrmOrderIngestService
                 ]
             );
 
-            app(CompanyAccountManagerSyncService::class)->seedOrderFromCompany($order->fresh(), $company);
+            $this->applyCrmIndustryAndAccountManager($company, $order->fresh(), $companyMode, $industryType, $accountManager);
 
             return [
                 'status' => 'ok',
@@ -228,14 +235,16 @@ class CrmOrderIngestService
             return [$matchedCompany, 'bound'];
         }
 
+        $industryType = trim((string) data_get($payload, 'company.industry_type', ''));
+        $accountManager = trim((string) data_get($payload, 'company.account_manager', ''));
+
         $company = Company::query()->create([
             'name' => $companyName,
             'primary_contact_name' => data_get($payload, 'company.primary_contact_name'),
-            'project_manager' => data_get($payload, 'company.project_manager'),
+            'project_manager' => $accountManager !== '' ? $accountManager : data_get($payload, 'company.project_manager'),
             'primary_email' => data_get($payload, 'company.primary_email'),
             'primary_phone' => data_get($payload, 'company.primary_phone'),
-            // Industry type is managed in ERP (not imported from CRM).
-            'customer_type' => null,
+            'customer_type' => $industryType !== '' ? $industryType : null,
             'lead_channel' => data_get($payload, 'company.lead_channel'),
             'hear_about_us' => data_get($payload, 'company.hear_about_us'),
             'is_new' => true,
@@ -448,6 +457,31 @@ class CrmOrderIngestService
             'role' => 'Primary Contact',
             'is_primary' => true,
         ]);
+    }
+
+    private function applyCrmIndustryAndAccountManager(
+        Company $company,
+        ErpOrder $order,
+        string $companyMode,
+        string $industryType,
+        string $accountManager,
+    ): void {
+        if ($industryType !== '' && ($companyMode === 'created' || trim((string) ($company->customer_type ?? '')) === '')) {
+            $company->forceFill(['customer_type' => $industryType])->save();
+        }
+
+        $sync = app(CompanyAccountManagerSyncService::class);
+
+        if ($accountManager !== '') {
+            if ($companyMode === 'created') {
+                $company->forceFill(['project_manager' => $accountManager])->save();
+            }
+            $sync->applyAccountManagerToOrder($order, $accountManager);
+
+            return;
+        }
+
+        $sync->seedOrderFromCompany($order, $company->fresh());
     }
 
     private function touchCompanyUser(CompanyUser $user, string $name, string $email, string $phone): CompanyUser

@@ -36,6 +36,12 @@ class CompanyAccountManagerSyncService
             return;
         }
 
+        $this->applyAccountManagerToOrder($order, $accountManager);
+    }
+
+    /** Sets account manager on the order only (CRM initial push). Does not change the company. */
+    public function applyAccountManagerToOrder(ErpOrder $order, string $accountManager): void
+    {
         $this->writeAccountManagerToOrder($order, $accountManager);
     }
 

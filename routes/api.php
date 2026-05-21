@@ -45,6 +45,13 @@ Route::prefix('v1/crm')->group(function () {
     Route::post('/intake', [IntakeController::class, 'store']);
     Route::post('/intake/capture', [IntakeController::class, 'store']);
 
+    // Internal CRM ↔ ERP integration (same server / private network; no API token).
+    Route::prefix('integration')->group(function () {
+        Route::get('/industry-types', [IndustryTypeController::class, 'index']);
+        Route::post('/industry-types', [IndustryTypeController::class, 'store']);
+        Route::patch('/industry-types/{industryType}', [IndustryTypeController::class, 'update']);
+        Route::delete('/industry-types/{industryType}', [IndustryTypeController::class, 'destroy']);
+    });
 });
 Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
 
