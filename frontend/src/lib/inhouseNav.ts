@@ -1,5 +1,12 @@
 import type { ErpOrderStatus } from './erpOrderStatus';
 import type { ErpOrderWorkflowTrack } from './erpOrderCurrentStatuses';
+import {
+  DOCK_SERIALIZATION_QUEUE_NAV_ITEMS,
+  parseSerializationStageFromRoute,
+  serializationAppStageForQueueNavId,
+  serializationHashPrefixForStage,
+  serializationQueueNavIdForStage,
+} from './queueNav';
 
 export type InhouseService = 'data_wipe' | 'physical_destruction' | 'buyback';
 
@@ -112,7 +119,7 @@ export function inhousePageDescription(service: InhouseService, stage: InhouseSt
   const svc = INHOUSE_SERVICES.find((s) => s.id === service)?.label ?? service;
   switch (stage) {
     case 'scheduled':
-      return `Orders that finished serialization and are scheduled for ${svc.toLowerCase()}.`;
+      return `Orders that finished inbound asset processing and are scheduled for ${svc.toLowerCase()}.`;
     case 'in_progress':
       return `Orders actively in ${svc.toLowerCase()}.`;
     case 'completed':
@@ -120,18 +127,91 @@ export function inhousePageDescription(service: InhouseService, stage: InhouseSt
   }
 }
 
-/** Sidebar group ids to expand when Inhouse Services is active. */
+/** Sidebar group id for Inbound Asset Processing under ITAD Processing Center. */
+export const INHOUSE_SERIALIZATION_GROUP_ID = 'inhouse-serialization';
+
+/** Sidebar group ids for inhouse service queues (Data Wipe, etc.). */
 export const INHOUSE_SERVICE_GROUP_IDS = INHOUSE_SERVICES.map(
   (svc) => `inhouse-svc-${svc.id.replace(/_/g, '-')}`,
 );
 
+/** ITAD sidebar service entries (flat — stages use page tabs). */
+export const ITAD_SERVICE_NAV_IDS = [INHOUSE_SERIALIZATION_GROUP_ID, ...INHOUSE_SERVICE_GROUP_IDS] as const;
+
+export const SERIALIZATION_SIDEBAR_QUEUE_NAV_IDS = new Set(
+  DOCK_SERIALIZATION_QUEUE_NAV_ITEMS.filter((item) => !item.hidden).map((item) => item.id),
+);
+
+export function inhouseServiceNavId(service: InhouseService): string {
+  return `inhouse-svc-${service.replace(/_/g, '-')}`;
+}
+
+export function parseInhouseServiceFromServiceNavId(navId: string): InhouseService | null {
+  if (!navId.startsWith('inhouse-svc-')) return null;
+  const seg = navId.slice('inhouse-svc-'.length);
+  if (seg === 'physical-destruction') return 'physical_destruction';
+  if (seg === 'buyback') return 'buyback';
+  if (seg === 'data-wipe') return 'data_wipe';
+  return null;
+}
+
+export function isSerializationSidebarNavId(navId: string | undefined): boolean {
+  if (!navId) return false;
+  return navId === 'serialization' || navId === INHOUSE_SERIALIZATION_GROUP_ID;
+}
+
+export function isInhouseServiceSidebarNavId(navId: string | undefined): boolean {
+  if (!navId) return false;
+  return INHOUSE_SERVICE_GROUP_IDS.includes(navId);
+}
+
+export function serializationHashRouteForNavId(navId: string): string | null {
+  const stage = serializationAppStageForQueueNavId(navId);
+  if (stage) return serializationHashPrefixForStage(stage);
+  if (navId === INHOUSE_SERIALIZATION_GROUP_ID || navId === 'serialization') {
+    return serializationHashPrefixForStage('scheduled');
+  }
+  return null;
+}
+
+/** Sidebar active id for hash routes (one entry per ITAD service, not per stage). */
+export function itadServiceNavIdFromRoute(route: string): string | null {
+  if (route === 'serialization' || route.startsWith('serialization/')) {
+    return INHOUSE_SERIALIZATION_GROUP_ID;
+  }
+  for (const navId of SERIALIZATION_SIDEBAR_QUEUE_NAV_IDS) {
+    if (route === navId || route.startsWith(`${navId}/`)) return INHOUSE_SERIALIZATION_GROUP_ID;
+  }
+  const cfg = inhouseQueueConfigFromRoute(route);
+  if (cfg) return inhouseServiceNavId(cfg.service);
+  if (route === 'inhouse' || route.startsWith('inhouse/')) {
+    const service = parseInhouseServiceFromRoute(route);
+    return inhouseServiceNavId(service);
+  }
+  return null;
+}
+
+export function isItadServiceNavId(navId: string | undefined): boolean {
+  if (!navId) return false;
+  return ITAD_SERVICE_NAV_IDS.includes(navId as (typeof ITAD_SERVICE_NAV_IDS)[number]);
+}
+
+export function itadHashRouteForNavId(navId: string): string | null {
+  if (navId === INHOUSE_SERIALIZATION_GROUP_ID) {
+    return serializationHashPrefixForStage('scheduled');
+  }
+  const service = parseInhouseServiceFromServiceNavId(navId);
+  if (service) return inhouseHashPrefix(service, 'scheduled');
+  return serializationHashRouteForNavId(navId) ?? inhouseHashRouteForNavId(navId);
+}
+
 export function inhouseExpandedGroupIds(): string[] {
-  return ['inhouse-root', ...INHOUSE_SERVICE_GROUP_IDS];
+  return ['inhouse-root'];
 }
 
 export function isInhouseSidebarNavId(navId: string | undefined): boolean {
   if (!navId) return false;
-  if (navId === 'inhouse-root' || INHOUSE_SERVICE_GROUP_IDS.includes(navId)) return true;
+  if (navId === 'inhouse-root' || isItadServiceNavId(navId)) return true;
   return isInhouseQueueNavId(navId);
 }
 
@@ -139,27 +219,62 @@ export function inhouseTrackForService(service: InhouseService): ErpOrderWorkflo
   return service;
 }
 
-/** Sidebar tree: Inhouse Services → service groups → queue links (no page tabs). */
-export const INHOUSE_SIDEBAR_NAV: InhouseNavItem = {
-  id: 'inhouse-root',
-  label: 'Inhouse Services',
-  children: INHOUSE_SERVICES.map((svc) => ({
-    id: `inhouse-svc-${svc.id.replace(/_/g, '-')}`,
-    label: svc.label,
-    children: stagesForService(svc.id).map((stage) => ({
-      id: inhouseQueueNavId(svc.id, stage),
-      label: inhouseStageLabel(stage),
-    })),
-  })),
-};
+/** ITAD Processing Center sidebar tree (Inbound Asset Processing first, then service queues). */
+export function buildItadProcessingCenterSidebarNav(options: {
+  includeSerialization: boolean;
+  includeInhouseServices: boolean;
+}): InhouseNavItem | null {
+  const children: InhouseNavItem[] = [];
+  if (options.includeSerialization) {
+    children.push({
+      id: INHOUSE_SERIALIZATION_GROUP_ID,
+      label: 'Inbound Asset Processing',
+    });
+  }
+  if (options.includeInhouseServices) {
+    for (const svc of INHOUSE_SERVICES) {
+      children.push({
+        id: inhouseServiceNavId(svc.id),
+        label: svc.label,
+      });
+    }
+  }
+  if (children.length === 0) return null;
+  return {
+    id: 'inhouse-root',
+    label: 'ITAD Processing Center',
+    children,
+  };
+}
+
+/** @deprecated Use buildItadProcessingCenterSidebarNav — kept for imports that expect a static shape. */
+export const INHOUSE_SIDEBAR_NAV: InhouseNavItem = buildItadProcessingCenterSidebarNav({
+  includeSerialization: true,
+  includeInhouseServices: true,
+})!;
 
 export function inhouseHashRouteForNavId(navId: string): string | null {
   const cfg = inhouseQueueConfigFromNavId(navId);
   return cfg ? inhouseHashPrefix(cfg.service, cfg.stage) : null;
 }
 
+export function firstItadServiceNavId(options: {
+  includeSerialization: boolean;
+  includeInhouseServices: boolean;
+}): string {
+  const nav = buildItadProcessingCenterSidebarNav(options);
+  return nav?.children?.[0]?.id ?? DEFAULT_INHOUSE_NAV_ID;
+}
+
+/** @deprecated Use firstItadServiceNavId */
+export function firstItadLeafNavId(options: {
+  includeSerialization: boolean;
+  includeInhouseServices: boolean;
+}): string {
+  return firstItadServiceNavId(options);
+}
+
+/** @deprecated Use firstItadLeafNavId */
 export function firstInhouseLeafNavId(): string {
-  const firstSvc = INHOUSE_SIDEBAR_NAV.children?.[0];
-  const firstLeaf = firstSvc?.children?.[0];
-  return firstLeaf?.id ?? DEFAULT_INHOUSE_NAV_ID;
+  return firstItadLeafNavId({ includeSerialization: true, includeInhouseServices: true });
 }

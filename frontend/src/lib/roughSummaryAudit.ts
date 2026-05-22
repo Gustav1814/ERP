@@ -54,8 +54,8 @@ export function formatRoughSummaryLockedLabel(audit: RoughSummaryAudit): string 
   if (!when) return null;
   const who = audit.lockedByName?.trim();
   return who
-    ? `Serialization completed by ${who} on ${when}`
-    : `Serialization completed on ${when}`;
+    ? `Inbound asset processing completed by ${who} on ${when}`
+    : `Inbound asset processing completed on ${when}`;
 }
 
 export type RoughSummaryLinePayload = {

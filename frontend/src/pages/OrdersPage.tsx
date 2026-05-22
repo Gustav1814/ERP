@@ -246,9 +246,9 @@ const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
   label: string;
   value: ErpOrderStatus;
 }> = [
-  { label: 'Picked Up', value: 'serialization_pending' },
-  { label: 'Serialization In Progress', value: 'serialization_in_progress' },
-  { label: 'Serialization Completed', value: 'serialization_completed' },
+  { label: 'Received – Pending Processing', value: 'serialization_pending' },
+  { label: 'Sorting In Progress', value: 'serialization_in_progress' },
+  { label: 'Sorting Complete - Move to Serialization', value: 'serialization_completed' },
 ];
 
 type SerializationViewMode = 'table' | 'calendar';
@@ -1406,17 +1406,17 @@ export default function OrdersPage({
                         </span>
                       </p>
                     ) : (
-                      <p className="mt-2 text-xs text-muted">Inhouse status: not set yet</p>
+                      <p className="mt-2 text-xs text-muted">ITAD Processing Center status: not set yet</p>
                     )
                   ) : statusDialogOrder.current_statuses?.serialization ? (
                     <p className="mt-2 text-xs text-muted">
-                      Serialization:{' '}
+                      Inbound Asset Processing:{' '}
                       <span className="font-semibold text-fg">
                         {formatErpOrderStatus(statusDialogOrder.current_statuses.serialization)}
                       </span>
                     </p>
                   ) : (
-                    <p className="mt-2 text-xs text-muted">Serialization: not set yet</p>
+                    <p className="mt-2 text-xs text-muted">Inbound Asset Processing: not set yet</p>
                   )}
                 </div>
                 <button
@@ -1461,8 +1461,8 @@ export default function OrdersPage({
                 </select>
                 <p className="mt-3 text-xs leading-relaxed text-muted">
                   {inhouseQueue
-                    ? 'Updates this inhouse service stage. When serialization was completed, orders were routed here based on selected services (Data wipe, Physical destruction, Buyback).'
-                    : 'Updates the serialization stage for this order. The change is saved on the order record and appears in the activity log.'}
+                    ? 'Updates this inhouse service stage. When inbound asset processing was completed, orders were routed here based on selected services (Data wipe, Physical destruction, Buyback).'
+                    : 'Updates the inbound asset processing stage for this order. The change is saved on the order record and appears in the activity log.'}
                 </p>
               </div>
 

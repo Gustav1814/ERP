@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '@/src/components/ui';
-import { SerializationStagePills } from '@/src/components/dock/SerializationStagePills';
+import { WorkflowStageTabs } from '@/src/components/ui/WorkflowStageTabs';
 import ScheduledPage from '@/src/pages/ScheduledPage';
 import OrdersPage from '@/src/pages/OrdersPage';
 import {
+  DOCK_SERIALIZATION_QUEUE_NAV_ITEMS,
   parseSerializationStageFromRoute,
-  queuePageDescriptionForNav,
-  queuePageTitle,
+  serializationAppStageForQueueNavId,
   serializationHashPrefixForStage,
   type SerializationAppStage,
   serializationQueueNavIdForStage,
@@ -25,6 +25,13 @@ function navigateSerializationStage(stage: SerializationAppStage) {
   }
 }
 
+const SERIALIZATION_STAGE_TABS = DOCK_SERIALIZATION_QUEUE_NAV_ITEMS.filter((item) => !item.hidden)
+  .map((item) => {
+    const stage = serializationAppStageForQueueNavId(item.id);
+    return stage ? { id: stage, label: item.label } : null;
+  })
+  .filter((tab): tab is { id: SerializationAppStage; label: string } => tab != null);
+
 export default function SerializationPage() {
   const [stage, setStage] = useState<SerializationAppStage>(() => parseSerializationStageFromRoute(getHashRoute()));
 
@@ -37,24 +44,34 @@ export default function SerializationPage() {
   const queueNavId = serializationQueueNavIdForStage(stage);
   const hashListRoute = serializationHashPrefixForStage(stage);
 
-  const stagePills = useMemo(
-    () => <SerializationStagePills activeStage={stage} onSelect={navigateSerializationStage} />,
+  const stageTabs = useMemo(
+    () => (
+      <WorkflowStageTabs
+        tabs={SERIALIZATION_STAGE_TABS}
+        activeId={stage}
+        onSelect={(id) => navigateSerializationStage(id as SerializationAppStage)}
+        ariaLabel="Inbound asset processing stages"
+      />
+    ),
     [stage],
   );
 
   return (
-    <div className="space-y-8">
-      <PageHeader title={queuePageTitle(queueNavId)} description={queuePageDescriptionForNav(queueNavId)} />
+    <div className="space-y-6">
+      <PageHeader
+        title="Inbound Asset Processing"
+        description="Manage scheduled pickups and processing queues. Use the tabs below to switch stages."
+      />
 
-      {stage === 'scheduled' ? (
-        <ScheduledPage
-          embedded
-          hashListRoute={serializationHashPrefixForStage('scheduled')}
-          afterDockMetrics={stagePills}
-        />
-      ) : (
-        <OrdersPage embedded queueNavId={queueNavId} hashListRoute={hashListRoute} afterDockMetrics={stagePills} />
-      )}
+      {stageTabs}
+
+      <div className="pt-2">
+        {stage === 'scheduled' ? (
+          <ScheduledPage embedded hashListRoute={serializationHashPrefixForStage('scheduled')} />
+        ) : (
+          <OrdersPage embedded queueNavId={queueNavId} hashListRoute={hashListRoute} />
+        )}
+      </div>
     </div>
   );
 }

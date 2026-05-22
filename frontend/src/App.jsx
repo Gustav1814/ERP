@@ -62,12 +62,16 @@ import { fetchJson, fetchWithFallback } from './lib/api';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
 import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS } from './lib/queueNav';
 import {
+  buildItadProcessingCenterSidebarNav,
   DEFAULT_INHOUSE_NAV_ID,
-  firstInhouseLeafNavId,
-  inhouseHashRouteForNavId,
+  firstItadServiceNavId,
   inhouseQueueConfigFromRoute,
-  INHOUSE_SIDEBAR_NAV,
   isInhouseQueueNavId,
+  isInhouseServiceSidebarNavId,
+  isItadServiceNavId,
+  isSerializationSidebarNavId,
+  itadHashRouteForNavId,
+  itadServiceNavIdFromRoute,
 } from './lib/inhouseNav';
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
@@ -100,12 +104,14 @@ function getHashRoute() {
 
 function resolveActiveNavFromRoute(route) {
   if (!route || route === LOGIN_ROUTE || route === CHANGE_PASSWORD_ROUTE) return DEFAULT_NAV;
-  if (route === 'serialization' || route.startsWith('serialization/')) return 'serialization';
-  const inhouseCfg = inhouseQueueConfigFromRoute(route);
-  if (inhouseCfg) return inhouseCfg.navId;
+  const itadServiceNavId = itadServiceNavIdFromRoute(route);
+  if (itadServiceNavId) return itadServiceNavId;
   if (route === 'inhouse' || route.startsWith('inhouse/')) return DEFAULT_INHOUSE_NAV_ID;
   for (const queueId of QUEUE_NAV_IDS) {
-    if (route === queueId || route.startsWith(`${queueId}/`)) return 'serialization';
+    const legacyItadNavId = itadServiceNavIdFromRoute(queueId);
+    if (legacyItadNavId && (route === queueId || route.startsWith(`${queueId}/`))) {
+      return legacyItadNavId;
+    }
   }
   const section = route.split('/')[0];
   const validRoutes = new Set([
@@ -497,23 +503,30 @@ export default function App() {
 
   const handleNavChange = (nextNav) => {
     let route = nextNav;
+    const perms = authMe?.permissions ?? [];
+    const includeSerialization = perms.includes('serialization.view');
+    const includeInhouseServices = perms.includes('inhouse.view');
 
-    if (nextNav === 'serialization') {
-      route = 'serialization/scheduled';
+    const itadRouteFromNav = itadHashRouteForNavId(nextNav);
+    if (itadRouteFromNav) {
+      route = itadRouteFromNav;
+      if (typeof window !== 'undefined' && isItadServiceNavId(nextNav)) {
+        window.sessionStorage.setItem('erp_itad_last_nav', nextNav);
+      }
     } else if (nextNav === 'inhouse-root') {
       const remembered =
-        typeof window !== 'undefined' ? window.sessionStorage.getItem('erp_inhouse_last_nav') : null;
+        typeof window !== 'undefined'
+          ? window.sessionStorage.getItem('erp_itad_last_nav') ??
+            window.sessionStorage.getItem('erp_inhouse_last_nav')
+          : null;
       const navId =
-        remembered && isInhouseQueueNavId(remembered) ? remembered : firstInhouseLeafNavId();
-      route = inhouseHashRouteForNavId(navId) ?? 'inhouse/data-wipe/scheduled';
-    } else {
-      const inhouseRoute = inhouseHashRouteForNavId(nextNav);
-      if (inhouseRoute) {
-        if (typeof window !== 'undefined') {
-          window.sessionStorage.setItem('erp_inhouse_last_nav', nextNav);
-        }
-        route = inhouseRoute;
-      }
+        remembered && isItadServiceNavId(remembered)
+          ? remembered
+          : firstItadServiceNavId({
+              includeSerialization,
+              includeInhouseServices,
+            });
+      route = itadHashRouteForNavId(navId) ?? 'serialization/scheduled';
     }
 
     const normalized = String(route).replace(/^#\/?/, '').trim().toLowerCase();
@@ -598,15 +611,15 @@ export default function App() {
       }
       return true;
     });
-    if (!canViewInhouse) {
-      return filtered;
-    }
-    const serIdx = filtered.findIndex((i) => i.id === 'serialization');
+    const itadNav = buildItadProcessingCenterSidebarNav({
+      includeSerialization: canViewSerialization,
+      includeInhouseServices: canViewInhouse,
+    });
+    if (!itadNav) return filtered;
     const ordersIdx = filtered.findIndex((i) => i.id === 'orders');
-    const insertAt =
-      serIdx >= 0 ? serIdx + 1 : ordersIdx >= 0 ? ordersIdx + 1 : filtered.length;
-    return [...filtered.slice(0, insertAt), INHOUSE_SIDEBAR_NAV, ...filtered.slice(insertAt)];
-  }, [userPermissions, canViewInhouse]);
+    const insertAt = ordersIdx >= 0 ? ordersIdx + 1 : filtered.length;
+    return [...filtered.slice(0, insertAt), itadNav, ...filtered.slice(insertAt)];
+  }, [userPermissions, canViewSerialization, canViewInhouse]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -639,11 +652,16 @@ export default function App() {
   }, []);
 
   const renderPage = () => {
-    if (activeNav === 'serialization') {
+    if (isSerializationSidebarNavId(activeNav)) {
       return <SerializationPage />;
     }
-    if (isInhouseQueueNavId(activeNav)) {
-      return <InhouseServicesPage queueNavId={activeNav} />;
+    if (isInhouseServiceSidebarNavId(activeNav) || isInhouseQueueNavId(activeNav)) {
+      return (
+        <InhouseServicesPage
+          serviceNavId={isInhouseServiceSidebarNavId(activeNav) ? activeNav : undefined}
+          queueNavId={isInhouseQueueNavId(activeNav) ? activeNav : undefined}
+        />
+      );
     }
     switch (activeNav) {
       case 'companies': {

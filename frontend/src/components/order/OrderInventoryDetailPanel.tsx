@@ -2532,7 +2532,7 @@ export function OrderInventoryDetailPanel({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(extractApiErrorMessage(json, 'Unable to complete serialization.'));
+        throw new Error(extractApiErrorMessage(json, 'Unable to complete inbound asset processing.'));
       }
       const patch = orderPatchFromApiData(json?.data);
       if (patch.crm_payload_json) {
@@ -2544,7 +2544,7 @@ export function OrderInventoryDetailPanel({
       }
       setRoughCompleteError('');
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to complete serialization.';
+      const message = error instanceof Error ? error.message : 'Unable to complete inbound asset processing.';
       setRoughCompleteError(message);
       setInventorySaveError(message);
     } finally {
@@ -3438,7 +3438,7 @@ export function OrderInventoryDetailPanel({
           </div>
 
           <div className="mt-6 border-t border-divider pt-6">
-            <p className="label-mono">Serialization Services</p>
+            <p className="label-mono">Inbound Asset Processing Services</p>
             <div className="mt-4 flex flex-wrap gap-2">
               {SERIALIZATION_SERVICE_OPTIONS.map((service) => {
                 const checked = selectedSerializationServices.includes(service);
@@ -3522,7 +3522,7 @@ export function OrderInventoryDetailPanel({
                     commitCustomSerializationService();
                   }
                 }}
-                placeholder="Custom serialization service"
+                placeholder="Custom inbound asset processing service"
                 disabled={serializationCustomInputDisabled}
                 className="input-surface w-full disabled:cursor-not-allowed disabled:opacity-60"
               />
@@ -3644,7 +3644,7 @@ export function OrderInventoryDetailPanel({
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="label-mono">Inhouse services</p>
+            <p className="label-mono">ITAD Processing Center</p>
             <p className="mt-1 text-[13px] text-muted">
               Update Data Wipe, Physical Destruction, and Buyback for this order.
             </p>
@@ -3658,13 +3658,13 @@ export function OrderInventoryDetailPanel({
 
         {inhouseStatusRows.length === 0 ? (
           <div className="mt-4 rounded-xl border border-divider bg-subtle/50 px-4 py-3 text-[13px] leading-relaxed text-muted">
-            No inhouse services apply to this order. Select Data Wipe, Physical Destruction, or Buyback in
+            No ITAD processing center services apply to this order. Select Data Wipe, Physical Destruction, or Buyback in
             <span className="font-semibold text-fg"> Services </span>
             below to enable status tracking here.
           </div>
         ) : !serializationCompleted ? (
           <div className="mt-4 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-amber">
-            Complete Serialization first. Orders move into the inhouse queues once serialization is marked completed.
+            Complete inbound asset processing first. Orders move into the ITAD Processing Center queues once inbound asset processing is marked completed.
           </div>
         ) : null}
 
@@ -3786,7 +3786,7 @@ export function OrderInventoryDetailPanel({
           <p className="label-mono">Rough weight estimate</p>
           {roughLocked ? (
             <div className="erp-notice erp-notice--success mt-3">
-              <span className="erp-notice-title">Serialization completed</span>
+              <span className="erp-notice-title">Inbound asset processing completed</span>
               {(() => {
                 const audit = parseRoughSummaryAudit(inventoryDetail as Record<string, unknown>);
                 const when = formatServicesSelectionUpdatedAt(audit.lockedAt);
@@ -4031,7 +4031,7 @@ export function OrderInventoryDetailPanel({
               Add device line
             </button>
           ) : (
-            <span className="text-[12px] font-medium text-muted">Rough summary is locked after serialization is completed.</span>
+            <span className="text-[12px] font-medium text-muted">Rough summary is locked after inbound asset processing is completed.</span>
           )}
           <div className="flex flex-wrap items-center justify-end gap-3">
             <div className="text-right">
@@ -5237,11 +5237,11 @@ export function OrderInventoryDetailPanel({
         >
           <div role="alertdialog" aria-labelledby="rough-complete-confirm-title">
             <p id="rough-complete-confirm-title" className="text-base font-semibold text-primary">
-              Complete serialization?
+              Complete inbound asset processing?
             </p>
             <p className="mt-2 text-sm text-secondary">
-              Are you sure serialization is completed? The rough weight summary will be locked and the order status
-              will move to Serialization Completed.
+              Are you sure inbound asset processing is completed? The rough weight summary will be locked and the order status
+              will move to Inbound Asset Processing Completed.
             </p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button

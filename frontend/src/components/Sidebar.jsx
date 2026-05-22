@@ -11,6 +11,7 @@ const iconMap = {
   orders: ListOrdered,
   marketplace: Store,
   serialization: Warehouse,
+  'inhouse-serialization': Warehouse,
   inhouse: Workflow,
   'inhouse-root': Workflow,
   tokens: Key,
@@ -45,13 +46,12 @@ function firstLeafId(item) {
   return firstLeafId(item.children[0]);
 }
 
-function expandInhouseServiceGroups(navItems, setExpandedGroups) {
+function expandInhouseRoot(navItems, setExpandedGroups) {
   const inhouse = navItems.find((i) => i.id === 'inhouse-root');
-  if (!inhouse?.children?.length) return;
+  if (!inhouse) return;
   setExpandedGroups((prev) => {
     const next = new Set(prev);
     next.add('inhouse-root');
-    inhouse.children.forEach((child) => next.add(child.id));
     return next;
   });
 }
@@ -106,11 +106,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
       ids?.forEach((id) => next.add(id));
       // Expand all service groups only when first entering Inhouse (not on every render).
       if (nowInhouse && !wasInhouse) {
-        const inhouse = navItems.find((i) => i.id === 'inhouse-root');
-        if (inhouse) {
-          next.add('inhouse-root');
-          inhouse.children?.forEach((child) => next.add(child.id));
-        }
+        next.add('inhouse-root');
       }
       return next;
     });
@@ -241,12 +237,10 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
                   setExpandedGroups((prev) => {
                     const next = new Set(prev);
                     next.delete('inhouse-root');
-                    const inhouse = navItems.find((i) => i.id === 'inhouse-root');
-                    inhouse?.children?.forEach((child) => next.delete(child.id));
                     return next;
                   });
                 } else {
-                  expandInhouseServiceGroups(navItems, setExpandedGroups);
+                  expandInhouseRoot(navItems, setExpandedGroups);
                   setActiveNav('inhouse-root');
                 }
                 return;

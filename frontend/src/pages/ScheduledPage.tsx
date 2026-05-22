@@ -51,9 +51,9 @@ const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
   label: string;
   value: ErpOrderStatus;
 }> = [
-  { label: 'Picked Up', value: 'serialization_pending' },
-  { label: 'Serialization In Progress', value: 'serialization_in_progress' },
-  { label: 'Serialization Completed', value: 'serialization_completed' },
+  { label: 'Received – Pending Processing', value: 'serialization_pending' },
+  { label: 'Sorting In Progress', value: 'serialization_in_progress' },
+  { label: 'Sorting Complete - Move to Serialization', value: 'serialization_completed' },
 ];
 
 function orderIdsMatch(left: unknown, right: unknown): boolean {
@@ -672,13 +672,13 @@ export default function ScheduledPage({
                   </p>
                   {statusDialogOrder.current_statuses?.serialization ? (
                     <p className="mt-2 text-xs text-muted">
-                      Serialization:{' '}
+                      Inbound Asset Processing:{' '}
                       <span className="font-semibold text-fg">
                         {formatErpOrderStatus(statusDialogOrder.current_statuses.serialization)}
                       </span>
                     </p>
                   ) : (
-                    <p className="mt-2 text-xs text-muted">Serialization: not set yet</p>
+                    <p className="mt-2 text-xs text-muted">Inbound Asset Processing: not set yet</p>
                   )}
                 </div>
                 <button
@@ -722,9 +722,9 @@ export default function ScheduledPage({
                   ))}
                 </select>
                 <p className="mt-3 text-xs leading-relaxed text-muted">
-                  <span className="font-medium text-fg">Picked Up</span> updates serialization to{' '}
-                  <span className="font-medium text-fg">serialization pending</span> so the order moves into the serialization
-                  queue (and leaves the Dock & Serialization → Scheduled list when it is no longer scheduled-only).
+                  <span className="font-medium text-fg">Received – Pending Processing</span> updates inbound asset processing to{' '}
+                  <span className="font-medium text-fg">inbound asset processing pending</span> so the order moves into the
+                  inbound asset processing queue (and leaves the Dock & Inbound Asset Processing → Scheduled list when it is no longer scheduled-only).
                 </p>
               </div>
 

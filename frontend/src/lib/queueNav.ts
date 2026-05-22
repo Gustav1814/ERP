@@ -9,9 +9,9 @@ export type QueueNavItem = {
 
 export const DOCK_SERIALIZATION_QUEUE_NAV_ITEMS: QueueNavItem[] = [
   { id: 'dock-serialization-scheduled', label: 'Scheduled', statusFilter: 'scheduled' },
-  { id: 'dock-serialization-pending', label: 'Serialization Pending', statusFilter: 'serialization_pending' },
-  { id: 'dock-serialization-in-progress', label: 'Serialization In Progress', statusFilter: 'serialization_in_progress' },
-  { id: 'dock-serialization-completed', label: 'Serialization Completed', statusFilter: 'serialization_completed', hidden: true },
+  { id: 'dock-serialization-pending', label: 'Inbound Asset Processing Pending', statusFilter: 'serialization_pending' },
+  { id: 'dock-serialization-in-progress', label: 'Sorting In Progress', statusFilter: 'serialization_in_progress' },
+  { id: 'dock-serialization-completed', label: 'Sorting Complete - Move to Serialization', statusFilter: 'serialization_completed', hidden: true },
 ];
 
 /** In-app serialization hub (`#/serialization/...`) — maps to legacy queue nav ids for filters and metrics. */
@@ -106,20 +106,20 @@ export function queuePageTitle(navId: string): string {
 export function queuePageDescriptionForNav(navId: string): string {
   switch (navId) {
     case 'dock-serialization-scheduled':
-      return 'Review pickup dates, switch between calendar and table, and open orders to update status before serialization.';
+      return 'Review pickup dates, switch between calendar and table, and open orders to update status before inbound asset processing.';
     case 'dock-serialization-pending':
-      return 'Orders that have been picked up and are queued to begin serialization. Search, sort, and open rows to continue the workflow.';
+      return 'Orders that have been picked up and are queued to begin inbound asset processing. Search, sort, and open rows to continue the workflow.';
     case 'dock-serialization-in-progress':
-      return 'Orders actively in serialization. Use the table to track progress and open an order for details or status updates.';
+      return 'Orders actively in inbound asset processing. Use the table to track progress and open an order for details or status updates.';
     case 'dock-serialization-completed':
-      return 'Orders that have finished serialization. Review outcomes and follow up as needed.';
+      return 'Orders that have finished inbound asset processing. Review outcomes and follow up as needed.';
     default:
-      return 'Orders in the dock and serialization workflow.';
+      return 'Orders in the dock and inbound asset processing workflow.';
   }
 }
 
 export function queuePageDescription(): string {
-  return 'Orders in the dock and serialization workflow.';
+  return 'Orders in the dock and inbound asset processing workflow.';
 }
 
 /** Dock queues that use serialization workflow UI (calendar, status modal, KPIs). Excludes Scheduled. */

@@ -48,7 +48,15 @@ export function normalizeErpOrderStatuses(raw: unknown, fallbackStatus?: unknown
   return out.length > 0 ? out : [ERP_ORDER_STATUS_DEFAULT];
 }
 
+const ERP_ORDER_STATUS_DISPLAY_LABELS: Partial<Record<ErpOrderStatus, string>> = {
+  serialization_pending: 'Inbound Asset Processing Pending',
+  serialization_in_progress: 'Sorting In Progress',
+  serialization_completed: 'Sorting Complete - Move to Serialization',
+};
+
 export function formatErpOrderStatus(status: ErpOrderStatus): string {
+  const mapped = ERP_ORDER_STATUS_DISPLAY_LABELS[status];
+  if (mapped) return mapped;
   return status.replace(/_/g, ' ');
 }
 
