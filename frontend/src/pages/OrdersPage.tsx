@@ -753,19 +753,14 @@ export default function OrdersPage({
           setOrderDetailError('');
           navigateOrdersHash(null, listRoute);
         }}
+        onPushToMarketplace={
+          !marketplaceMode && !marketplacePushed
+            ? () => void pushOrderToMarketplace(activeOrder.id)
+            : undefined
+        }
+        pushToMarketplaceLoading={pushingMarketplaceOrderId === activeOrder.id}
         crossLinks={
           <>
-            {!marketplaceMode && !marketplacePushed ? (
-              <button
-                type="button"
-                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
-                disabled={pushingMarketplaceOrderId === activeOrder.id}
-                onClick={() => void pushOrderToMarketplace(activeOrder.id)}
-              >
-                <Store size={14} aria-hidden />
-                {pushingMarketplaceOrderId === activeOrder.id ? 'Pushing…' : 'Push to Marketplace'}
-              </button>
-            ) : null}
             {!marketplaceMode ? (
               <a
                 href={`#/companies/${activeOrder.company_id}`}

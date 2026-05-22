@@ -107,6 +107,7 @@ class OrderIngestController extends Controller
                 'serialization_services.*' => ['string'],
                 'record_services_selection_update' => ['nullable', 'boolean'],
                 'complete_serialization' => ['nullable', 'boolean'],
+                'lock_summary_table' => ['nullable', 'boolean'],
                 'devices' => ['nullable', 'array'],
                 'devices.*.order_seq' => ['nullable', 'string'],
                 'devices.*.category' => ['nullable', 'string'],
@@ -232,8 +233,10 @@ class OrderIngestController extends Controller
         $recordServicesSelectionUpdate = ! empty($data['record_services_selection_update'])
             || array_key_exists('services', $data)
             || array_key_exists('serialization_services', $data);
-        $completeSerialization = ! empty($data['complete_serialization']);
-        if ($completeSerialization) {
+        $lockSummaryTable = ! empty($data['lock_summary_table']);
+        $roughCompleteSerialization = ! empty($data['complete_serialization']);
+        $completeSerialization = $roughCompleteSerialization || $lockSummaryTable;
+        if ($roughCompleteSerialization) {
             $roughCandidate = $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []));
             if (! $this->roughSummaryHasValidLines($roughCandidate)) {
                 return response()->json([
@@ -242,9 +245,21 @@ class OrderIngestController extends Controller
                 ], 422);
             }
         }
+        if ($lockSummaryTable) {
+            $layout = trim((string) ($incomingInventoryDetail['summary_layout'] ?? ''));
+            if ($layout === '') {
+                $layout = trim((string) data_get($order->crm_payload_json, 'inventory_detail.summary_layout', ''));
+            }
+            if (! $this->summaryTableHasContent($incomingInventoryDetail, $layout)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Add at least one complete summary table row before locking.',
+                ], 422);
+            }
+        }
         $actingUser = $request->user();
 
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $completeSerialization, $actingUser, $pickupBySync) {
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $completeSerialization, $roughCompleteSerialization, $lockSummaryTable, $actingUser, $pickupBySync) {
             if ($completeSerialization) {
                 $data['current_statuses'] = array_merge(
                     is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
@@ -296,81 +311,92 @@ class OrderIngestController extends Controller
                 'hdd_serial_number',
                 'next_step',
             ];
-            $normalizedSummary = $this->normalizeInventorySummary($existingSummary, $incomingSummary, $summaryFields);
+            $existingSummaryLock = $this->normalizeSummaryTableLock((array) ($existingInventoryDetail['summary_table_lock'] ?? []));
+            $existingSummaryLocked = trim((string) ($existingSummaryLock['locked_at'] ?? '')) !== '';
 
-            $existingDevices = (array) ($existingInventoryDetail['devices'] ?? []);
-            $incomingDevices = (array) ($incomingInventoryDetail['devices'] ?? []);
-            $normalizedDevices = [];
-            if (array_key_exists('devices', $incomingInventoryDetail)) {
-                foreach ($incomingDevices as $index => $device) {
-                    if (! is_array($device)) {
-                        continue;
-                    }
-                    $incomingDeviceSummary = (array) ($device['summary'] ?? []);
-                    $normalizedDeviceSummary = $this->normalizeInventorySummary([], $incomingDeviceSummary, $summaryFields);
-                    $inventoryType = trim((string) ($device['inventory_type'] ?? $normalizedDeviceSummary['device_type'] ?? ''));
-                    $inventoryNumber = trim((string) ($device['inventory_number'] ?? ''));
-                    if ($inventoryType === '' && $inventoryNumber === '' && $normalizedDeviceSummary['order_id'] === '' && $normalizedDeviceSummary['serial_number'] === '') {
-                        continue;
-                    }
-                    $normalizedDeviceSummary['device_type'] = $normalizedDeviceSummary['device_type'] !== ''
-                        ? $normalizedDeviceSummary['device_type']
-                        : $inventoryType;
-                    $normalizedDevices[] = [
-                        'inventory_type' => $inventoryType,
-                        'inventory_number' => $inventoryNumber !== '' ? $inventoryNumber : (string) ($index + 1),
-                        'summary' => $normalizedDeviceSummary,
-                    ];
-                }
+            if ($existingSummaryLocked) {
+                $normalizedSummary = (array) ($existingInventoryDetail['summary'] ?? []);
+                $normalizedDevices = (array) ($existingInventoryDetail['devices'] ?? []);
+                $normalizedSimpleSummary = (array) ($existingInventoryDetail['simple_summary'] ?? []);
+                $summaryLayout = trim((string) ($existingInventoryDetail['summary_layout'] ?? ''));
             } else {
-                foreach ($existingDevices as $index => $device) {
-                    if (! is_array($device)) {
-                        continue;
+                $normalizedSummary = $this->normalizeInventorySummary($existingSummary, $incomingSummary, $summaryFields);
+
+                $existingDevices = (array) ($existingInventoryDetail['devices'] ?? []);
+                $incomingDevices = (array) ($incomingInventoryDetail['devices'] ?? []);
+                $normalizedDevices = [];
+                if (array_key_exists('devices', $incomingInventoryDetail)) {
+                    foreach ($incomingDevices as $index => $device) {
+                        if (! is_array($device)) {
+                            continue;
+                        }
+                        $incomingDeviceSummary = (array) ($device['summary'] ?? []);
+                        $normalizedDeviceSummary = $this->normalizeInventorySummary([], $incomingDeviceSummary, $summaryFields);
+                        $inventoryType = trim((string) ($device['inventory_type'] ?? $normalizedDeviceSummary['device_type'] ?? ''));
+                        $inventoryNumber = trim((string) ($device['inventory_number'] ?? ''));
+                        if ($inventoryType === '' && $inventoryNumber === '' && $normalizedDeviceSummary['order_id'] === '' && $normalizedDeviceSummary['serial_number'] === '') {
+                            continue;
+                        }
+                        $normalizedDeviceSummary['device_type'] = $normalizedDeviceSummary['device_type'] !== ''
+                            ? $normalizedDeviceSummary['device_type']
+                            : $inventoryType;
+                        $normalizedDevices[] = [
+                            'inventory_type' => $inventoryType,
+                            'inventory_number' => $inventoryNumber !== '' ? $inventoryNumber : (string) ($index + 1),
+                            'summary' => $normalizedDeviceSummary,
+                        ];
                     }
-                    $existingDeviceSummary = (array) ($device['summary'] ?? []);
-                    $normalizedDeviceSummary = $this->normalizeInventorySummary($existingDeviceSummary, [], $summaryFields);
-                    $inventoryType = trim((string) ($device['inventory_type'] ?? $normalizedDeviceSummary['device_type'] ?? ''));
-                    $inventoryNumber = trim((string) ($device['inventory_number'] ?? ''));
-                    if ($inventoryType === '' && $inventoryNumber === '' && $normalizedDeviceSummary['order_id'] === '' && $normalizedDeviceSummary['serial_number'] === '') {
-                        continue;
+                } else {
+                    foreach ($existingDevices as $index => $device) {
+                        if (! is_array($device)) {
+                            continue;
+                        }
+                        $existingDeviceSummary = (array) ($device['summary'] ?? []);
+                        $normalizedDeviceSummary = $this->normalizeInventorySummary($existingDeviceSummary, [], $summaryFields);
+                        $inventoryType = trim((string) ($device['inventory_type'] ?? $normalizedDeviceSummary['device_type'] ?? ''));
+                        $inventoryNumber = trim((string) ($device['inventory_number'] ?? ''));
+                        if ($inventoryType === '' && $inventoryNumber === '' && $normalizedDeviceSummary['order_id'] === '' && $normalizedDeviceSummary['serial_number'] === '') {
+                            continue;
+                        }
+                        $normalizedDeviceSummary['device_type'] = $normalizedDeviceSummary['device_type'] !== ''
+                            ? $normalizedDeviceSummary['device_type']
+                            : $inventoryType;
+                        $normalizedDevices[] = [
+                            'inventory_type' => $inventoryType,
+                            'inventory_number' => $inventoryNumber !== '' ? $inventoryNumber : (string) ($index + 1),
+                            'summary' => $normalizedDeviceSummary,
+                        ];
                     }
-                    $normalizedDeviceSummary['device_type'] = $normalizedDeviceSummary['device_type'] !== ''
-                        ? $normalizedDeviceSummary['device_type']
-                        : $inventoryType;
+                }
+                $legacySummaryHasInventorySignal = $normalizedSummary['device_type'] !== ''
+                    || $normalizedSummary['serial_number'] !== '';
+                if ($normalizedDevices === [] && ! array_key_exists('devices', $incomingInventoryDetail) && $legacySummaryHasInventorySignal) {
                     $normalizedDevices[] = [
-                        'inventory_type' => $inventoryType,
-                        'inventory_number' => $inventoryNumber !== '' ? $inventoryNumber : (string) ($index + 1),
-                        'summary' => $normalizedDeviceSummary,
+                        'inventory_type' => $normalizedSummary['device_type'],
+                        'inventory_number' => '1',
+                        'summary' => $normalizedSummary,
                     ];
                 }
-            }
-            // Legacy single-summary fallback only when client did not send an explicit devices list.
-            // If `devices` is present (even empty), respect it — e.g. Clear Table + Save must not recreate rows.
-            // Do not infer a device row from `order_id` alone: partial PATCHes (e.g. pickup fields) send
-            // `inventory_detail` without `devices`, and CRM often stores only order_id on `summary`.
-            $legacySummaryHasInventorySignal = $normalizedSummary['device_type'] !== ''
-                || $normalizedSummary['serial_number'] !== '';
-            if ($normalizedDevices === [] && ! array_key_exists('devices', $incomingInventoryDetail) && $legacySummaryHasInventorySignal) {
-                $normalizedDevices[] = [
-                    'inventory_type' => $normalizedSummary['device_type'],
-                    'inventory_number' => '1',
-                    'summary' => $normalizedSummary,
-                ];
+
+                $normalizedSimpleSummary = array_key_exists('simple_summary', $incomingInventoryDetail)
+                    ? $this->normalizeSimpleSummaryRows((array) ($incomingInventoryDetail['simple_summary'] ?? []))
+                    : (array) ($existingInventoryDetail['simple_summary'] ?? []);
+                $summaryLayout = array_key_exists('summary_layout', $incomingInventoryDetail)
+                    ? trim((string) ($incomingInventoryDetail['summary_layout'] ?? ''))
+                    : trim((string) ($existingInventoryDetail['summary_layout'] ?? ''));
             }
 
-            $normalizedSimpleSummary = array_key_exists('simple_summary', $incomingInventoryDetail)
-                ? $this->normalizeSimpleSummaryRows((array) ($incomingInventoryDetail['simple_summary'] ?? []))
-                : (array) ($existingInventoryDetail['simple_summary'] ?? []);
-            $summaryLayout = array_key_exists('summary_layout', $incomingInventoryDetail)
-                ? trim((string) ($incomingInventoryDetail['summary_layout'] ?? ''))
-                : trim((string) ($existingInventoryDetail['summary_layout'] ?? ''));
+            $summaryTableLock = $existingSummaryLock;
+            if ($lockSummaryTable && ! $existingSummaryLocked) {
+                $summaryTableLock = $this->lockSummaryTableRecord($existingSummaryLock, $actingUser);
+            }
             $existingRoughNormalized = $this->normalizeRoughSummary((array) ($existingInventoryDetail['rough_summary'] ?? []));
             $existingRoughLocked = trim((string) ($existingRoughNormalized['locked_at'] ?? '')) !== '';
             if ($existingRoughLocked) {
                 $normalizedRoughSummary = $existingRoughNormalized;
             } elseif (array_key_exists('rough_summary', $incomingInventoryDetail)) {
                 $incomingRoughNormalized = $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []));
-                $normalizedRoughSummary = $completeSerialization
+                $normalizedRoughSummary = $roughCompleteSerialization
                     ? $this->lockRoughSummary($incomingRoughNormalized, $actingUser)
                     : $incomingRoughNormalized;
             } else {
@@ -409,6 +435,7 @@ class OrderIngestController extends Controller
                 'simple_summary' => $normalizedSimpleSummary,
                 'summary_layout' => $summaryLayout,
                 'rough_summary' => $normalizedRoughSummary,
+                'summary_table_lock' => $summaryTableLock,
             ]);
             if (($normalizedInventoryDetail['simple_summary'] ?? []) !== []) {
                 $normalizedInventoryDetail['devices'] = [];
@@ -590,7 +617,23 @@ class OrderIngestController extends Controller
                 );
             }
 
-            if ($completeSerialization && ! $existingRoughLocked) {
+            if ($lockSummaryTable && ! $existingSummaryLocked) {
+                ActivityLogger::record(
+                    'erp_order.summary_table_locked',
+                    'erp_order',
+                    (int) $order->id,
+                    [
+                        'source_order_id' => (string) $order->source_order_id,
+                        'erp_order_id' => (int) $order->id,
+                        'summary_layout' => $summaryLayout,
+                        'serialization_status' => ErpOrderStatus::SerializationCompleted->value,
+                    ],
+                    $request,
+                    $actingUser?->id,
+                );
+            }
+
+            if ($roughCompleteSerialization && ! $existingRoughLocked) {
                 ActivityLogger::record(
                     'erp_order.rough_summary_completed',
                     'erp_order',
@@ -1368,6 +1411,82 @@ class OrderIngestController extends Controller
         ] : null;
 
         return $normalized;
+    }
+
+    /**
+     * @param  array<string, mixed>  $raw
+     * @return array{locked_at?: string, locked_by?: array<string, mixed>|null}
+     */
+    private function normalizeSummaryTableLock(array $raw): array
+    {
+        $lockedAt = trim((string) ($raw['locked_at'] ?? ''));
+        if ($lockedAt === '') {
+            return [];
+        }
+        $result = ['locked_at' => $lockedAt];
+        $lockedBy = $raw['locked_by'] ?? null;
+        if (is_array($lockedBy)) {
+            $result['locked_by'] = [
+                'id' => $lockedBy['id'] ?? null,
+                'name' => trim((string) ($lockedBy['name'] ?? '')),
+                'email' => trim((string) ($lockedBy['email'] ?? '')),
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array{locked_at?: string, locked_by?: array<string, mixed>|null}  $existing
+     * @return array{locked_at: string, locked_by: array<string, mixed>|null}
+     */
+    private function lockSummaryTableRecord(array $existing, $actingUser): array
+    {
+        $existing['locked_at'] = now()->toIso8601String();
+        $existing['locked_by'] = $actingUser ? [
+            'id' => $actingUser->id,
+            'name' => $this->actingUserAuditLabel($actingUser),
+            'email' => (string) $actingUser->email,
+        ] : null;
+
+        return $existing;
+    }
+
+    /**
+     * @param  array<string, mixed>  $inventoryDetail
+     */
+    private function summaryTableHasContent(array $inventoryDetail, string $summaryLayout): bool
+    {
+        if ($summaryLayout === 'simple') {
+            foreach ((array) ($inventoryDetail['simple_summary'] ?? []) as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $deviceType = trim((string) ($row['device_type'] ?? ''));
+                $count = trim((string) ($row['count'] ?? ''));
+                $weight = (float) ($row['weight_lbs'] ?? 0);
+                if ($deviceType !== '' && $count !== '' && $weight > 0) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        foreach ((array) ($inventoryDetail['devices'] ?? []) as $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $summary = (array) ($device['summary'] ?? []);
+            $inventoryType = trim((string) ($device['inventory_type'] ?? $summary['device_type'] ?? ''));
+            $orderId = trim((string) ($summary['order_id'] ?? ''));
+            $serial = trim((string) ($summary['serial_number'] ?? ''));
+            if ($inventoryType !== '' || $orderId !== '' || $serial !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function normalizeInventorySummary(array $existingSummary, array $incomingSummary, array $summaryFields): array
