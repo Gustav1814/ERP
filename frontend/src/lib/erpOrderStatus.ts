@@ -49,7 +49,7 @@ export function normalizeErpOrderStatuses(raw: unknown, fallbackStatus?: unknown
 }
 
 const ERP_ORDER_STATUS_DISPLAY_LABELS: Partial<Record<ErpOrderStatus, string>> = {
-  serialization_pending: 'Inbound Asset Processing Pending',
+  serialization_pending: 'Pending Processing',
   serialization_in_progress: 'Sorting In Progress',
   serialization_completed: 'Sorting Complete - Move to Serialization',
 };

@@ -1,6 +1,7 @@
 import type { InhouseService } from './inhouseNav';
 
-export type InhouseStatusTrack = InhouseService;
+/** CRM-backed inhouse workflow tracks (excludes ITAD serialization queue UI). */
+export type InhouseStatusTrack = Exclude<InhouseService, 'itad_serialization'>;
 
 /**
  * Map a CRM service label to an inhouse workflow track.

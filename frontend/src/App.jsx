@@ -62,14 +62,18 @@ import { fetchJson, fetchWithFallback } from './lib/api';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
 import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS } from './lib/queueNav';
 import {
+  buildInboundAssetProcessingSidebarNav,
+  firstInboundQueueNavId,
+  inboundHashRouteForNavId,
+  inboundNavIdFromRoute,
+  isInboundSidebarNavId,
+} from './lib/inboundNav';
+import {
   buildItadProcessingCenterSidebarNav,
-  DEFAULT_INHOUSE_NAV_ID,
   firstItadServiceNavId,
-  inhouseQueueConfigFromRoute,
   isInhouseQueueNavId,
-  isInhouseServiceSidebarNavId,
+  isInhouseSidebarNavId,
   isItadServiceNavId,
-  isSerializationSidebarNavId,
   itadHashRouteForNavId,
   itadServiceNavIdFromRoute,
 } from './lib/inhouseNav';
@@ -104,13 +108,14 @@ function getHashRoute() {
 
 function resolveActiveNavFromRoute(route) {
   if (!route || route === LOGIN_ROUTE || route === CHANGE_PASSWORD_ROUTE) return DEFAULT_NAV;
+  const inboundNavId = inboundNavIdFromRoute(route);
+  if (inboundNavId) return inboundNavId;
   const itadServiceNavId = itadServiceNavIdFromRoute(route);
   if (itadServiceNavId) return itadServiceNavId;
-  if (route === 'inhouse' || route.startsWith('inhouse/')) return DEFAULT_INHOUSE_NAV_ID;
   for (const queueId of QUEUE_NAV_IDS) {
-    const legacyItadNavId = itadServiceNavIdFromRoute(queueId);
-    if (legacyItadNavId && (route === queueId || route.startsWith(`${queueId}/`))) {
-      return legacyItadNavId;
+    const legacyInboundNavId = inboundNavIdFromRoute(queueId);
+    if (legacyInboundNavId && (route === queueId || route.startsWith(`${queueId}/`))) {
+      return legacyInboundNavId;
     }
   }
   const section = route.split('/')[0];
@@ -507,12 +512,20 @@ export default function App() {
     const includeSerialization = perms.includes('serialization.view');
     const includeInhouseServices = perms.includes('inhouse.view');
 
-    const itadRouteFromNav = itadHashRouteForNavId(nextNav);
-    if (itadRouteFromNav) {
-      route = itadRouteFromNav;
-      if (typeof window !== 'undefined' && isItadServiceNavId(nextNav)) {
-        window.sessionStorage.setItem('erp_itad_last_nav', nextNav);
+    const inboundRouteFromNav = inboundHashRouteForNavId(nextNav);
+    if (inboundRouteFromNav) {
+      route = inboundRouteFromNav;
+      if (typeof window !== 'undefined' && isInboundSidebarNavId(nextNav)) {
+        window.sessionStorage.setItem('erp_inbound_last_nav', nextNav);
       }
+    } else if (nextNav === 'inbound-asset-processing') {
+      const rememberedInbound =
+        typeof window !== 'undefined' ? window.sessionStorage.getItem('erp_inbound_last_nav') : null;
+      const inboundNavId =
+        rememberedInbound && isInboundSidebarNavId(rememberedInbound)
+          ? rememberedInbound
+          : firstInboundQueueNavId();
+      route = inboundHashRouteForNavId(inboundNavId) ?? 'serialization/scheduled';
     } else if (nextNav === 'inhouse-root') {
       const remembered =
         typeof window !== 'undefined'
@@ -526,7 +539,15 @@ export default function App() {
               includeSerialization,
               includeInhouseServices,
             });
-      route = itadHashRouteForNavId(navId) ?? 'serialization/scheduled';
+      route = itadHashRouteForNavId(navId) ?? 'inhouse/serialization/scheduled';
+    } else {
+      const itadRouteFromNav = itadHashRouteForNavId(nextNav);
+      if (itadRouteFromNav) {
+        route = itadRouteFromNav;
+        if (typeof window !== 'undefined' && isItadServiceNavId(nextNav)) {
+          window.sessionStorage.setItem('erp_itad_last_nav', nextNav);
+        }
+      }
     }
 
     const normalized = String(route).replace(/^#\/?/, '').trim().toLowerCase();
@@ -611,14 +632,19 @@ export default function App() {
       }
       return true;
     });
+    const ordersIdx = filtered.findIndex((i) => i.id === 'orders');
+    let insertAt = ordersIdx >= 0 ? ordersIdx + 1 : filtered.length;
+    const extra = [];
+    if (canViewSerialization) {
+      extra.push(buildInboundAssetProcessingSidebarNav());
+    }
     const itadNav = buildItadProcessingCenterSidebarNav({
       includeSerialization: canViewSerialization,
       includeInhouseServices: canViewInhouse,
     });
-    if (!itadNav) return filtered;
-    const ordersIdx = filtered.findIndex((i) => i.id === 'orders');
-    const insertAt = ordersIdx >= 0 ? ordersIdx + 1 : filtered.length;
-    return [...filtered.slice(0, insertAt), itadNav, ...filtered.slice(insertAt)];
+    if (itadNav) extra.push(itadNav);
+    if (extra.length === 0) return filtered;
+    return [...filtered.slice(0, insertAt), ...extra, ...filtered.slice(insertAt)];
   }, [userPermissions, canViewSerialization, canViewInhouse]);
 
   useEffect(() => {
@@ -632,9 +658,17 @@ export default function App() {
       setHashRoute(DEFAULT_NAV);
       return;
     }
-    if ((route === 'inhouse' || route.startsWith('inhouse/')) && !canViewInhouse) {
+    if ((route === 'inhouse' || route.startsWith('inhouse/')) && !canViewInhouse && !canViewSerialization) {
       navigateToRoute(DEFAULT_NAV);
       setHashRoute(DEFAULT_NAV);
+      return;
+    }
+    if ((route === 'inhouse' || route.startsWith('inhouse/')) && !canViewInhouse) {
+      const itadSerializationRoute = route.startsWith('inhouse/serialization');
+      if (!itadSerializationRoute) {
+        navigateToRoute(DEFAULT_NAV);
+        setHashRoute(DEFAULT_NAV);
+      }
     }
   }, [isAuthenticated, hashRoute, canViewSerialization, canViewInhouse]);
 
@@ -652,13 +686,15 @@ export default function App() {
   }, []);
 
   const renderPage = () => {
-    if (isSerializationSidebarNavId(activeNav)) {
+    if (isInboundSidebarNavId(activeNav)) {
       return <SerializationPage />;
     }
-    if (isInhouseServiceSidebarNavId(activeNav) || isInhouseQueueNavId(activeNav)) {
+    if (isInhouseSidebarNavId(activeNav)) {
       return (
         <InhouseServicesPage
-          serviceNavId={isInhouseServiceSidebarNavId(activeNav) ? activeNav : undefined}
+          serviceNavId={
+            activeNav.startsWith('inhouse-svc-') && !isInhouseQueueNavId(activeNav) ? activeNav : undefined
+          }
           queueNavId={isInhouseQueueNavId(activeNav) ? activeNav : undefined}
         />
       );

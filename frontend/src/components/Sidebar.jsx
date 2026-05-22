@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isInboundSidebarNavId } from '@/src/lib/inboundNav';
 import { isInhouseSidebarNavId } from '@/src/lib/inhouseNav';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, GitMerge, Key,
@@ -11,7 +12,8 @@ const iconMap = {
   orders: ListOrdered,
   marketplace: Store,
   serialization: Warehouse,
-  'inhouse-serialization': Warehouse,
+  'inbound-asset-processing': Warehouse,
+  'inhouse-svc-itad-serialization': Warehouse,
   inhouse: Workflow,
   'inhouse-root': Workflow,
   tokens: Key,
@@ -46,12 +48,23 @@ function firstLeafId(item) {
   return firstLeafId(item.children[0]);
 }
 
-function expandInhouseRoot(navItems, setExpandedGroups) {
+function expandItadRoot(navItems, setExpandedGroups) {
   const inhouse = navItems.find((i) => i.id === 'inhouse-root');
-  if (!inhouse) return;
+  if (!inhouse?.children?.length) return;
   setExpandedGroups((prev) => {
     const next = new Set(prev);
     next.add('inhouse-root');
+    inhouse.children.forEach((child) => next.add(child.id));
+    return next;
+  });
+}
+
+function expandInboundRoot(navItems, setExpandedGroups) {
+  const inbound = navItems.find((i) => i.id === 'inbound-asset-processing');
+  if (!inbound) return;
+  setExpandedGroups((prev) => {
+    const next = new Set(prev);
+    next.add('inbound-asset-processing');
     return next;
   });
 }
@@ -97,16 +110,24 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
     const prevNav = prevActiveNavRef.current;
     prevActiveNavRef.current = activeNav;
 
-    const wasInhouse = isInhouseSidebarNavId(prevNav);
-    const nowInhouse = isInhouseSidebarNavId(activeNav);
+    const wasItad = isInhouseSidebarNavId(prevNav);
+    const nowItad = isInhouseSidebarNavId(activeNav);
+    const wasInbound = isInboundSidebarNavId(prevNav);
+    const nowInbound = isInboundSidebarNavId(activeNav);
     const ids = ancestorIdsForNav(navItems, activeNav);
 
     setExpandedGroups((prev) => {
       const next = new Set(prev);
       ids?.forEach((id) => next.add(id));
-      // Expand all service groups only when first entering Inhouse (not on every render).
-      if (nowInhouse && !wasInhouse) {
-        next.add('inhouse-root');
+      if (nowItad && !wasItad) {
+        const inhouse = navItems.find((i) => i.id === 'inhouse-root');
+        if (inhouse) {
+          next.add('inhouse-root');
+          inhouse.children?.forEach((child) => next.add(child.id));
+        }
+      }
+      if (nowInbound && !wasInbound) {
+        next.add('inbound-asset-processing');
       }
       return next;
     });
@@ -232,15 +253,30 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
                 setActiveNav(firstLeafId(item));
                 return;
               }
+              if (item.id === 'inbound-asset-processing') {
+                if (expandedGroups.has('inbound-asset-processing')) {
+                  setExpandedGroups((prev) => {
+                    const next = new Set(prev);
+                    next.delete('inbound-asset-processing');
+                    return next;
+                  });
+                } else {
+                  expandInboundRoot(navItems, setExpandedGroups);
+                  setActiveNav('inbound-asset-processing');
+                }
+                return;
+              }
               if (item.id === 'inhouse-root') {
                 if (expandedGroups.has('inhouse-root')) {
                   setExpandedGroups((prev) => {
                     const next = new Set(prev);
                     next.delete('inhouse-root');
+                    const inhouse = navItems.find((i) => i.id === 'inhouse-root');
+                    inhouse?.children?.forEach((child) => next.delete(child.id));
                     return next;
                   });
                 } else {
-                  expandInhouseRoot(navItems, setExpandedGroups);
+                  expandItadRoot(navItems, setExpandedGroups);
                   setActiveNav('inhouse-root');
                 }
                 return;

@@ -51,7 +51,7 @@ const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
   label: string;
   value: ErpOrderStatus;
 }> = [
-  { label: 'Received – Pending Processing', value: 'serialization_pending' },
+  { label: 'Pending Processing', value: 'serialization_pending' },
   { label: 'Sorting In Progress', value: 'serialization_in_progress' },
   { label: 'Sorting Complete - Move to Serialization', value: 'serialization_completed' },
 ];
@@ -722,7 +722,7 @@ export default function ScheduledPage({
                   ))}
                 </select>
                 <p className="mt-3 text-xs leading-relaxed text-muted">
-                  <span className="font-medium text-fg">Received – Pending Processing</span> updates inbound asset processing to{' '}
+                  <span className="font-medium text-fg">Pending Processing</span> moves the order to{' '}
                   <span className="font-medium text-fg">inbound asset processing pending</span> so the order moves into the
                   inbound asset processing queue (and leaves the Dock & Inbound Asset Processing → Scheduled list when it is no longer scheduled-only).
                 </p>

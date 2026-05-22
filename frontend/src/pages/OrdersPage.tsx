@@ -246,7 +246,7 @@ const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
   label: string;
   value: ErpOrderStatus;
 }> = [
-  { label: 'Received – Pending Processing', value: 'serialization_pending' },
+  { label: 'Pending Processing', value: 'serialization_pending' },
   { label: 'Sorting In Progress', value: 'serialization_in_progress' },
   { label: 'Sorting Complete - Move to Serialization', value: 'serialization_completed' },
 ];

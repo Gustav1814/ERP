@@ -90,7 +90,11 @@ export function normalizeErpOrderCurrentStatuses(
   return out;
 }
 
-const INHOUSE_STATUS_TRACKS: InhouseStatusTrack[] = ['data_wipe', 'physical_destruction', 'buyback'];
+const INHOUSE_STATUS_TRACKS: InhouseStatusTrack[] = [
+  'data_wipe',
+  'physical_destruction',
+  'buyback',
+];
 
 /** Drop inhouse workflow statuses that do not match the order's selected CRM services. */
 export function filterCurrentStatusesBySelectedServices(

@@ -8,10 +8,14 @@ export type QueueNavItem = {
 };
 
 export const DOCK_SERIALIZATION_QUEUE_NAV_ITEMS: QueueNavItem[] = [
-  { id: 'dock-serialization-scheduled', label: 'Scheduled', statusFilter: 'scheduled' },
-  { id: 'dock-serialization-pending', label: 'Inbound Asset Processing Pending', statusFilter: 'serialization_pending' },
+  { id: 'dock-serialization-scheduled', label: 'Dock Received', statusFilter: 'scheduled' },
+  { id: 'dock-serialization-pending', label: 'Pending Processing', statusFilter: 'serialization_pending' },
   { id: 'dock-serialization-in-progress', label: 'Sorting In Progress', statusFilter: 'serialization_in_progress' },
-  { id: 'dock-serialization-completed', label: 'Sorting Complete - Move to Serialization', statusFilter: 'serialization_completed', hidden: true },
+  {
+    id: 'dock-serialization-completed',
+    label: 'Sorting Complete - Move to Serialization',
+    statusFilter: 'serialization_completed',
+  },
 ];
 
 /** In-app serialization hub (`#/serialization/...`) — maps to legacy queue nav ids for filters and metrics. */
@@ -106,9 +110,9 @@ export function queuePageTitle(navId: string): string {
 export function queuePageDescriptionForNav(navId: string): string {
   switch (navId) {
     case 'dock-serialization-scheduled':
-      return 'Review pickup dates, switch between calendar and table, and open orders to update status before inbound asset processing.';
+      return 'Review pickup dates and dock receipts. Open orders to mark dock received or move to pending processing.';
     case 'dock-serialization-pending':
-      return 'Orders that have been picked up and are queued to begin inbound asset processing. Search, sort, and open rows to continue the workflow.';
+      return 'Orders dock received and pending processing. Search, sort, and open rows to continue inbound asset processing.';
     case 'dock-serialization-in-progress':
       return 'Orders actively in inbound asset processing. Use the table to track progress and open an order for details or status updates.';
     case 'dock-serialization-completed':
