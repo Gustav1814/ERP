@@ -253,9 +253,9 @@ const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
 
 type SerializationViewMode = 'table' | 'calendar';
 
-/** Pending / in-progress serialization queues use table only (no calendar). */
+/** Pending / in-progress / completed serialization queues use table only (no calendar). */
 function isSerializationTableOnlyQueue(navId: string | undefined): boolean {
-  return navId === 'dock-serialization-pending' || navId === 'dock-serialization-in-progress';
+  return navId === 'dock-serialization-pending' || navId === 'dock-serialization-in-progress' || navId === 'dock-serialization-completed';
 }
 
 function isTableOnlyQueue(navId: string | undefined): boolean {
