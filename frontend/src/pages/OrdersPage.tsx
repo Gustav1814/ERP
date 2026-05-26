@@ -314,6 +314,8 @@ export default function OrdersPage({
   const listRoute = marketplaceMode ? 'marketplace' : (hashListRouteProp ?? queueNavId ?? 'orders');
   const inhouseQueue = inhouseQueueConfigFromNavId(queueNavId);
   const isCompletedInhouseQueue = inhouseQueue?.stage === 'completed';
+  const isSerializationInhouseQueue = inhouseQueue?.service === 'itad_serialization';
+  const skipStatusDialog = isCompletedInhouseQueue || isSerializationInhouseQueue;
   const queueStatusFilter = inhouseQueue ? null : queueNavId ? queueStatusFilterForNav(queueNavId) : null;
   const queueDisplayTitle = marketplaceMode
     ? 'Marketplace'
@@ -1216,7 +1218,7 @@ export default function OrdersPage({
                 )}
                 onClick={() => {
                   if (isQueueWorkflowNav(queueNavId)) {
-                    if (isCompletedInhouseQueue) {
+                    if (skipStatusDialog) {
                       window.location.hash = `#/orders/${r.id}`;
                       return;
                     }
@@ -1273,7 +1275,7 @@ export default function OrdersPage({
                         onClick={
                           inhouseQueue
                             ? () => {
-                                if (isCompletedInhouseQueue) {
+                                if (skipStatusDialog) {
                                   setSelectedOrderId(r.id);
                                   navigateOrdersHash(r.id, listRoute);
                                   return;
@@ -1283,7 +1285,7 @@ export default function OrdersPage({
                               }
                             : undefined
                         }
-                        actionLabel={isCompletedInhouseQueue ? 'Open full order' : 'Update status'}
+                        actionLabel={skipStatusDialog ? 'Open full order' : 'Update status'}
                       />
                     </Td>
                     <Td className="w-[140px] align-middle">
@@ -1320,7 +1322,7 @@ export default function OrdersPage({
                   </Td>
                 ) : null}
                 <Td align="right" className="pr-5">
-                  {isCompletedInhouseQueue ? (
+                  {skipStatusDialog ? (
                     <a
                       href={`#/orders/${r.id}`}
                       onClick={(event) => event.stopPropagation()}

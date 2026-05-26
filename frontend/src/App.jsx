@@ -70,12 +70,11 @@ import {
 } from './lib/inboundNav';
 import {
   buildItadProcessingCenterSidebarNav,
-  firstItadServiceNavId,
-  isInhouseQueueNavId,
+  defaultItadHashRoute,
+  inhouseHashPrefix,
   isInhouseSidebarNavId,
-  isItadServiceNavId,
-  itadHashRouteForNavId,
   itadServiceNavIdFromRoute,
+  parseInhouseServiceFromServiceNavId,
 } from './lib/inhouseNav';
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
@@ -529,24 +528,15 @@ export default function App() {
     } else if (nextNav === 'inhouse-root') {
       const remembered =
         typeof window !== 'undefined'
-          ? window.sessionStorage.getItem('erp_itad_last_nav') ??
-            window.sessionStorage.getItem('erp_inhouse_last_nav')
+          ? window.sessionStorage.getItem('erp_itad_last_route')
           : null;
-      const navId =
-        remembered && isItadServiceNavId(remembered)
-          ? remembered
-          : firstItadServiceNavId({
-              includeSerialization,
-              includeInhouseServices,
-            });
-      route = itadHashRouteForNavId(navId) ?? 'inhouse/serialization/scheduled';
-    } else {
-      const itadRouteFromNav = itadHashRouteForNavId(nextNav);
-      if (itadRouteFromNav) {
-        route = itadRouteFromNav;
-        if (typeof window !== 'undefined' && isItadServiceNavId(nextNav)) {
-          window.sessionStorage.setItem('erp_itad_last_nav', nextNav);
-        }
+      route = remembered && remembered.startsWith('inhouse/')
+        ? remembered
+        : defaultItadHashRoute({ includeSerialization, includeInhouseServices });
+    } else if (nextNav.startsWith('inhouse-svc-')) {
+      const svc = parseInhouseServiceFromServiceNavId(nextNav);
+      if (svc) {
+        route = inhouseHashPrefix(svc, 'scheduled');
       }
     }
 
@@ -690,14 +680,7 @@ export default function App() {
       return <SerializationPage />;
     }
     if (isInhouseSidebarNavId(activeNav)) {
-      return (
-        <InhouseServicesPage
-          serviceNavId={
-            activeNav.startsWith('inhouse-svc-') && !isInhouseQueueNavId(activeNav) ? activeNav : undefined
-          }
-          queueNavId={isInhouseQueueNavId(activeNav) ? activeNav : undefined}
-        />
-      );
+      return <InhouseServicesPage />;
     }
     switch (activeNav) {
       case 'companies': {

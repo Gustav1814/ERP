@@ -136,13 +136,12 @@ export function inhousePageDescription(service: InhouseService, stage: InhouseSt
   }
 }
 
-export const INHOUSE_SERVICE_GROUP_IDS = INHOUSE_SERVICES.map(
-  (svc) => `inhouse-svc-${svc.id.replace(/_/g, '-')}`,
-);
-
+/** Sidebar nav ID for a service child under ITAD Processing Center. */
 export function inhouseServiceNavId(service: InhouseService): string {
   return `inhouse-svc-${service.replace(/_/g, '-')}`;
 }
+
+const INHOUSE_SERVICE_NAV_IDS = new Set(INHOUSE_SERVICES.map((s) => inhouseServiceNavId(s.id)));
 
 export function parseInhouseServiceFromServiceNavId(navId: string): InhouseService | null {
   if (!navId.startsWith('inhouse-svc-')) return null;
@@ -155,34 +154,16 @@ export function parseInhouseServiceFromServiceNavId(navId: string): InhouseServi
 }
 
 export function itadServiceNavIdFromRoute(route: string): string | null {
-  const cfg = inhouseQueueConfigFromRoute(route);
-  if (cfg) return inhouseServiceNavId(cfg.service);
   if (route === 'inhouse' || route.startsWith('inhouse/')) {
-    return inhouseServiceNavId(parseInhouseServiceFromRoute(route));
+    const service = parseInhouseServiceFromRoute(route);
+    return inhouseServiceNavId(service);
   }
   return null;
 }
 
-export function isItadServiceNavId(navId: string | undefined): boolean {
-  if (!navId) return false;
-  return navId === 'inhouse-root' || INHOUSE_SERVICE_GROUP_IDS.includes(navId) || isInhouseQueueNavId(navId);
-}
-
-export function itadHashRouteForNavId(navId: string): string | null {
-  const cfg = inhouseQueueConfigFromNavId(navId);
-  if (cfg) return inhouseHashPrefix(cfg.service, cfg.stage);
-  const service = parseInhouseServiceFromServiceNavId(navId);
-  if (service) return inhouseHashPrefix(service, 'scheduled');
-  return null;
-}
-
-export function inhouseExpandedGroupIds(): string[] {
-  return ['inhouse-root', ...INHOUSE_SERVICE_GROUP_IDS];
-}
-
 export function isInhouseSidebarNavId(navId: string | undefined): boolean {
   if (!navId) return false;
-  return isItadServiceNavId(navId);
+  return navId === 'inhouse-root' || INHOUSE_SERVICE_NAV_IDS.has(navId);
 }
 
 export function inhouseTrackForService(service: InhouseService): ErpOrderWorkflowTrack {
@@ -190,31 +171,20 @@ export function inhouseTrackForService(service: InhouseService): ErpOrderWorkflo
   return service;
 }
 
-function itadServiceSidebarChildren(): InhouseNavItem[] {
-  return INHOUSE_SERVICES.map((svc) => ({
-    id: inhouseServiceNavId(svc.id),
-    label: svc.label,
-    children: stagesForService(svc.id).map((stage) => ({
-      id: inhouseQueueNavId(svc.id, stage),
-      label: inhouseStageLabel(stage),
-    })),
-  }));
-}
-
-/** ITAD Processing Center: Serialization first, each service has Pending / In Progress / Completed sub-menus. */
+/** ITAD Processing Center: 4 flat service children; stage selection lives in page tabs. */
 export function buildItadProcessingCenterSidebarNav(options: {
   includeSerialization: boolean;
   includeInhouseServices: boolean;
 }): InhouseNavItem | null {
-  const children: InhouseNavItem[] = [];
-  if (options.includeSerialization) {
-    children.push(...itadServiceSidebarChildren().filter((c) => c.id === inhouseServiceNavId('itad_serialization')));
-  }
-  if (options.includeInhouseServices) {
-    children.push(
-      ...itadServiceSidebarChildren().filter((c) => c.id !== inhouseServiceNavId('itad_serialization')),
-    );
-  }
+  const children: InhouseNavItem[] = INHOUSE_SERVICES
+    .filter((svc) => {
+      if (svc.id === 'itad_serialization') return options.includeSerialization;
+      return options.includeInhouseServices;
+    })
+    .map((svc) => ({
+      id: inhouseServiceNavId(svc.id),
+      label: svc.label,
+    }));
   if (children.length === 0) return null;
   return {
     id: 'inhouse-root',
@@ -223,33 +193,12 @@ export function buildItadProcessingCenterSidebarNav(options: {
   };
 }
 
-export const INHOUSE_SIDEBAR_NAV: InhouseNavItem = buildItadProcessingCenterSidebarNav({
-  includeSerialization: true,
-  includeInhouseServices: true,
-})!;
-
-export function inhouseHashRouteForNavId(navId: string): string | null {
-  const cfg = inhouseQueueConfigFromNavId(navId);
-  return cfg ? inhouseHashPrefix(cfg.service, cfg.stage) : null;
-}
-
-export function firstItadServiceNavId(options: {
+/** Default hash route for the ITAD page. */
+export function defaultItadHashRoute(options: {
   includeSerialization: boolean;
   includeInhouseServices: boolean;
 }): string {
-  const nav = buildItadProcessingCenterSidebarNav(options);
-  const firstGroup = nav?.children?.[0];
-  const firstLeaf = firstGroup?.children?.[0];
-  return firstLeaf?.id ?? DEFAULT_INHOUSE_NAV_ID;
-}
-
-export function firstItadLeafNavId(options: {
-  includeSerialization: boolean;
-  includeInhouseServices: boolean;
-}): string {
-  return firstItadServiceNavId(options);
-}
-
-export function firstInhouseLeafNavId(): string {
-  return firstItadLeafNavId({ includeSerialization: true, includeInhouseServices: true });
+  if (options.includeSerialization) return inhouseHashPrefix('itad_serialization', 'scheduled');
+  if (options.includeInhouseServices) return inhouseHashPrefix('data_wipe', 'scheduled');
+  return inhouseHashPrefix('itad_serialization', 'scheduled');
 }

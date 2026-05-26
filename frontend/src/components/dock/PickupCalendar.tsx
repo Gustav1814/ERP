@@ -129,14 +129,14 @@ export function PickupCalendar<T extends PickupCalendarOrderRow>({
           <div className="mt-0.5 flex items-center justify-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted">
             <Package size={10} />
             <span>{subtitle}</span>
-            {totalOrders > 0 && (
+            {/* {totalOrders > 0 && (
               <span
                 className="rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
                 style={{ backgroundColor: chipAccent(totalOrders) }}
               >
                 {totalOrders}
               </span>
-            )}
+            )} */}
           </div>
         </div>
 

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { isInboundSidebarNavId } from '@/src/lib/inboundNav';
-import { isInhouseSidebarNavId } from '@/src/lib/inhouseNav';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, GitMerge, Key,
   LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Store, Users, Warehouse, Workflow, X,
@@ -46,17 +45,6 @@ function ancestorIdsForNav(items, activeNav, ancestors = []) {
 function firstLeafId(item) {
   if (!item.children?.length) return item.id;
   return firstLeafId(item.children[0]);
-}
-
-function expandItadRoot(navItems, setExpandedGroups) {
-  const inhouse = navItems.find((i) => i.id === 'inhouse-root');
-  if (!inhouse?.children?.length) return;
-  setExpandedGroups((prev) => {
-    const next = new Set(prev);
-    next.add('inhouse-root');
-    inhouse.children.forEach((child) => next.add(child.id));
-    return next;
-  });
 }
 
 function expandInboundRoot(navItems, setExpandedGroups) {
@@ -110,8 +98,6 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
     const prevNav = prevActiveNavRef.current;
     prevActiveNavRef.current = activeNav;
 
-    const wasItad = isInhouseSidebarNavId(prevNav);
-    const nowItad = isInhouseSidebarNavId(activeNav);
     const wasInbound = isInboundSidebarNavId(prevNav);
     const nowInbound = isInboundSidebarNavId(activeNav);
     const ids = ancestorIdsForNav(navItems, activeNav);
@@ -119,13 +105,6 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
     setExpandedGroups((prev) => {
       const next = new Set(prev);
       ids?.forEach((id) => next.add(id));
-      if (nowItad && !wasItad) {
-        const inhouse = navItems.find((i) => i.id === 'inhouse-root');
-        if (inhouse) {
-          next.add('inhouse-root');
-          inhouse.children?.forEach((child) => next.add(child.id));
-        }
-      }
       if (nowInbound && !wasInbound) {
         next.add('inbound-asset-processing');
       }
@@ -263,21 +242,6 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
                 } else {
                   expandInboundRoot(navItems, setExpandedGroups);
                   setActiveNav('inbound-asset-processing');
-                }
-                return;
-              }
-              if (item.id === 'inhouse-root') {
-                if (expandedGroups.has('inhouse-root')) {
-                  setExpandedGroups((prev) => {
-                    const next = new Set(prev);
-                    next.delete('inhouse-root');
-                    const inhouse = navItems.find((i) => i.id === 'inhouse-root');
-                    inhouse?.children?.forEach((child) => next.delete(child.id));
-                    return next;
-                  });
-                } else {
-                  expandItadRoot(navItems, setExpandedGroups);
-                  setActiveNav('inhouse-root');
                 }
                 return;
               }
