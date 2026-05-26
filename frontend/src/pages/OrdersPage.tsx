@@ -49,6 +49,8 @@ import { DockWorkflowAnimatedKpiCards } from '@/src/components/dock/DockWorkflow
 import { PickupCalendar } from '@/src/components/dock/PickupCalendar';
 import type { OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 import { orderPatchFromApiData } from '@/src/lib/orderPatchFromApi';
+import { mergeOrderSavedPatch } from '@/src/lib/orderSavedPatchMerge';
+import { maybeSyncSerializationHashRoute } from '@/src/lib/serializationRouteSync';
 import { cn } from '@/src/lib/utils';
 
 type OrderRow = ErpOrder & {
@@ -669,11 +671,16 @@ export default function OrdersPage({
       setCreateError('Company name is required');
       return;
     }
+    if (!orderForm.pickup_date.trim()) {
+      setCreateError('Pickup date is required');
+      return;
+    }
 
     setIsCreating(true);
 
     try {
-      const payload: any = {
+      const pickupDate = orderForm.pickup_date.trim();
+      const payload: Record<string, unknown> = {
         source: {
           system: 'erp',
           lead_id: Date.now(),
@@ -681,34 +688,64 @@ export default function OrdersPage({
         },
         company_binding: {
           mode: companyMode,
-          existing_company_id: companyMode === 'existing' ? selectedCompanyId : null,
+          existing_company_id: companyMode === 'existing' ? Number(selectedCompanyId) : null,
         },
-        company: {
-          name: companyMode === 'new' ? newCompany.name.trim() : '',
-          primary_contact_name: newCompany.primary_contact_name?.trim() || null,
-          primary_email: newCompany.primary_email?.trim() || null,
-          primary_phone: newCompany.primary_phone?.trim() || null,
+        schedule: {
+          pickup_date: pickupDate,
         },
         order: {
           title: orderForm.title?.trim() || null,
           type_of_equipment: orderForm.type_of_equipment?.trim() || null,
           quantity: orderForm.quantity?.trim() || null,
-          pickup_date: orderForm.pickup_date || null,
+          pickup_date: pickupDate,
         },
       };
+      if (companyMode === 'new') {
+        payload.company = {
+          name: newCompany.name.trim(),
+          primary_contact_name: newCompany.primary_contact_name?.trim() || null,
+          primary_email: newCompany.primary_email?.trim() || null,
+          primary_phone: newCompany.primary_phone?.trim() || null,
+        };
+      }
 
       const res = await fetchWithFallback('/api/v1/crm/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify(payload),
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Failed to create order (${res.status})`);
+      const responseText = await res.text();
+      let responseJson: Record<string, unknown> = {};
+      if (responseText.trim()) {
+        try {
+          responseJson = JSON.parse(responseText) as Record<string, unknown>;
+        } catch {
+          throw new Error(
+            res.ok
+              ? 'Server returned an invalid response. Check API routing or sign in again.'
+              : `Failed to create order (${res.status}). Server did not return JSON.`,
+          );
+        }
       }
 
-      const result = await res.json();
+      if (!res.ok) {
+        const errors = responseJson.errors as Record<string, string[] | undefined> | undefined;
+        const firstFieldError =
+          errors && typeof errors === 'object'
+            ? Object.values(errors).flat().find((msg) => typeof msg === 'string' && msg.trim())
+            : undefined;
+        throw new Error(
+          (typeof responseJson.message === 'string' && responseJson.message) ||
+            firstFieldError ||
+            `Failed to create order (${res.status})`,
+        );
+      }
+
+      const result = responseJson;
 
       await refreshCompanies({ silent: true });
 
@@ -775,7 +812,17 @@ export default function OrdersPage({
         }
         onInventoryDetailSaved={(orderId, patch) => {
           const manager = accountManagerFromOrderPayload(patch.crm_payload_json ?? null);
-          setFetchedOrder((prev) => (prev ? applyOrderSavedPatch(prev, orderId, patch) : prev));
+          const orderBefore =
+            rows.find((row) => orderIdsMatch(row.id, orderId)) ??
+            (fetchedOrder && orderIdsMatch(fetchedOrder.id, orderId) ? fetchedOrder : null);
+          const enrichedPatch = maybeSyncSerializationHashRoute(
+            orderId,
+            patch,
+            orderBefore,
+            listRoute,
+            navigateOrdersHash,
+          );
+          setFetchedOrder((prev) => (prev ? applyOrderSavedPatch(prev, orderId, enrichedPatch) : prev));
           setCompanies((prev) =>
             prev.map((company) => {
               if (!company.orders.some((order) => order.id === orderId)) return company;
@@ -783,43 +830,7 @@ export default function OrdersPage({
                 ...company,
                 orders: company.orders.map((o) =>
                   o.id === orderId
-                    ? {
-                        ...o,
-                        ...(patch.current_statuses !== undefined && {
-                          current_statuses: normalizeErpOrderCurrentStatuses(
-                            patch.current_statuses,
-                            patch.statuses ?? patch.status ?? o.status,
-                          ),
-                        }),
-                        ...(patch.statuses !== undefined && { statuses: patch.statuses }),
-                        ...(patch.status !== undefined && { status: patch.status }),
-                        ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
-                        ...(patch.pickup_date !== undefined && {
-                          pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
-                        }),
-                        ...(patch.pickup_inbound_source !== undefined && {
-                          pickup_inbound_source: patch.pickup_inbound_source,
-                        }),
-                        ...(patch.pickup_inbound_count !== undefined && {
-                          pickup_inbound_count: patch.pickup_inbound_count,
-                        }),
-                        ...(patch.pickup_total_weight_lbs !== undefined && {
-                          pickup_total_weight_lbs: patch.pickup_total_weight_lbs,
-                        }),
-                        ...(patch.pickup_photos_json !== undefined && {
-                          pickup_photos_json: patch.pickup_photos_json ?? [],
-                        }),
-                        ...(patch.marketplace_pushed_at !== undefined && {
-                          marketplace_pushed_at: patch.marketplace_pushed_at,
-                        }),
-                        ...(patch.crm_payload_json !== undefined && {
-                          crm_payload_json: patch.crm_payload_json,
-                          services: stripEquipmentOnlyServiceLabel(
-                            normalizeManualServices(patch.crm_payload_json),
-                            String(o.type_of_equipment ?? ''),
-                          ),
-                        }),
-                      }
+                    ? mergeOrderSavedPatch(o, enrichedPatch)
                     : o,
                 ),
               };
@@ -1055,9 +1066,12 @@ export default function OrdersPage({
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-fg">Pickup Date</label>
+                  <label className="mb-1.5 block text-sm font-medium text-fg">
+                    Pickup Date <span className="text-rose">*</span>
+                  </label>
                   <input
                     type="date"
+                    required
                     value={orderForm.pickup_date}
                     onChange={(e) => setOrderForm({ ...orderForm, pickup_date: e.target.value })}
                     className="input-surface w-full"

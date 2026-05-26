@@ -16,6 +16,19 @@ class IngestOrderRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $pickupDate = data_get($this->all(), 'schedule.pickup_date')
+            ?? data_get($this->all(), 'order.pickup_date');
+        if ($pickupDate !== null && $pickupDate !== '') {
+            $this->merge([
+                'schedule' => array_merge((array) $this->input('schedule', []), [
+                    'pickup_date' => $pickupDate,
+                ]),
+            ]);
+        }
+    }
+
     /**
      * Get the validation rules that apply to the request.
      *
@@ -23,13 +36,25 @@ class IngestOrderRequest extends FormRequest
      */
     public function rules(): array
     {
+        $companyMode = (string) $this->input('company_binding.mode', '');
+
         return [
             'source.system' => ['required', 'string', 'max:50'],
             'source.lead_id' => ['required', 'integer', 'min:1'],
             'source.order_id' => ['nullable', 'string', 'max:50'],
             'company_binding.mode' => ['required', 'in:existing,new'],
-            'company_binding.existing_company_id' => ['nullable', 'integer', 'min:1'],
-            'company.name' => ['required', 'string', 'max:255'],
+            'company_binding.existing_company_id' => [
+                Rule::requiredIf($companyMode === 'existing'),
+                'nullable',
+                'integer',
+                'min:1',
+            ],
+            'company.name' => [
+                Rule::requiredIf($companyMode === 'new'),
+                'nullable',
+                'string',
+                'max:255',
+            ],
             'company.primary_contact_name' => ['nullable', 'string', 'max:150'],
             'company.primary_email' => ['nullable', 'email', 'max:150'],
             'company.primary_phone' => ['nullable', 'string', 'max:50'],
@@ -51,8 +76,22 @@ class IngestOrderRequest extends FormRequest
             'order.attachments.*' => ['string'],
             'addresses.billing' => ['nullable', 'array'],
             'addresses.pickup' => ['nullable', 'array'],
+            'order.pickup_date' => ['nullable', 'date'],
             'schedule.start_date' => ['nullable', 'date'],
-            'schedule.pickup_date' => ['nullable', 'date'],
+            'schedule.pickup_date' => ['required', 'date'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'schedule.pickup_date.required' => 'Pickup date is required.',
+            'schedule.pickup_date.date' => 'Pickup date must be a valid date.',
+            'company_binding.existing_company_id.required' => 'Please select an existing company.',
+            'company.name.required' => 'Company name is required.',
         ];
     }
 }

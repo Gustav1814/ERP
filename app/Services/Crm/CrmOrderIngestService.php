@@ -81,7 +81,8 @@ class CrmOrderIngestService
                     'attachments_json' => data_get($payload, 'order.attachments', []),
                     'crm_payload_json' => $payload,
                     'start_date' => data_get($payload, 'schedule.start_date'),
-                    'pickup_date' => data_get($payload, 'schedule.pickup_date'),
+                    'pickup_date' => data_get($payload, 'schedule.pickup_date')
+                        ?? data_get($payload, 'order.pickup_date'),
                 ]
             );
 

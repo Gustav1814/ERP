@@ -1,4 +1,5 @@
 import type { ErpOrderStatus } from './erpOrderStatus';
+import { orderHasArrivedAtSerialization } from './scheduledOrders';
 
 export type QueueNavItem = {
   id: string;
@@ -74,6 +75,34 @@ export function parseSerializationStageFromRoute(route: string): SerializationAp
   if (seg === 'in-progress') return 'in_progress';
   if (seg === 'completed') return 'completed';
   if (/^\d+$/.test(seg)) return 'scheduled';
+  return 'scheduled';
+}
+
+type SerializationStageOrder = {
+  current_statuses?: { serialization?: ErpOrderStatus; scheduled?: ErpOrderStatus };
+  statuses?: ErpOrderStatus[];
+  status?: ErpOrderStatus;
+};
+
+/** Map an order's sorting-workflow status to the serialization hub stage for hash / sidebar sync. */
+export function serializationAppStageFromOrder(order: SerializationStageOrder): SerializationAppStage | null {
+  const serialization = order.current_statuses?.serialization;
+  if (serialization === 'serialization_pending') return 'pending';
+  if (serialization === 'serialization_in_progress') return 'in_progress';
+  if (serialization === 'serialization_completed') return 'completed';
+
+  const labels = order.statuses?.length ? order.statuses : order.status ? [order.status] : [];
+  if (labels.includes('serialization_pending')) return 'pending';
+  if (labels.includes('serialization_in_progress')) return 'in_progress';
+  if (labels.includes('serialization_completed')) return 'completed';
+
+  if (!orderHasArrivedAtSerialization(order)) {
+    if (labels.includes('scheduled') || order.current_statuses?.scheduled === 'scheduled') {
+      return 'scheduled';
+    }
+    return null;
+  }
+
   return 'scheduled';
 }
 

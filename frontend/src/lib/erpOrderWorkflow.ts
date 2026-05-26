@@ -3,6 +3,7 @@ import {
   normalizeErpOrderCurrentStatuses,
   type ErpOrderCurrentStatuses,
 } from './erpOrderCurrentStatuses';
+import { normalizeSerializationServices, inboundProcessingIsSummaryOnly } from './serializationServices';
 import { tracksForServices } from './inhouseServiceTracks';
 import type { ErpOrderStatus } from './erpOrderStatus';
 
@@ -31,6 +32,28 @@ export function orderAllWorkflowStatusesCompleted(
     }
   }
   return true;
+}
+
+/**
+ * Summary-only inbound processing completes after rough weight lock (sorting done);
+ * no ITAD serialization queue or per-unit summary table required.
+ */
+export function orderMarketplaceReadyFromOrder(order: {
+  current_statuses?: ErpOrderCurrentStatuses | null;
+  statuses?: ErpOrderStatus[] | null;
+  status?: ErpOrderStatus | string | null;
+  services?: string[] | null;
+  crm_payload_json?: Record<string, unknown> | null;
+}): boolean {
+  const serializationServices = normalizeSerializationServices(order.crm_payload_json ?? null);
+  if (inboundProcessingIsSummaryOnly(serializationServices)) {
+    const current = normalizeErpOrderCurrentStatuses(
+      order.current_statuses,
+      order.statuses ?? order.status,
+    );
+    return current.serialization === 'serialization_completed';
+  }
+  return orderAllWorkflowStatusesCompletedFromOrder(order);
 }
 
 export function orderAllWorkflowStatusesCompletedFromOrder(order: {

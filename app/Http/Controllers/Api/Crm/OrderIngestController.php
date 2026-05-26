@@ -106,6 +106,7 @@ class OrderIngestController extends Controller
                 'serialization_services' => ['nullable', 'array'],
                 'serialization_services.*' => ['string'],
                 'record_services_selection_update' => ['nullable', 'boolean'],
+                'lock_services_selection' => ['nullable', 'boolean'],
                 'complete_serialization' => ['nullable', 'boolean'],
                 'lock_summary_table' => ['nullable', 'boolean'],
                 'devices' => ['nullable', 'array'],
@@ -233,6 +234,49 @@ class OrderIngestController extends Controller
         $recordServicesSelectionUpdate = ! empty($data['record_services_selection_update'])
             || array_key_exists('services', $data)
             || array_key_exists('serialization_services', $data);
+        $lockServicesSelection = ! empty($data['lock_services_selection']);
+        $existingManualForLock = (array) data_get($order->crm_payload_json, 'manual', []);
+        $existingServicesSelectionLocked = $this->servicesSelectionIsLocked($existingManualForLock);
+        if (
+            $existingServicesSelectionLocked
+            && ($lockServicesSelection || array_key_exists('services', $data) || array_key_exists('serialization_services', $data))
+        ) {
+            if (! $lockServicesSelection) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Services and inbound asset processing services are locked and cannot be changed.',
+                ], 422);
+            }
+        }
+        if ($lockServicesSelection) {
+            if ($existingServicesSelectionLocked) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Services are already locked for this order.',
+                ], 422);
+            }
+            $lockServices = collect((array) ($data['services'] ?? data_get($order->crm_payload_json, 'manual.services', [])))
+                ->map(fn ($s) => trim((string) $s))
+                ->filter()
+                ->values()
+                ->all();
+            $lockSerializationServices = collect(
+                (array) ($data['serialization_services'] ?? data_get($order->crm_payload_json, 'manual.serialization_services', [])),
+            )
+                ->map(fn ($s) => trim((string) $s))
+                ->filter()
+                ->values()
+                ->all();
+            if (in_array('Summary Only', $lockSerializationServices, true)) {
+                $lockSerializationServices = ['Summary Only'];
+            }
+            if ($lockServices === [] && $lockSerializationServices === []) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Select at least one service or inbound asset processing service before locking.',
+                ], 422);
+            }
+        }
         $lockSummaryTable = ! empty($data['lock_summary_table']);
         $roughCompleteSerialization = ! empty($data['complete_serialization']);
         $completeSerialization = $roughCompleteSerialization || $lockSummaryTable;
@@ -259,12 +303,23 @@ class OrderIngestController extends Controller
         }
         $actingUser = $request->user();
 
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $completeSerialization, $roughCompleteSerialization, $lockSummaryTable, $actingUser, $pickupBySync) {
+        $existingCurrentStatusesBeforeSave = $this->resolveOrderCurrentStatuses($order);
+
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockSummaryTable, $actingUser, $pickupBySync, $existingCurrentStatusesBeforeSave) {
             if ($completeSerialization) {
                 $data['current_statuses'] = array_merge(
                     is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
                     [ErpOrderStatusService::TRACK_SERIALIZATION => ErpOrderStatus::SerializationCompleted->value],
                 );
+            }
+            if ($lockServicesSelection && $this->orderHasArrivedAtSerialization($order, $existingCurrentStatusesBeforeSave)) {
+                $serializationBeforeLock = $existingCurrentStatusesBeforeSave[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
+                if ($serializationBeforeLock === ErpOrderStatus::SerializationPending->value) {
+                    $data['current_statuses'] = array_merge(
+                        is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
+                        [ErpOrderStatusService::TRACK_SERIALIZATION => ErpOrderStatus::SerializationInProgress->value],
+                    );
+                }
             }
             $services = collect((array) ($data['services'] ?? []))
                 ->map(fn ($s) => trim((string) $s))
@@ -453,7 +508,9 @@ class OrderIngestController extends Controller
                 $notes,
                 $services,
                 $serializationServices,
-                $recordServicesSelectionUpdate,
+                $recordServicesSelectionUpdate || $lockServicesSelection,
+                $lockServicesSelection,
+                $existingServicesSelectionLocked,
                 $actingUser,
             );
             $manualServices = (array) ($manualPayload['services'] ?? []);
@@ -461,7 +518,8 @@ class OrderIngestController extends Controller
             $shouldSyncStatuses = array_key_exists('current_statuses', $data)
                 || array_key_exists('statuses', $data)
                 || array_key_exists('services', $data)
-                || array_key_exists('serialization_services', $data);
+                || array_key_exists('serialization_services', $data)
+                || $lockServicesSelection;
             $existingCurrentStatuses = $this->orderStatusService->normalizeCurrentStatuses(
                 is_array($order->current_statuses) && $order->current_statuses !== []
                     ? (array) $order->current_statuses
@@ -1601,6 +1659,8 @@ class OrderIngestController extends Controller
         array $services,
         array $serializationServices,
         bool $recordServicesSelectionUpdate,
+        bool $lockServicesSelection,
+        bool $existingServicesSelectionLocked,
         $actingUser,
     ): array {
         $manualPayload = array_merge($existingManual, [
@@ -1614,6 +1674,14 @@ class OrderIngestController extends Controller
                 : (array) ($existingManual['serialization_services'] ?? []),
         ]);
 
+        $existingLock = $this->normalizeServicesSelectionLock((array) ($existingManual['services_selection_lock'] ?? []));
+
+        if ($existingServicesSelectionLocked) {
+            $manualPayload['services_selection_lock'] = $existingLock;
+        } elseif ($lockServicesSelection) {
+            $manualPayload['services_selection_lock'] = $this->lockServicesSelectionRecord($existingLock, $actingUser);
+        }
+
         if ($recordServicesSelectionUpdate && $actingUser) {
             $manualPayload['services_selection_updated_at'] = now()->toIso8601String();
             $manualPayload['services_selection_updated_by'] = [
@@ -1624,6 +1692,87 @@ class OrderIngestController extends Controller
         }
 
         return $manualPayload;
+    }
+
+    private function servicesSelectionIsLocked(array $manual): bool
+    {
+        return trim((string) data_get($manual, 'services_selection_lock.locked_at', '')) !== '';
+    }
+
+    /**
+     * @param  array<string, mixed>  $existing
+     * @return array{locked_at: string, locked_by: array<string, mixed>|null}
+     */
+    private function normalizeServicesSelectionLock(array $existing): array
+    {
+        $lockedAt = trim((string) ($existing['locked_at'] ?? ''));
+        if ($lockedAt === '') {
+            return [];
+        }
+        $result = ['locked_at' => $lockedAt];
+        $lockedBy = $existing['locked_by'] ?? null;
+        if (is_array($lockedBy)) {
+            $result['locked_by'] = [
+                'id' => $lockedBy['id'] ?? null,
+                'name' => trim((string) ($lockedBy['name'] ?? '')),
+                'email' => trim((string) ($lockedBy['email'] ?? '')),
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $existing
+     * @return array{locked_at: string, locked_by: array<string, mixed>|null}
+     */
+    private function lockServicesSelectionRecord(array $existing, $actingUser): array
+    {
+        $existing['locked_at'] = now()->toIso8601String();
+        $existing['locked_by'] = $actingUser ? [
+            'id' => $actingUser->id,
+            'name' => $this->actingUserAuditLabel($actingUser),
+            'email' => (string) $actingUser->email,
+        ] : null;
+
+        return $existing;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function resolveOrderCurrentStatuses(ErpOrder $order): array
+    {
+        if (is_array($order->current_statuses) && $order->current_statuses !== []) {
+            return $this->orderStatusService->normalizeCurrentStatuses((array) $order->current_statuses);
+        }
+
+        return $this->orderStatusService->currentStatusesFromFlat(
+            is_array($order->statuses) && $order->statuses !== []
+                ? $order->statuses
+                : [
+                    $order->status instanceof ErpOrderStatus
+                        ? $order->status->value
+                        : (string) ($order->status ?? ErpOrderStatus::Scheduled->value),
+                ],
+        );
+    }
+
+    /**
+     * @param  array<string, string>  $existingCurrentStatuses
+     */
+    private function orderHasArrivedAtSerialization(ErpOrder $order, array $existingCurrentStatuses): bool
+    {
+        $serialization = $existingCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
+        if ($serialization === null || $serialization === '') {
+            return false;
+        }
+
+        return in_array($serialization, [
+            ErpOrderStatus::SerializationPending->value,
+            ErpOrderStatus::SerializationInProgress->value,
+            ErpOrderStatus::SerializationCompleted->value,
+        ], true);
     }
 
     /**

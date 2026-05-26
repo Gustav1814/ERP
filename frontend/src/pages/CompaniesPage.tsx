@@ -1,4 +1,4 @@
-﻿import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -28,6 +28,7 @@ import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/l
 import {
   computeVolumeLbsFromOrderPayload,
 } from '@/src/lib/orderInventoryVolume';
+import { enrichOrderSavedPatch, mergeOrderSavedPatch } from '@/src/lib/orderSavedPatchMerge';
 
 /** Pickup row in forms; `id` must be sent on save so the API updates existing rows (orders reference those ids). */
 type PickupAddressFormRow = {
@@ -224,40 +225,15 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
         }
         onInventoryDetailSaved={(orderId, patch) => {
           const manager = accountManagerFromOrderPayload(patch.crm_payload_json ?? null);
+          const orderBefore = selectedOrder?.id === orderId ? selectedOrder : null;
+          const enrichedPatch = orderBefore ? enrichOrderSavedPatch(orderBefore, patch) : patch;
           setCompaniesData((prev) =>
             prev.map((company) => {
               if (!company.orders.some((order) => order.id === orderId)) return company;
               const withSavedOrder = {
                 ...company,
                 orders: company.orders.map((o) =>
-                  o.id === orderId
-                    ? {
-                        ...o,
-                        ...(patch.pickup_address_id !== undefined && { pickup_address_id: patch.pickup_address_id }),
-                        ...(patch.pickup_date !== undefined && {
-                          pickup_date: patch.pickup_date != null ? patch.pickup_date : '',
-                        }),
-                        ...(patch.pickup_inbound_source !== undefined && {
-                          pickup_inbound_source: patch.pickup_inbound_source,
-                        }),
-                        ...(patch.pickup_inbound_count !== undefined && {
-                          pickup_inbound_count: patch.pickup_inbound_count,
-                        }),
-                        ...(patch.pickup_total_weight_lbs !== undefined && {
-                          pickup_total_weight_lbs: patch.pickup_total_weight_lbs,
-                        }),
-                        ...(patch.pickup_photos_json !== undefined && {
-                          pickup_photos_json: patch.pickup_photos_json ?? [],
-                        }),
-                        ...(patch.crm_payload_json !== undefined && {
-                          crm_payload_json: patch.crm_payload_json,
-                          services: stripEquipmentOnlyServiceLabel(
-                            normalizeManualServices(patch.crm_payload_json),
-                            String(o.type_of_equipment ?? ''),
-                          ),
-                        }),
-                      }
-                    : o,
+                  o.id === orderId ? mergeOrderSavedPatch(o, enrichedPatch) : o,
                 ),
               };
               return manager ? applyAccountManagerToCompany(withSavedOrder, manager) : withSavedOrder;

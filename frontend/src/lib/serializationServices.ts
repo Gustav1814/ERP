@@ -80,6 +80,11 @@ export function isSerializationServiceDisabled(selected: string[], service: stri
   return service !== SUMMARY_ONLY_SERIALIZATION_SERVICE;
 }
 
+/** Inbound processing is rough-weight-only (no per-unit / serial summary table). */
+export function inboundProcessingIsSummaryOnly(serializationServices: string[]): boolean {
+  return serializationServices.includes(SUMMARY_ONLY_SERIALIZATION_SERVICE);
+}
+
 export function toggleSerializationServiceSelection(selected: string[], service: string): string[] {
   const hasService = selected.includes(service);
 

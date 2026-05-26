@@ -24,6 +24,16 @@ export function serializationWorkflowStarted(
  * Scheduled queue = still on calendar pickup workflow only.
  * Once serialization is pending or later, the order leaves this list even if legacy flat `statuses` still contains `scheduled`.
  */
+type SerializationArrivalFields = {
+  current_statuses?: { serialization?: ErpOrderStatus };
+  statuses?: ErpOrderStatus[];
+};
+
+/** True after the order is dock-received and in inbound sorting queues (not calendar-only scheduled). */
+export function orderHasArrivedAtSerialization(order: SerializationArrivalFields): boolean {
+  return serializationWorkflowStarted(order.current_statuses?.serialization, order.statuses);
+}
+
 export function orderIsInScheduledQueue(
   statuses: ErpOrderStatus[] | undefined,
   currentScheduled: ErpOrderStatus | undefined,

@@ -48,6 +48,7 @@ import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/l
 import {
   addCustomSerializationService,
   customSerializationServices,
+  inboundProcessingIsSummaryOnly,
   isSerializationServiceDisabled,
   normalizeSerializationServices,
   SERIALIZATION_SERVICE_OPTIONS,
@@ -61,11 +62,17 @@ import { applyAccountManagerToCompany } from '@/src/lib/companyAccountManager';
 import { orderPatchFromApiData, type OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 import {
   formatServicesSelectionUpdatedAt,
+  isServicesSelectionLocked,
   parseServicesSelectionAudit,
 } from '@/src/lib/servicesSelectionAudit';
-import { buildRoughSummaryPayload } from '@/src/lib/roughSummaryAudit';
+import {
+  buildRoughSummaryPayload,
+  formatRoughSummaryLockedLabel,
+  isRoughSummaryLocked,
+  parseRoughSummaryAudit,
+} from '@/src/lib/roughSummaryAudit';
+import { orderMarketplaceReadyFromOrder } from '@/src/lib/erpOrderWorkflow';
 import { isSummaryTableLocked, parseSummaryTableAudit } from '@/src/lib/summaryTableAudit';
-import { orderAllWorkflowStatusesCompletedFromOrder } from '@/src/lib/erpOrderWorkflow';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import { erpOrderStatusTone, formatErpOrderStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import { inhouseHashPrefix, type InhouseStage } from '@/src/lib/inhouseNav';
@@ -940,8 +947,11 @@ export function OrderInventoryDetailPanel({
     parseServicesSelectionAudit(payload as Record<string, unknown>),
   );
   const [servicesUpdateConfirmOpen, setServicesUpdateConfirmOpen] = useState(false);
+  const [servicesLockConfirmOpen, setServicesLockConfirmOpen] = useState(false);
   const [isUpdatingServicesSelection, setIsUpdatingServicesSelection] = useState(false);
+  const [isLockingServicesSelection, setIsLockingServicesSelection] = useState(false);
   const [servicesUpdateError, setServicesUpdateError] = useState('');
+  const [servicesLockError, setServicesLockError] = useState('');
   const [savingInhouseStatusTrack, setSavingInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
   const [inhouseStatusSaveError, setInhouseStatusSaveError] = useState('');
   const [openInhouseStatusTrack, setOpenInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
@@ -1051,6 +1061,11 @@ export function OrderInventoryDetailPanel({
   );
   const [summaryLockConfirmOpen, setSummaryLockConfirmOpen] = useState(false);
   const [isSavingSummaryLock, setIsSavingSummaryLock] = useState(false);
+  const [roughLockConfirmOpen, setRoughLockConfirmOpen] = useState(false);
+  const [isSavingRoughLock, setIsSavingRoughLock] = useState(false);
+  const [isSavingRoughTable, setIsSavingRoughTable] = useState(false);
+  const [roughLockError, setRoughLockError] = useState('');
+  const [roughTableDirty, setRoughTableDirty] = useState(false);
   const [summaryLockError, setSummaryLockError] = useState('');
 
   const handleDownloadCsvTemplate = () => {
@@ -1639,6 +1654,8 @@ export function OrderInventoryDetailPanel({
     const wt = (order as ErpOrder & { pickup_total_weight_lbs?: number | null }).pickup_total_weight_lbs;
     setPickupTotalWeightLbs(wt != null && Number.isFinite(Number(wt)) ? String(wt) : '');
     setRoughSummaryLines(parseRoughSummaryLines(detail as Record<string, unknown>));
+    setRoughTableDirty(false);
+    setRoughLockError('');
     setSelectedServices(
       stripEquipmentOnlyServiceLabel(
         normalizeManualServices(payload),
@@ -1851,7 +1868,7 @@ export function OrderInventoryDetailPanel({
     try {
       const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
           services: selectedServices,
           serialization_services: selectedSerializationServices,
@@ -1876,6 +1893,86 @@ export function OrderInventoryDetailPanel({
     }
   };
 
+  const lockServicesSelection = async () => {
+    setServicesLockConfirmOpen(false);
+    setIsLockingServicesSelection(true);
+    setServicesLockError('');
+    setServicesUpdateError('');
+    try {
+      if (selectedServices.length === 0 && selectedSerializationServices.length === 0) {
+        throw new Error('Select at least one service or inbound asset processing service before locking.');
+      }
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          services: selectedServices,
+          serialization_services: selectedSerializationServices,
+          lock_services_selection: true,
+          record_services_selection_update: true,
+          current_statuses: {
+            serialization: 'serialization_in_progress',
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to lock services.'));
+      }
+      const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json) {
+        setServicesSelectionAudit(parseServicesSelectionAudit(patch.crm_payload_json));
+      }
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unable to lock services.';
+      setServicesLockError(message);
+      setServicesUpdateError(message);
+    } finally {
+      setIsLockingServicesSelection(false);
+    }
+  };
+
+  const servicesSelectionLocked = isServicesSelectionLocked(servicesSelectionAudit);
+
+  const effectiveSerializationServices = useMemo(() => {
+    if (servicesSelectionLocked) {
+      return normalizeSerializationServices(payload);
+    }
+    return selectedSerializationServices;
+  }, [servicesSelectionLocked, payload, selectedSerializationServices]);
+
+  const inboundIsSummaryOnly = useMemo(
+    () => inboundProcessingIsSummaryOnly(effectiveSerializationServices),
+    [effectiveSerializationServices],
+  );
+
+  const showSortingEntry = servicesSelectionLocked && !isMarketplaceView;
+  const showRoughWeightSection = showSortingEntry;
+  const showSummaryTableSection = showSortingEntry && !inboundIsSummaryOnly;
+
+  const servicesSelectionLockedLabel = useMemo(() => {
+    const when = formatServicesSelectionUpdatedAt(servicesSelectionAudit.lockedAt);
+    if (!when) return null;
+    const who = servicesSelectionAudit.lockedByName?.trim();
+    return who ? `Locked by ${who} on ${when}` : `Locked on ${when}`;
+  }, [servicesSelectionAudit.lockedAt, servicesSelectionAudit.lockedByName]);
+
+  const canLockServicesSelection = useMemo(() => {
+    if (servicesSelectionLocked || isMarketplaceView) return false;
+    const serialization = order.current_statuses?.serialization;
+    if (serialization !== 'serialization_pending') return false;
+    return selectedServices.length > 0 || selectedSerializationServices.length > 0;
+  }, [
+    servicesSelectionLocked,
+    isMarketplaceView,
+    order.current_statuses?.serialization,
+    selectedServices.length,
+    selectedSerializationServices.length,
+  ]);
+
   const servicesSelectionUpdatedLabel = useMemo(() => {
     const when = formatServicesSelectionUpdatedAt(servicesSelectionAudit.updatedAt);
     if (!when) return null;
@@ -1891,6 +1988,28 @@ export function OrderInventoryDetailPanel({
     () => isSummaryTableLocked(inventoryDetail as Record<string, unknown>),
     [inventoryDetailSig],
   );
+
+  const roughSummaryLocked = useMemo(
+    () => isRoughSummaryLocked(inventoryDetail as Record<string, unknown>),
+    [inventoryDetailSig],
+  );
+
+  const roughSummaryAudit = useMemo(
+    () => parseRoughSummaryAudit(inventoryDetail as Record<string, unknown>),
+    [inventoryDetailSig],
+  );
+
+  const roughSummaryLockedLabel = useMemo(
+    () => formatRoughSummaryLockedLabel(roughSummaryAudit),
+    [roughSummaryAudit],
+  );
+
+  const roughCanLock = useMemo(() => {
+    if (roughSummaryLocked || isMarketplaceView || serializationCompleted) {
+      return false;
+    }
+    return roughSummaryLines.some((line) => roughLineIsComplete(line, inventoryProfiles));
+  }, [roughSummaryLocked, isMarketplaceView, serializationCompleted, roughSummaryLines, inventoryProfiles]);
 
   const summaryCanLock = useMemo(() => {
     if (summaryTableLocked || isMarketplaceView) return false;
@@ -1908,15 +2027,15 @@ export function OrderInventoryDetailPanel({
   const marketplacePushed =
     order.marketplace_pushed_at != null && String(order.marketplace_pushed_at).trim() !== '';
 
-  const allWorkflowStatusesComplete = useMemo(
-    () => orderAllWorkflowStatusesCompletedFromOrder(order),
+  const marketplaceWorkflowReady = useMemo(
+    () => orderMarketplaceReadyFromOrder(order),
     [order.id, order.current_statuses, order.services, order.crm_payload_json, order.statuses, order.status],
   );
 
   const showPushToMarketplace =
     !isMarketplaceView &&
     !marketplacePushed &&
-    allWorkflowStatusesComplete &&
+    marketplaceWorkflowReady &&
     typeof onPushToMarketplace === 'function';
   const inhouseStatusRows = useMemo(
     () =>
@@ -2651,6 +2770,7 @@ export function OrderInventoryDetailPanel({
         body: JSON.stringify({
           inventory_detail: inventoryDetailBody,
           lock_summary_table: true,
+          complete_serialization: true,
           current_statuses: {
             serialization: 'serialization_completed',
           },
@@ -2682,6 +2802,145 @@ export function OrderInventoryDetailPanel({
       setInventorySaveError(message);
     } finally {
       setIsSavingSummaryLock(false);
+    }
+  };
+
+  const saveRoughWeightTable = async () => {
+    setIsSavingRoughTable(true);
+    setRoughLockError('');
+    setInventorySaveError('');
+    try {
+      const roughPartialInvalid = roughSummaryLines.some((l) => {
+        const d = String(l.device_type ?? '').trim();
+        const c = String(l.count ?? '').trim();
+        const w = String(l.weight_lbs ?? '').trim();
+        if (!d && !c && !w) return false;
+        if (!d || !isValidRoughCount(c)) return true;
+        if (l.weight_mode === 'manual') {
+          const wt = Number.parseFloat(w);
+          if (!Number.isFinite(wt) || wt <= 0) return true;
+        }
+        return false;
+      });
+      if (roughPartialInvalid) {
+        throw new Error(
+          'Finish each started line (device type and count). For Manual lbs, enter weight; for Auto, use a type from Settings.',
+        );
+      }
+      const certificatesPayload = certificates
+        .map((file) => ({
+          name: String(file.name ?? '').trim(),
+          url: file.url ?? null,
+          path: file.path ?? null,
+        }))
+        .filter((file) => file.name !== '');
+
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          inventory_detail: {
+            ...pickupInventoryDetailPatch(
+              pickupBy,
+              pickupByOptions,
+              accountManager,
+              deliveredDate,
+              bol,
+              trackingNumber,
+            ),
+            rough_summary: buildRoughSummaryPayloadFromState(),
+            certificates: certificatesPayload,
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to save rough weight table.'));
+      }
+      const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json) {
+        setRoughSummaryLines(
+          parseRoughSummaryLines((patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>),
+        );
+      }
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+      setRoughTableDirty(false);
+      setInventorySaveOk('Rough weight table saved.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to save rough weight table.';
+      setRoughLockError(message);
+      setInventorySaveError(message);
+    } finally {
+      setIsSavingRoughTable(false);
+    }
+  };
+
+  const lockRoughWeightAndCompleteSorting = async () => {
+    setRoughLockConfirmOpen(false);
+    setIsSavingRoughLock(true);
+    setRoughLockError('');
+    setInventorySaveError('');
+    try {
+      const hasCompleteLine = roughSummaryLines.some((line) => roughLineIsComplete(line, inventoryProfiles));
+      if (!hasCompleteLine) {
+        throw new Error(
+          'Add at least one complete rough weight line (device type, count, and weight) before locking.',
+        );
+      }
+      const certificatesPayload = certificates
+        .map((file) => ({
+          name: String(file.name ?? '').trim(),
+          url: file.url ?? null,
+          path: file.path ?? null,
+        }))
+        .filter((file) => file.name !== '');
+
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          inventory_detail: {
+            ...pickupInventoryDetailPatch(
+              pickupBy,
+              pickupByOptions,
+              accountManager,
+              deliveredDate,
+              bol,
+              trackingNumber,
+            ),
+            rough_summary: buildRoughSummaryPayloadFromState(),
+            certificates: certificatesPayload,
+          },
+          complete_serialization: true,
+          current_statuses: {
+            serialization: 'serialization_completed',
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to lock rough weight.'));
+      }
+      const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json) {
+        setRoughSummaryLines(
+          parseRoughSummaryLines((patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>),
+        );
+      }
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+      setRoughTableDirty(false);
+      setRoughLockError('');
+      setInventorySaveOk('Sorting complete. Rough weight is locked.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to lock rough weight.';
+      setRoughLockError(message);
+      setInventorySaveError(message);
+    } finally {
+      setIsSavingRoughLock(false);
     }
   };
 
@@ -3093,6 +3352,7 @@ export function OrderInventoryDetailPanel({
       embedded,
       crossLinks,
       showPushToMarketplace,
+      marketplaceWorkflowReady,
       pushToMarketplaceLoading,
       onPushToMarketplace,
       isMarketplaceView,
@@ -3614,7 +3874,23 @@ export function OrderInventoryDetailPanel({
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="glass-card p-6">
           <p className="label-mono">Services</p>
-          <div className="mt-4 flex flex-wrap gap-2">
+          {servicesSelectionLocked ? (
+            <div className="erp-notice erp-notice--success mt-3">
+              <span className="erp-notice-title">Services locked</span>
+              {servicesSelectionLockedLabel ? (
+                <span>
+                  {' — '}
+                  {servicesSelectionLockedLabel}
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <p className="mt-2 text-[12px] text-muted">
+              Select services and inbound asset processing services, then lock. Locking moves the order to Sorting In
+              Progress and unlocks rough weight entry (and a summary table when not using Summary Only).
+            </p>
+          )}
+          <div className={cn('mt-4 flex flex-wrap gap-2', servicesSelectionLocked && 'opacity-90')}>
             {serviceOptions.map((service) => {
               const checked = selectedServices.includes(service);
               return (
@@ -3623,7 +3899,9 @@ export function OrderInventoryDetailPanel({
                   type="button"
                   role="checkbox"
                   aria-checked={checked}
+                  disabled={servicesSelectionLocked}
                   onClick={() => {
+                    if (servicesSelectionLocked) return;
                     setSelectedServices((prev) => {
                       if (prev.includes(service)) return prev.filter((item) => item !== service);
                       return [...prev, service];
@@ -3634,6 +3912,7 @@ export function OrderInventoryDetailPanel({
                     checked
                       ? 'border-accent/35 bg-accent/10 text-fg'
                       : 'border-divider bg-subtle text-muted hover:text-fg',
+                    servicesSelectionLocked && 'cursor-not-allowed',
                   )}
                 >
                   <span
@@ -3653,7 +3932,7 @@ export function OrderInventoryDetailPanel({
 
           <div className="mt-6 border-t border-divider pt-6">
             <p className="label-mono">Inbound Asset Processing Services</p>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className={cn('mt-4 flex flex-wrap gap-2', servicesSelectionLocked && 'opacity-90')}>
               {SERIALIZATION_SERVICE_OPTIONS.map((service) => {
                 const checked = selectedSerializationServices.includes(service);
                 const disabled = isSerializationServiceDisabled(selectedSerializationServices, service);
@@ -3664,8 +3943,9 @@ export function OrderInventoryDetailPanel({
                     role="checkbox"
                     aria-checked={checked}
                     aria-disabled={disabled}
-                    disabled={disabled}
+                    disabled={disabled || servicesSelectionLocked}
                     onClick={() => {
+                      if (servicesSelectionLocked) return;
                       setSelectedSerializationServices((prev) => toggleSerializationServiceSelection(prev, service));
                     }}
                     className={cn(
@@ -3699,8 +3979,9 @@ export function OrderInventoryDetailPanel({
                     role="checkbox"
                     aria-checked={checked}
                     aria-disabled={disabled}
-                    disabled={disabled}
+                    disabled={disabled || servicesSelectionLocked}
                     onClick={() => {
+                      if (servicesSelectionLocked) return;
                       setSelectedSerializationServices((prev) => toggleSerializationServiceSelection(prev, service));
                     }}
                     className={cn(
@@ -3737,14 +4018,16 @@ export function OrderInventoryDetailPanel({
                   }
                 }}
                 placeholder="Custom inbound asset processing service"
-                disabled={serializationCustomInputDisabled}
+                disabled={serializationCustomInputDisabled || servicesSelectionLocked}
                 className="input-surface w-full disabled:cursor-not-allowed disabled:opacity-60"
               />
               <button
                 type="button"
                 className="btn-secondary inline-flex shrink-0 items-center justify-center gap-1.5 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={commitCustomSerializationService}
-                disabled={serializationCustomInputDisabled || !customSerializationService.trim()}
+                disabled={
+                  serializationCustomInputDisabled || servicesSelectionLocked || !customSerializationService.trim()
+                }
               >
                 <Plus size={14} />
                 Add
@@ -3754,21 +4037,43 @@ export function OrderInventoryDetailPanel({
 
           <div className="mt-6 flex flex-col gap-3 border-t border-divider pt-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              {servicesSelectionUpdatedLabel ? (
+              {servicesSelectionLocked ? (
+                servicesSelectionLockedLabel ? (
+                  <p className="text-sm text-muted">{servicesSelectionLockedLabel}</p>
+                ) : null
+              ) : servicesSelectionUpdatedLabel ? (
                 <p className="text-sm text-muted">{servicesSelectionUpdatedLabel}</p>
               ) : (
                 <p className="text-sm text-muted">No services update recorded yet.</p>
               )}
+              {servicesLockError ? <p className="mt-1 text-sm text-red-600">{servicesLockError}</p> : null}
               {servicesUpdateError ? <p className="mt-1 text-sm text-red-600">{servicesUpdateError}</p> : null}
             </div>
-            <button
-              type="button"
-              className="btn-primary shrink-0 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-              onClick={() => setServicesUpdateConfirmOpen(true)}
-              disabled={isUpdatingServicesSelection}
-            >
-              {isUpdatingServicesSelection ? 'Updating...' : 'Update'}
-            </button>
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              {!servicesSelectionLocked ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary shrink-0 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => setServicesUpdateConfirmOpen(true)}
+                    disabled={isUpdatingServicesSelection || isLockingServicesSelection}
+                  >
+                    {isUpdatingServicesSelection ? 'Updating...' : 'Update'}
+                  </button>
+                  {canLockServicesSelection ? (
+                    <button
+                      type="button"
+                      className="btn-primary inline-flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                      onClick={() => setServicesLockConfirmOpen(true)}
+                      disabled={isLockingServicesSelection || isUpdatingServicesSelection}
+                    >
+                      <Lock size={14} aria-hidden />
+                      {isLockingServicesSelection ? 'Locking...' : 'Lock'}
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -3852,6 +4157,7 @@ export function OrderInventoryDetailPanel({
         </div>
       </div>
 
+      {!inboundIsSummaryOnly ? (
       <div
         ref={inhouseServicesRef}
         className={cn('glass-card overflow-visible p-5 sm:p-6', openInhouseStatusTrack && 'z-40')}
@@ -3878,7 +4184,8 @@ export function OrderInventoryDetailPanel({
           </div>
         ) : !serializationCompleted ? (
           <div className="mt-4 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-amber">
-            Lock the Summary Table below first. ITAD Processing Center status tracking unlocks once serialization is marked completed.
+            Complete sorting below (lock rough weight or lock the summary table). ITAD Processing Center status tracking
+            unlocks once sorting is marked completed.
           </div>
         ) : null}
 
@@ -3974,6 +4281,7 @@ export function OrderInventoryDetailPanel({
                     {isSaving ? 'Saving status...' : row.activityText}
                   </p>
 
+                  {/* Open in table — hidden for now
                   <div className="mt-3 flex items-center justify-end">
                     {row.tableHref ? (
                       <a
@@ -3988,22 +4296,81 @@ export function OrderInventoryDetailPanel({
                       <span className="text-[11px] font-medium text-muted">Not placed in any table</span>
                     )}
                   </div>
+                  */}
                 </div>
               </div>
             );
           })}
         </div>
       </div>
+      ) : null}
 
-      <div className="glass-card p-5 sm:p-6">
-        <div className="min-w-0">
-          <p className="label-mono">Rough weight estimate</p>
-          <p className="mt-1 text-[12px] text-muted">
-            Estimate only — saved with Save Changes. Use Lock on the Summary Table below to complete serialization.
+      {!showSortingEntry ? (
+        <div className="glass-card p-5 sm:p-6">
+          <p className="label-mono">Sorting</p>
+          <p className="mt-2 text-sm text-muted">
+            Lock services above to start sorting. Rough weight and summary tables stay hidden until then. If you chose
+            Summary Only, only rough weight entry is shown after lock.
           </p>
         </div>
+      ) : null}
 
-        <div className="mt-4 overflow-hidden rounded-xl border border-divider bg-subtle/20">
+      {showRoughWeightSection ? (
+      <div className="glass-card p-5 sm:p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <p className="label-mono">Rough weight estimate</p>
+            {roughSummaryLocked ? (
+              <div className="erp-notice erp-notice--success mt-3">
+                <span className="erp-notice-title">Rough weight locked — sorting complete</span>
+                {roughSummaryLockedLabel ? (
+                  <span>
+                    {' — '}
+                    {roughSummaryLockedLabel}
+                  </span>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-1 text-[12px] text-muted">
+                  Enter device lines, save, then lock rough weight to complete sorting. If needed, you can also complete
+                  sorting by locking the Summary Table below.
+              </p>
+            )}
+            {inboundIsSummaryOnly && serializationCompleted && !marketplacePushed ? (
+              <p className="mt-2 text-sm text-muted">
+                This order is ready for marketplace when you use Push to Marketplace above.
+              </p>
+            ) : null}
+            {roughLockError ? <p className="mt-2 text-sm text-rose">{roughLockError}</p> : null}
+          </div>
+          {!roughSummaryLocked ? (
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              {(inboundIsSummaryOnly || roughTableDirty) ? (
+                <button
+                  type="button"
+                  className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                  onClick={() => void saveRoughWeightTable()}
+                  disabled={isSavingRoughTable || isSavingRoughLock || isSavingInventoryDetail}
+                >
+                  {isSavingRoughTable ? 'Saving...' : 'Save Table'}
+                </button>
+              ) : null}
+              {roughCanLock ? (
+                <button
+                  type="button"
+                  className="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                  onClick={() => setRoughLockConfirmOpen(true)}
+                  disabled={isSavingRoughLock || isSavingRoughTable}
+                >
+                  <Lock size={14} aria-hidden />
+                  {isSavingRoughLock ? 'Locking...' : 'Lock'}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        <div className={cn('mt-4 overflow-hidden rounded-xl border border-divider bg-subtle/20', roughSummaryLocked && 'opacity-90')}>
           <table className="w-full table-fixed border-collapse text-[13px]">
             <colgroup>
               <col />
@@ -4038,15 +4405,17 @@ export function OrderInventoryDetailPanel({
                   <td className="min-w-0 px-3 py-2.5">
                     {deviceTypeOptions.length > 0 ? (
                       <select
-                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 pl-3 pr-9 text-[13px] leading-normal"
+                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 pl-3 pr-9 text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-60"
                         value={line.device_type}
-                        onChange={(e) =>
+                        disabled={roughSummaryLocked}
+                        onChange={(e) => {
+                          setRoughTableDirty(true);
                           setRoughSummaryLines((prev) =>
                             prev.map((l) =>
                               l.id === line.id ? { ...l, device_type: e.target.value } : l,
                             ),
-                          )
-                        }
+                          );
+                        }}
                       >
                         <option value="">—</option>
                         {line.device_type && !deviceTypeOptions.includes(line.device_type) ? (
@@ -4060,16 +4429,18 @@ export function OrderInventoryDetailPanel({
                       </select>
                     ) : (
                       <input
-                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 px-3 text-[13px] leading-normal"
+                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 px-3 text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-60"
                         value={line.device_type}
                         placeholder="Type"
-                        onChange={(e) =>
+                        disabled={roughSummaryLocked}
+                        onChange={(e) => {
+                          setRoughTableDirty(true);
                           setRoughSummaryLines((prev) =>
                             prev.map((l) =>
                               l.id === line.id ? { ...l, device_type: e.target.value } : l,
                             ),
-                          )
-                        }
+                          );
+                        }}
                       />
                     )}
                   </td>
@@ -4082,9 +4453,11 @@ export function OrderInventoryDetailPanel({
                         maxLength={40}
                         placeholder="1 box"
                         aria-label="Count"
-                        className="input-surface box-border h-10 w-[9.5rem] min-w-[9.5rem] max-w-[9.5rem] shrink-0 py-2 px-2 text-left text-[13px] leading-normal"
+                        disabled={roughSummaryLocked}
+                        className="input-surface box-border h-10 w-[9.5rem] min-w-[9.5rem] max-w-[9.5rem] shrink-0 py-2 px-2 text-left text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-60"
                         value={line.count}
                         onChange={(e) => {
+                          setRoughTableDirty(true);
                           const next = normalizeRoughCountInput(e.target.value);
                           setRoughSummaryLines((prev) =>
                             prev.map((l) => (l.id === line.id ? { ...l, count: next } : l)),
@@ -4093,6 +4466,7 @@ export function OrderInventoryDetailPanel({
                         onBlur={(e) => {
                           const trimmed = e.target.value.trim();
                           if (trimmed === line.count) return;
+                          setRoughTableDirty(true);
                           setRoughSummaryLines((prev) =>
                             prev.map((l) => (l.id === line.id ? { ...l, count: trimmed } : l)),
                           );
@@ -4106,38 +4480,42 @@ export function OrderInventoryDetailPanel({
                       <button
                         type="button"
                         title="Weight from Settings (default lbs × count)"
+                        disabled={roughSummaryLocked}
                         className={cn(
-                          'min-w-0 flex-1 rounded-md px-1.5 py-1 text-[11px] font-bold uppercase leading-tight transition-colors',
+                          'min-w-0 flex-1 rounded-md px-1.5 py-1 text-[11px] font-bold uppercase leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                           line.weight_mode === 'settings'
                             ? 'bg-accent text-white shadow-sm'
                             : 'text-muted hover:text-fg',
                         )}
-                        onClick={() =>
+                        onClick={() => {
+                          setRoughTableDirty(true);
                           setRoughSummaryLines((prev) =>
                             prev.map((l) =>
                               l.id === line.id ? { ...l, weight_mode: 'settings' as const } : l,
                             ),
-                          )
-                        }
+                          );
+                        }}
                       >
                         Auto
                       </button>
                       <button
                         type="button"
                         title="Enter lbs manually for this row"
+                        disabled={roughSummaryLocked}
                         className={cn(
-                          'min-w-0 flex-1 rounded-md px-1.5 py-1 text-[11px] font-bold uppercase leading-tight transition-colors',
+                          'min-w-0 flex-1 rounded-md px-1.5 py-1 text-[11px] font-bold uppercase leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                           line.weight_mode === 'manual'
                             ? 'bg-accent text-white shadow-sm'
                             : 'text-muted hover:text-fg',
                         )}
-                        onClick={() =>
+                        onClick={() => {
+                          setRoughTableDirty(true);
                           setRoughSummaryLines((prev) =>
                             prev.map((l) =>
                               l.id === line.id ? { ...l, weight_mode: 'manual' as const } : l,
                             ),
-                          )
-                        }
+                          );
+                        }}
                       >
                         Manual
                       </button>
@@ -4150,16 +4528,18 @@ export function OrderInventoryDetailPanel({
                         type="number"
                         min={0}
                         step="0.01"
-                        className="input-surface h-10 w-full py-2 px-3 text-right text-[13px] leading-normal tabular-nums"
+                        disabled={roughSummaryLocked}
+                        className="input-surface h-10 w-full py-2 px-3 text-right text-[13px] leading-normal tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
                         value={line.weight_lbs}
                         placeholder="lbs"
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setRoughTableDirty(true);
                           setRoughSummaryLines((prev) =>
                             prev.map((l) =>
                               l.id === line.id ? { ...l, weight_lbs: e.target.value } : l,
                             ),
-                          )
-                        }
+                          );
+                        }}
                       />
                     ) : (
                       <div className="flex h-10 items-center justify-end tabular-nums text-[13px] font-medium text-fg">
@@ -4178,12 +4558,14 @@ export function OrderInventoryDetailPanel({
                   <td className="px-2 py-2.5 text-right">
                     <button
                       type="button"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-rose/10 hover:text-rose"
-                      onClick={() =>
+                      disabled={roughSummaryLocked}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-rose/10 hover:text-rose disabled:cursor-not-allowed disabled:opacity-40"
+                      onClick={() => {
+                        setRoughTableDirty(true);
                         setRoughSummaryLines((prev) =>
                           prev.length <= 1 ? [makeRoughLine()] : prev.filter((l) => l.id !== line.id),
-                        )
-                      }
+                        );
+                      }}
                       aria-label="Remove row"
                     >
                       <X size={16} aria-hidden />
@@ -4196,14 +4578,21 @@ export function OrderInventoryDetailPanel({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          {!roughSummaryLocked ? (
           <button
             type="button"
             className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
-            onClick={() => setRoughSummaryLines((prev) => [...prev, makeRoughLine()])}
+            onClick={() => {
+              setRoughTableDirty(true);
+              setRoughSummaryLines((prev) => [...prev, makeRoughLine()]);
+            }}
           >
             <Plus size={14} aria-hidden />
             Add device line
           </button>
+          ) : (
+            <span />
+          )}
           <div className="text-right">
             <span className="text-[12px] font-semibold text-muted">Approx. total (lbs)</span>
             <span className="ml-2 text-base font-bold tabular-nums text-fg">
@@ -4217,8 +4606,9 @@ export function OrderInventoryDetailPanel({
           </p>
         ) : null}
       </div>
+      ) : null}
 
-      {(simpleSummaryRows.length > 0 || summaryRows.length > 0) && (
+      {showSummaryTableSection && (simpleSummaryRows.length > 0 || summaryRows.length > 0) && (
         <div className="glass-card p-5 sm:p-6">
           <div className="flex flex-col gap-1">
             <p className="label-mono">Inventory snapshot</p>
@@ -4337,6 +4727,7 @@ export function OrderInventoryDetailPanel({
       </>
       ) : null}
 
+      {isMarketplaceView || showSummaryTableSection ? (
       <div className="glass-card overflow-visible p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
@@ -5232,6 +5623,7 @@ export function OrderInventoryDetailPanel({
           </div>
         ) : null}
       </div>
+      ) : null}
       {summaryRowModalDraft ? (
         <ModalFrame
           panelClassName="max-w-[calc(100vw-2rem)] p-5 sm:p-6 lg:max-w-[min(56rem,calc(100vw-26rem))]"
@@ -5426,6 +5818,41 @@ export function OrderInventoryDetailPanel({
           </div>
         </ModalFrame>
       ) : null}
+      {roughLockConfirmOpen ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="rough-lock-confirm-title">
+            <p id="rough-lock-confirm-title" className="text-base font-semibold text-primary">
+              Lock rough weight?
+            </p>
+            <p className="mt-2 text-sm text-secondary">
+              After locking, rough weight cannot be edited. The order will move to Sorting Complete and you can push it
+              to the marketplace. This order will not use the ITAD serialization queue.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => setRoughLockConfirmOpen(false)}
+                disabled={isSavingRoughLock}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void lockRoughWeightAndCompleteSorting()}
+                disabled={isSavingRoughLock}
+              >
+                {isSavingRoughLock ? 'Locking...' : 'Yes, lock'}
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
       {summaryLockConfirmOpen ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"
@@ -5461,6 +5888,45 @@ export function OrderInventoryDetailPanel({
           </div>
         </ModalFrameSplit>
       ) : null}
+      {servicesLockConfirmOpen ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="services-lock-confirm-title">
+            <p id="services-lock-confirm-title" className="text-base font-semibold text-primary">
+              Lock services?
+            </p>
+            <p className="mt-2 text-sm text-secondary">
+              After locking, services and inbound asset processing services cannot be edited. The order will move to
+              Sorting In Progress and rough weight entry will be enabled
+              {selectedSerializationServices.includes(SUMMARY_ONLY_SERIALIZATION_SERVICE)
+                ? ' (Summary Only — no summary table).'
+                : ' (including summary table when applicable).'}{' '}
+              Are you sure?
+            </p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => setServicesLockConfirmOpen(false)}
+                disabled={isLockingServicesSelection}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void lockServicesSelection()}
+                disabled={isLockingServicesSelection}
+              >
+                {isLockingServicesSelection ? 'Locking...' : 'Yes, lock'}
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
       {servicesUpdateConfirmOpen ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"
@@ -5471,7 +5937,7 @@ export function OrderInventoryDetailPanel({
             <p id="services-update-confirm-title" className="text-base font-semibold text-primary">
               Update services?
             </p>
-            <p className="mt-2 text-sm text-secondary">Are you sure you want to update this?</p>
+            <p className="mt-2 text-sm text-secondary">Save selections without locking. Use Lock when ready to start sorting.</p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
                 type="button"
