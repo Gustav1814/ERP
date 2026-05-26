@@ -3,6 +3,12 @@ import {
   normalizeErpOrderCurrentStatuses,
   type ErpOrderCurrentStatuses,
 } from './erpOrderCurrentStatuses';
+import {
+  orderInhouseCrmTracksCompletedForMarketplace,
+  orderRequiresItadSerializationWorkflow,
+  resolveOrderServiceLabels,
+} from './itadSerializationWorkflow';
+import { isSummaryTableLocked } from './summaryTableAudit';
 import { normalizeSerializationServices, inboundProcessingIsSummaryOnly } from './serializationServices';
 import { tracksForServices } from './inhouseServiceTracks';
 import type { ErpOrderStatus } from './erpOrderStatus';
@@ -35,8 +41,8 @@ export function orderAllWorkflowStatusesCompleted(
 }
 
 /**
- * Summary-only inbound processing completes after rough weight lock (sorting done);
- * no ITAD serialization queue or per-unit summary table required.
+ * Marketplace push is allowed when inbound sorting is done, every selected Data Wipe /
+ * Physical Destruction / Buyback track is completed, and (for serial-summary orders) the summary table is locked.
  */
 export function orderMarketplaceReadyFromOrder(order: {
   current_statuses?: ErpOrderCurrentStatuses | null;
@@ -45,15 +51,35 @@ export function orderMarketplaceReadyFromOrder(order: {
   services?: string[] | null;
   crm_payload_json?: Record<string, unknown> | null;
 }): boolean {
-  const serializationServices = normalizeSerializationServices(order.crm_payload_json ?? null);
-  if (inboundProcessingIsSummaryOnly(serializationServices)) {
-    const current = normalizeErpOrderCurrentStatuses(
-      order.current_statuses,
-      order.statuses ?? order.status,
-    );
-    return current.serialization === 'serialization_completed';
+  const services = resolveOrderServiceLabels(order);
+  const enriched = { ...order, services };
+
+  if (!orderInhouseCrmTracksCompletedForMarketplace(enriched)) {
+    return false;
   }
-  return orderAllWorkflowStatusesCompletedFromOrder(order);
+
+  const current = normalizeErpOrderCurrentStatuses(
+    enriched.current_statuses,
+    enriched.statuses ?? enriched.status,
+  );
+
+  if (current.serialization !== 'serialization_completed') {
+    return false;
+  }
+
+  const serializationServices = normalizeSerializationServices(enriched.crm_payload_json ?? null);
+  if (inboundProcessingIsSummaryOnly(serializationServices)) {
+    return true;
+  }
+
+  if (orderRequiresItadSerializationWorkflow(enriched)) {
+    const detail = enriched.crm_payload_json?.inventory_detail;
+    const inventoryDetail =
+      detail && typeof detail === 'object' ? (detail as Record<string, unknown>) : undefined;
+    return isSummaryTableLocked(inventoryDetail);
+  }
+
+  return true;
 }
 
 export function orderAllWorkflowStatusesCompletedFromOrder(order: {

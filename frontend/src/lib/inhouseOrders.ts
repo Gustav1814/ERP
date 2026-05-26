@@ -1,7 +1,9 @@
-import { normalizeManualServices } from './crmManualServices';
 import { normalizeErpOrderCurrentStatuses, type ErpOrderCurrentStatuses } from './erpOrderCurrentStatuses';
 import type { ErpOrderStatus } from './erpOrderStatus';
-import { orderAllWorkflowStatusesCompleted } from './erpOrderWorkflow';
+import {
+  itadSerializationStageFromOrder,
+  orderRequiresItadSerializationWorkflow,
+} from './itadSerializationWorkflow';
 import { tracksForServices } from './inhouseServiceTracks';
 import {
   inhouseStatusFor,
@@ -9,7 +11,7 @@ import {
   type InhouseService,
   type InhouseStage,
 } from './inhouseNav';
-import { normalizeSerializationServices } from './serializationServices';
+import { normalizeManualServices } from './crmManualServices';
 
 export type InhouseOrderRow = {
   current_statuses?: ErpOrderCurrentStatuses | null;
@@ -24,7 +26,7 @@ function orderLabels(row: InhouseOrderRow): string[] {
 }
 
 export function orderHasSerializationServicesSelected(row: InhouseOrderRow): boolean {
-  return normalizeSerializationServices(row.crm_payload_json ?? null).length > 0;
+  return orderRequiresItadSerializationWorkflow(row);
 }
 
 /** True when the order's selected CRM services include this inhouse track. */
@@ -33,19 +35,6 @@ export function orderHasInhouseServiceSelected(row: InhouseOrderRow, service: In
     return orderHasSerializationServicesSelected(row);
   }
   return tracksForServices(orderLabels(row)).has(service);
-}
-
-function inhouseTrackInProgress(status: ErpOrderStatus | undefined): boolean {
-  return !!status && status.endsWith('_in_progress');
-}
-
-function inhouseTrackCompleted(status: ErpOrderStatus | undefined): boolean {
-  return !!status && status.endsWith('_completed');
-}
-
-function inhouseTrackScheduledOrPending(status: ErpOrderStatus | undefined): boolean {
-  if (!status) return true;
-  return status.endsWith('_scheduled') || status.endsWith('_pending');
 }
 
 /** Legacy rows may still have `*_pending` before migration — treat as scheduled. */
@@ -58,41 +47,8 @@ function statusMatchesStage(service: InhouseService, stage: InhouseStage, actual
 }
 
 function orderMatchesItadSerializationQueue(row: InhouseOrderRow, stage: InhouseStage): boolean {
-  if (!orderHasSerializationServicesSelected(row)) return false;
-
-  const current = normalizeErpOrderCurrentStatuses(row.current_statuses, row.statuses ?? row.status);
-  if (current.serialization !== 'serialization_completed') return false;
-
-  const crmTracks = tracksForServices(orderLabels(row));
-
-  if (crmTracks.size === 0) {
-    if (stage === 'scheduled') return true;
-    if (stage === 'completed') {
-      return orderAllWorkflowStatusesCompleted(current, []);
-    }
-    return false;
-  }
-
-  if (stage === 'scheduled') {
-    for (const track of crmTracks) {
-      const status = current[track];
-      if (status && !inhouseTrackScheduledOrPending(status)) return false;
-    }
-    return true;
-  }
-
-  if (stage === 'in_progress') {
-    for (const track of crmTracks) {
-      if (inhouseTrackInProgress(current[track])) return true;
-    }
-    return false;
-  }
-
-  if (stage === 'completed') {
-    return orderAllWorkflowStatusesCompleted(current, orderLabels(row));
-  }
-
-  return false;
+  const derived = itadSerializationStageFromOrder(row);
+  return derived === stage;
 }
 
 export function orderMatchesInhouseQueue(

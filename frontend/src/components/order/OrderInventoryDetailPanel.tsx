@@ -956,6 +956,7 @@ export function OrderInventoryDetailPanel({
   const [inhouseStatusSaveError, setInhouseStatusSaveError] = useState('');
   const [openInhouseStatusTrack, setOpenInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
   const inhouseServicesRef = useRef<HTMLDivElement | null>(null);
+  const saveInventoryDetailRequestRef = useRef(0);
   const [certificates, setCertificates] = useState<Array<{ name: string; url?: string; path?: string | null }>>(() => {
     const fromPayload = Array.isArray(inventoryDetail.certificates) ? inventoryDetail.certificates : [];
     return normalizeCertificateItems(fromPayload);
@@ -1937,6 +1938,15 @@ export function OrderInventoryDetailPanel({
 
   const servicesSelectionLocked = isServicesSelectionLocked(servicesSelectionAudit);
 
+  /** When services are locked, omit them from inventory PATCH so Save Changes can still update other fields. */
+  const servicesSelectionPatchBody = useMemo((): Record<string, unknown> => {
+    if (servicesSelectionLocked) return {};
+    return {
+      services: selectedServices,
+      serialization_services: selectedSerializationServices,
+    };
+  }, [servicesSelectionLocked, selectedServices, selectedSerializationServices]);
+
   const effectiveSerializationServices = useMemo(() => {
     if (servicesSelectionLocked) {
       return normalizeSerializationServices(payload);
@@ -2027,9 +2037,30 @@ export function OrderInventoryDetailPanel({
   const marketplacePushed =
     order.marketplace_pushed_at != null && String(order.marketplace_pushed_at).trim() !== '';
 
+  const effectiveServiceLabelsForMarketplace = useMemo(
+    () =>
+      stripEquipmentOnlyServiceLabel(
+        servicesSelectionLocked ? normalizeManualServices(payload) : selectedServices,
+        String(order.type_of_equipment ?? ''),
+      ),
+    [servicesSelectionLocked, payload, selectedServices, order.type_of_equipment],
+  );
+
   const marketplaceWorkflowReady = useMemo(
-    () => orderMarketplaceReadyFromOrder(order),
-    [order.id, order.current_statuses, order.services, order.crm_payload_json, order.statuses, order.status],
+    () =>
+      orderMarketplaceReadyFromOrder({
+        ...order,
+        services: effectiveServiceLabelsForMarketplace,
+      }),
+    [
+      order,
+      effectiveServiceLabelsForMarketplace,
+      order.id,
+      order.current_statuses,
+      order.crm_payload_json,
+      order.statuses,
+      order.status,
+    ],
   );
 
   const showPushToMarketplace =
@@ -2945,6 +2976,8 @@ export function OrderInventoryDetailPanel({
   };
 
   const saveInventoryDetail = async () => {
+    const requestId = ++saveInventoryDetailRequestRef.current;
+
     if (hasBlockingUnknownTypes) {
       setInventorySaveError(
         'Add missing inventory types in Settings (with weight, and dimensions for volume) before saving.',
@@ -3027,8 +3060,7 @@ export function OrderInventoryDetailPanel({
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            services: selectedServices,
-            serialization_services: selectedSerializationServices,
+            ...servicesSelectionPatchBody,
             pickup_date: pickupDate || null,
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
             inventory_detail: {
@@ -3070,13 +3102,20 @@ export function OrderInventoryDetailPanel({
       setSimpleRowDraft(null);
       setSummaryTableDirty(false);
       publishAccountManagerChange(accountManager);
-      setInventorySaveOk('Inventory detail changes saved.');
+      if (requestId === saveInventoryDetailRequestRef.current) {
+        setInventorySaveError('');
+        setInventorySaveOk('Inventory detail changes saved.');
+      }
       } catch (error) {
-        setInventorySaveError(
-          error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
-        );
+        if (requestId === saveInventoryDetailRequestRef.current) {
+          setInventorySaveError(
+            error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
+          );
+        }
       } finally {
-        setIsSavingInventoryDetail(false);
+        if (requestId === saveInventoryDetailRequestRef.current) {
+          setIsSavingInventoryDetail(false);
+        }
       }
       return;
     }
@@ -3091,8 +3130,7 @@ export function OrderInventoryDetailPanel({
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            services: selectedServices,
-            serialization_services: selectedSerializationServices,
+            ...servicesSelectionPatchBody,
             pickup_date: pickupDate || null,
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
             inventory_detail: {
@@ -3124,13 +3162,20 @@ export function OrderInventoryDetailPanel({
         if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
           onInventoryDetailSaved(order.id, patch);
         }
-        setInventorySaveOk('Inventory detail changes saved.');
+        if (requestId === saveInventoryDetailRequestRef.current) {
+          setInventorySaveError('');
+          setInventorySaveOk('Inventory detail changes saved.');
+        }
       } catch (error) {
-        setInventorySaveError(
-          error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
-        );
+        if (requestId === saveInventoryDetailRequestRef.current) {
+          setInventorySaveError(
+            error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
+          );
+        }
       } finally {
-        setIsSavingInventoryDetail(false);
+        if (requestId === saveInventoryDetailRequestRef.current) {
+          setIsSavingInventoryDetail(false);
+        }
       }
       return;
     }
@@ -3186,10 +3231,9 @@ export function OrderInventoryDetailPanel({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          services: selectedServices,
-          serialization_services: selectedSerializationServices,
-            pickup_date: pickupDate || null,
-            pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
+          ...servicesSelectionPatchBody,
+          pickup_date: pickupDate || null,
+          pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
           inventory_detail: {
             ...pickupInventoryDetailPatch(
               pickupBy,
@@ -3235,13 +3279,20 @@ export function OrderInventoryDetailPanel({
       setEditingSummaryRowKey(null);
       setSummaryTableDirty(false);
       publishAccountManagerChange(accountManager);
-      setInventorySaveOk('Inventory detail changes saved.');
+      if (requestId === saveInventoryDetailRequestRef.current) {
+        setInventorySaveError('');
+        setInventorySaveOk('Inventory detail changes saved.');
+      }
     } catch (error) {
-      setInventorySaveError(
-        error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
-      );
+      if (requestId === saveInventoryDetailRequestRef.current) {
+        setInventorySaveError(
+          error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
+        );
+      }
     } finally {
-      setIsSavingInventoryDetail(false);
+      if (requestId === saveInventoryDetailRequestRef.current) {
+        setIsSavingInventoryDetail(false);
+      }
     }
   };
 
@@ -4157,7 +4208,6 @@ export function OrderInventoryDetailPanel({
         </div>
       </div>
 
-      {!inboundIsSummaryOnly ? (
       <div
         ref={inhouseServicesRef}
         className={cn('glass-card overflow-visible p-5 sm:p-6', openInhouseStatusTrack && 'z-40')}
@@ -4180,12 +4230,13 @@ export function OrderInventoryDetailPanel({
           <div className="mt-4 rounded-xl border border-divider bg-subtle/50 px-4 py-3 text-[13px] leading-relaxed text-muted">
             No ITAD processing center services apply to this order. Select Data Wipe, Physical Destruction, or Buyback in
             <span className="font-semibold text-fg"> Services </span>
-            below to enable status tracking here.
+            above to enable status tracking here.
           </div>
         ) : !serializationCompleted ? (
           <div className="mt-4 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-amber">
-            Complete sorting below (lock rough weight or lock the summary table). ITAD Processing Center status tracking
-            unlocks once sorting is marked completed.
+            {inboundIsSummaryOnly
+              ? 'Complete sorting below (lock rough weight). ITAD Processing Center status tracking unlocks once sorting is marked completed.'
+              : 'Lock the Summary Table below first. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
           </div>
         ) : null}
 
@@ -4203,10 +4254,7 @@ export function OrderInventoryDetailPanel({
             const isDropdownOpen = openInhouseStatusTrack === row.key;
             const isDisabled = savingInhouseStatusTrack !== null;
             return (
-              <div
-                key={row.key}
-                className="inhouse-service-card relative rounded-xl"
-              >
+              <div key={row.key} className="inhouse-service-card relative rounded-xl">
                 <span className={cn('absolute inset-y-0 left-0 w-1 rounded-l-xl', accent.stripe)} aria-hidden />
                 <div className="p-4 pl-5">
                   <div className="flex items-center justify-between gap-2">
@@ -4238,9 +4286,14 @@ export function OrderInventoryDetailPanel({
                       aria-expanded={isDropdownOpen}
                       aria-label={`${row.label} status`}
                     >
-                      <span className={selectedOption ? 'truncate' : 'truncate text-muted'}>{selectedOption?.label ?? 'Select status'}</span>
+                      <span className={selectedOption ? 'truncate' : 'truncate text-muted'}>
+                        {selectedOption?.label ?? 'Select status'}
+                      </span>
                       <ChevronDown
-                        className={cn('h-4 w-4 shrink-0 text-muted transition-transform', isDropdownOpen && 'rotate-180 text-accent')}
+                        className={cn(
+                          'h-4 w-4 shrink-0 text-muted transition-transform',
+                          isDropdownOpen && 'rotate-180 text-accent',
+                        )}
                         aria-hidden
                       />
                     </button>
@@ -4263,9 +4316,7 @@ export function OrderInventoryDetailPanel({
                                 if (option.value === row.status) return;
                                 void saveInhouseStatus(row.key, option.value);
                               }}
-                              className={cn(
-                                'inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors',
-                              )}
+                              className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors"
                               data-selected={isSelected ? 'true' : undefined}
                             >
                               <span>{option.label}</span>
@@ -4280,30 +4331,12 @@ export function OrderInventoryDetailPanel({
                   <p className="mt-2 text-[11px] leading-relaxed text-muted">
                     {isSaving ? 'Saving status...' : row.activityText}
                   </p>
-
-                  {/* Open in table — hidden for now
-                  <div className="mt-3 flex items-center justify-end">
-                    {row.tableHref ? (
-                      <a
-                        href={row.tableHref}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
-                        title={`Open ${row.label} table`}
-                      >
-                        Open in table
-                        <span aria-hidden>→</span>
-                      </a>
-                    ) : (
-                      <span className="text-[11px] font-medium text-muted">Not placed in any table</span>
-                    )}
-                  </div>
-                  */}
                 </div>
               </div>
             );
           })}
         </div>
       </div>
-      ) : null}
 
       {!showSortingEntry ? (
         <div className="glass-card p-5 sm:p-6">
@@ -4336,7 +4369,7 @@ export function OrderInventoryDetailPanel({
                   sorting by locking the Summary Table below.
               </p>
             )}
-            {inboundIsSummaryOnly && serializationCompleted && !marketplacePushed ? (
+            {showPushToMarketplace ? (
               <p className="mt-2 text-sm text-muted">
                 This order is ready for marketplace when you use Push to Marketplace above.
               </p>
@@ -4755,6 +4788,17 @@ export function OrderInventoryDetailPanel({
             ) : null}
             {summaryLockError ? (
               <p className="erp-notice erp-notice--error mt-3">{summaryLockError}</p>
+            ) : null}
+            {summaryTableLocked &&
+            !inboundIsSummaryOnly &&
+            serializationCompleted &&
+            !marketplaceWorkflowReady &&
+            activeInhouseTracks.size > 0 &&
+            !marketplacePushed ? (
+              <p className="mt-3 rounded-lg border border-amber/30 bg-amber/10 px-3 py-2 text-[13px] leading-relaxed text-amber">
+                Summary table is locked. Set every selected Data Wipe, Physical Destruction, and Buyback status to
+                Completed in ITAD Processing Center before pushing to Marketplace.
+              </p>
             ) : null}
             {!isSimpleInventoryView && summaryRows.length > 0 && !summaryTableLocked ? (
               <p className="mt-1 text-[11px] text-muted">
@@ -5864,8 +5908,8 @@ export function OrderInventoryDetailPanel({
               Lock summary table?
             </p>
             <p className="mt-2 text-sm text-secondary">
-              Are you sure serialization is completed? The summary table will be locked and the order status will move to
-              Serialization Completed.
+              Are you sure serialization is completed? The summary table will be locked and the order will move to ITAD
+              Serialization · Completed.
             </p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button

@@ -119,11 +119,11 @@ export function inhousePageDescription(service: InhouseService, stage: InhouseSt
   if (service === 'itad_serialization') {
     switch (stage) {
       case 'scheduled':
-        return 'Orders that finished inbound asset processing and are ready for serialization.';
+        return 'Sorting is complete. Add or import a summary table to begin ITAD serialization.';
       case 'in_progress':
-        return 'Orders actively in serialization.';
+        return 'Summary table has rows but is not locked yet.';
       case 'completed':
-        return 'Orders that completed serialization.';
+        return 'Summary table is locked. ITAD serialization is complete for this order.';
     }
   }
   switch (stage) {

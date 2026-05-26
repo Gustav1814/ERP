@@ -231,23 +231,16 @@ class OrderIngestController extends Controller
             ], 422);
         }
         $shouldSyncAccountManager = array_key_exists('account_manager', $incomingInventoryDetail);
-        $recordServicesSelectionUpdate = ! empty($data['record_services_selection_update'])
-            || array_key_exists('services', $data)
-            || array_key_exists('serialization_services', $data);
         $lockServicesSelection = ! empty($data['lock_services_selection']);
         $existingManualForLock = (array) data_get($order->crm_payload_json, 'manual', []);
         $existingServicesSelectionLocked = $this->servicesSelectionIsLocked($existingManualForLock);
-        if (
-            $existingServicesSelectionLocked
-            && ($lockServicesSelection || array_key_exists('services', $data) || array_key_exists('serialization_services', $data))
-        ) {
-            if (! $lockServicesSelection) {
-                return response()->json([
-                    'status' => 'error',
-                    'message' => 'Services and inbound asset processing services are locked and cannot be changed.',
-                ], 422);
-            }
+        // Inventory / pickup saves may still include services in the body; ignore them once locked.
+        if ($existingServicesSelectionLocked && ! $lockServicesSelection) {
+            unset($data['services'], $data['serialization_services']);
         }
+        $recordServicesSelectionUpdate = ! empty($data['record_services_selection_update'])
+            || array_key_exists('services', $data)
+            || array_key_exists('serialization_services', $data);
         if ($lockServicesSelection) {
             if ($existingServicesSelectionLocked) {
                 return response()->json([
