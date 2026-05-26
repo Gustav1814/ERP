@@ -51,7 +51,7 @@ class RolesController extends Controller
 
         $role = Role::query()->create([
             'name' => (string) $data['name'],
-            'guard_name' => 'web',
+            'guard_name' => 'sanctum',
         ]);
 
         $this->syncPermissions($role, $data['permissions'] ?? []);
@@ -140,7 +140,15 @@ class RolesController extends Controller
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $allowed = Permission::query()->whereIn('name', $permissionNames)->get();
+        if ($role->guard_name !== 'sanctum') {
+            $role->guard_name = 'sanctum';
+            $role->save();
+        }
+
+        $allowed = Permission::query()
+            ->where('guard_name', 'sanctum')
+            ->whereIn('name', $permissionNames)
+            ->get();
         $role->syncPermissions($allowed);
     }
 }
