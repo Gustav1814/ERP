@@ -517,11 +517,7 @@ class OrderIngestController extends Controller
             $manualServices = (array) ($manualPayload['services'] ?? []);
             $manualSerializationServices = (array) ($manualPayload['serialization_services'] ?? []);
             $shouldSyncStatuses = array_key_exists('current_statuses', $data)
-                || array_key_exists('statuses', $data)
-                || (
-                    (array_key_exists('services', $data) || array_key_exists('serialization_services', $data))
-                    && ! $lockServicesSelection
-                );
+                || array_key_exists('statuses', $data);
             $existingCurrentStatuses = $this->orderStatusService->normalizeCurrentStatuses(
                 is_array($order->current_statuses) && $order->current_statuses !== []
                     ? (array) $order->current_statuses
