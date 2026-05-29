@@ -164,16 +164,6 @@ export function enrichOrderSavedPatch(order: OrderLike, patch: OrderSavedPatch):
     };
   }
 
-  if (servicesLocked && shouldPromoteToInProgress) {
-    return {
-      ...patch,
-      current_statuses: {
-        ...(order.current_statuses ?? {}),
-        serialization: 'serialization_in_progress',
-      },
-    };
-  }
-
   return patch;
 }
 

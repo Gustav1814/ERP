@@ -3,6 +3,7 @@ import { Check, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { tokens, type HandoffToken } from '../data/tokens';
 import { Card, Dot, KpiTile, PageHeader, PaginationBar, Pill, TableShell, Td, Th } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
+import { compareByDateFieldsNewestFirst } from '@/src/lib/sortByRecency';
 
 const statusTone = (s: HandoffToken['status']) => {
   if (s === 'consumed') return 'emerald' as const;
@@ -19,10 +20,10 @@ export default function HandoffTokensPage() {
   const [active, setActive] = useState<HandoffToken | null>(tokens[0]);
   const [filter, setFilter] = useState<'all' | HandoffToken['status']>('all');
 
-  const list = useMemo(
-    () => (filter === 'all' ? tokens : tokens.filter((t) => t.status === filter)),
-    [filter],
-  );
+  const list = useMemo(() => {
+    const base = filter === 'all' ? tokens : tokens.filter((t) => t.status === filter);
+    return [...base].sort((a, b) => compareByDateFieldsNewestFirst(a, b, ['consumed_at', 'issued_at', 'expires_at']));
+  }, [filter]);
   const {
     page,
     setPage,

@@ -54,6 +54,17 @@ export function itadSerializationStageFromOrder(row: ItadSerializationOrderRow):
   return 'scheduled';
 }
 
+/** Timeline sub-step index for ITAD serialization (pending → in progress → completed). */
+export function itadSerializationProgressIndex(
+  stage: InhouseStage | null,
+  sortingComplete: boolean,
+): number {
+  if (!sortingComplete) return -1;
+  if (stage === 'completed') return 3;
+  if (stage === 'in_progress') return 1;
+  return 0;
+}
+
 function trackIsCompleted(status: ErpOrderStatus | undefined): boolean {
   return !!status && status.endsWith('_completed');
 }

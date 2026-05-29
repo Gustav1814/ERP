@@ -401,5 +401,13 @@ export function themeToCssVars(t, darkMode) {
     '--glow-accent': t.glow,
     '--mesh-accent': t.meshAccent,
     '--mesh-secondary': t.meshSecondary,
+    /* Order workflow stepper — palette-only (no fixed green/blue) */
+    '--stepper-brand': t.accent,
+    '--stepper-brand-2': t.chartB,
+    '--stepper-brand-3': t.chartD,
+    '--stepper-brand-muted': t.accentMuted,
+    '--stepper-surface': darkMode
+      ? `color-mix(in srgb, ${t.bgCard} 96%, ${t.accent} 4%)`
+      : `color-mix(in srgb, ${t.bgCard} 97%, ${t.accent} 3%)`,
   };
 }

@@ -231,14 +231,62 @@ class ErpOrderStatusService
 
         foreach ($updates as $track => $status) {
             $trackKey = trim((string) $track);
+            if (! in_array($trackKey, self::TRACKS, true)) {
+                continue;
+            }
+            if ($status === null || (is_string($status) && trim($status) === '')) {
+                unset($current[$trackKey]);
+
+                continue;
+            }
             $statusValue = trim((string) $status);
-            if (! in_array($trackKey, self::TRACKS, true) || ! $this->isValidStatusForTrack($trackKey, $statusValue)) {
+            if (! $this->isValidStatusForTrack($trackKey, $statusValue)) {
+                continue;
+            }
+            $existing = $current[$trackKey] ?? null;
+            if ($this->isInhouseWorkflowTrack($trackKey) && ! $this->canAdvanceInhouseStatus($existing, $statusValue)) {
                 continue;
             }
             $current[$trackKey] = $statusValue;
         }
 
         return $this->normalizeCurrentStatuses($current);
+    }
+
+    private function isInhouseWorkflowTrack(string $track): bool
+    {
+        return in_array($track, [
+            self::TRACK_DATA_WIPE,
+            self::TRACK_PHYSICAL_DESTRUCTION,
+            self::TRACK_BUYBACK,
+        ], true);
+    }
+
+    private function inhouseStatusRank(?string $status): int
+    {
+        if ($status === null || $status === '') {
+            return 0;
+        }
+        if (str_ends_with($status, '_completed')) {
+            return 3;
+        }
+        if (str_ends_with($status, '_in_progress')) {
+            return 2;
+        }
+        if (str_ends_with($status, '_scheduled') || str_ends_with($status, '_pending')) {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    private function canAdvanceInhouseStatus(?string $from, string $to): bool
+    {
+        if ($from !== null && str_ends_with($from, '_completed')) {
+            return false;
+        }
+
+        return $this->inhouseStatusRank($to) >= $this->inhouseStatusRank($from);
     }
 
     public function currentStatusesFromFlat(array $flatStatuses): array

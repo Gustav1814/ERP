@@ -22,6 +22,7 @@ import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/com
 import { ModalFrame, PageLoader, PaginationBar, Pill, TableCellPopover } from '@/src/components/ui';
 import { DiaTextReveal } from '@/src/components/ui/dia-text-reveal';
 import { useClientPagination } from '@/src/lib/pagination';
+import { sortCompaniesNewestFirst, sortOrdersNewestFirst } from '@/src/lib/sortByRecency';
 import { erpOrderStatusTone, formatErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
@@ -150,21 +151,23 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return companiesData;
-    return companiesData.filter((c) =>
-      [
-        c.name,
-        c.primary_email,
-        c.primary_phone,
-        c.primary_contact_name,
-        c.project_manager,
-        c.customer_type,
-        c.lead_channel,
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(q),
-    );
+    const base = !q
+      ? companiesData
+      : companiesData.filter((c) =>
+          [
+            c.name,
+            c.primary_email,
+            c.primary_phone,
+            c.primary_contact_name,
+            c.project_manager,
+            c.customer_type,
+            c.lead_channel,
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(q),
+        );
+    return sortCompaniesNewestFirst(base);
   }, [query, companiesData]);
   const {
     page: companiesPage,
@@ -232,8 +235,10 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
               if (!company.orders.some((order) => order.id === orderId)) return company;
               const withSavedOrder = {
                 ...company,
-                orders: company.orders.map((o) =>
-                  o.id === orderId ? mergeOrderSavedPatch(o, enrichedPatch) : o,
+                orders: sortOrdersNewestFirst(
+                  company.orders.map((o) =>
+                    o.id === orderId ? mergeOrderSavedPatch(o, enrichedPatch) : o,
+                  ),
                 ),
               };
               return manager ? applyAccountManagerToCompany(withSavedOrder, manager) : withSavedOrder;
@@ -241,7 +246,15 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
           );
         }}
         onCompanyUpdated={(updated) => {
-          setCompaniesData((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+          setCompaniesData((prev) =>
+            sortCompaniesNewestFirst(
+              prev.map((c) =>
+                c.id === updated.id
+                  ? { ...updated, orders: sortOrdersNewestFirst(updated.orders ?? []) }
+                  : c,
+              ),
+            ),
+          );
         }}
       />
     );

@@ -4,6 +4,7 @@ import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Se
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
+import { sortCompaniesNewestFirst, sortOrdersNewestFirst } from '@/src/lib/sortByRecency';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
@@ -48,6 +49,14 @@ import {
 import { DockWorkflowAnimatedKpiCards } from '@/src/components/dock/DockWorkflowAnimatedKpiCards';
 import { PickupCalendar } from '@/src/components/dock/PickupCalendar';
 import type { OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
+import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
+import {
+  isIsoWithinBounds,
+  MAX_DATE_DISPLAY,
+  MAX_DATE_ISO,
+  minDateDisplay,
+  minDateIso,
+} from '@/src/lib/erpOrderDates';
 import { orderPatchFromApiData } from '@/src/lib/orderPatchFromApi';
 import { mergeOrderSavedPatch } from '@/src/lib/orderSavedPatchMerge';
 import { maybeSyncSerializationHashRoute } from '@/src/lib/serializationRouteSync';
@@ -121,7 +130,7 @@ function mergeOrderIntoCompanies(companies: Company[], orderData: any, companyDa
 
   const companyIndex = companies.findIndex((company) => company.id === companyId);
   if (companyIndex < 0) {
-    return [...companies, hydratedCompany];
+    return sortCompaniesNewestFirst([...companies, { ...hydratedCompany, orders: sortOrdersNewestFirst(hydratedCompany.orders) }]);
   }
 
   const existingCompany = companies[companyIndex];
@@ -133,8 +142,12 @@ function mergeOrderIntoCompanies(companies: Company[], orderData: any, companyDa
           index === orderIndex ? { ...order, ...hydratedOrder } : order,
         );
 
-  return companies.map((company, index) =>
-    index === companyIndex ? { ...company, ...hydratedCompany, orders: nextOrders } : company,
+  return sortCompaniesNewestFirst(
+    companies.map((company, index) =>
+      index === companyIndex
+        ? { ...company, ...hydratedCompany, orders: sortOrdersNewestFirst(nextOrders) }
+        : company,
+    ),
   );
 }
 
@@ -329,9 +342,11 @@ export default function OrdersPage({
   const { companies, setCompanies, refreshCompanies, companiesLoaded } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
   const rows = useMemo(() => {
-    return companies.flatMap((company: any) => {
-      return (company.orders ?? []).map((order: any) => buildOrderRow(order, company));
-    });
+    return sortOrdersNewestFirst(
+      companies.flatMap((company: any) => {
+        return (company.orders ?? []).map((order: any) => buildOrderRow(order, company));
+      }),
+    );
   }, [companies]);
 
   const [search, setSearch] = useState('');
@@ -671,15 +686,19 @@ export default function OrdersPage({
       setCreateError('Company name is required');
       return;
     }
-    if (!orderForm.pickup_date.trim()) {
+    const pickupDate = orderForm.pickup_date.trim();
+    if (!pickupDate) {
       setCreateError('Pickup date is required');
+      return;
+    }
+    if (!isIsoWithinBounds(pickupDate, minDateIso(), MAX_DATE_ISO)) {
+      setCreateError(`Pickup date must be between ${minDateDisplay()} and ${MAX_DATE_DISPLAY}.`);
       return;
     }
 
     setIsCreating(true);
 
     try {
-      const pickupDate = orderForm.pickup_date.trim();
       const payload: Record<string, unknown> = {
         source: {
           system: 'erp',
@@ -824,24 +843,34 @@ export default function OrdersPage({
           );
           setFetchedOrder((prev) => (prev ? applyOrderSavedPatch(prev, orderId, enrichedPatch) : prev));
           setCompanies((prev) =>
-            prev.map((company) => {
-              if (!company.orders.some((order) => order.id === orderId)) return company;
-              const withSavedOrder = {
-                ...company,
-                orders: company.orders.map((o) =>
-                  o.id === orderId
-                    ? mergeOrderSavedPatch(o, enrichedPatch)
-                    : o,
-                ),
-              };
-              return manager ? applyAccountManagerToCompany(withSavedOrder, manager) : withSavedOrder;
-            }),
+            sortCompaniesNewestFirst(
+              prev.map((company) => {
+                if (!company.orders.some((order) => order.id === orderId)) return company;
+                const withSavedOrder = {
+                  ...company,
+                  orders: sortOrdersNewestFirst(
+                    company.orders.map((o) =>
+                      o.id === orderId ? mergeOrderSavedPatch(o, enrichedPatch) : o,
+                    ),
+                  ),
+                };
+                return manager ? applyAccountManagerToCompany(withSavedOrder, manager) : withSavedOrder;
+              }),
+            ),
           );
         }}
         onCompanyUpdated={(updated) => {
           const manager = String(updated.project_manager ?? '').trim();
           const nextCompany = manager ? applyAccountManagerToCompany(updated, manager) : updated;
-          setCompanies((prev) => prev.map((c) => (c.id === nextCompany.id ? nextCompany : c)));
+          setCompanies((prev) =>
+            sortCompaniesNewestFirst(
+              prev.map((c) =>
+                c.id === nextCompany.id
+                  ? { ...nextCompany, orders: sortOrdersNewestFirst(nextCompany.orders ?? []) }
+                  : c,
+              ),
+            ),
+          );
         }}
       />
       </div>
@@ -1069,12 +1098,14 @@ export default function OrdersPage({
                   <label className="mb-1.5 block text-sm font-medium text-fg">
                     Pickup Date <span className="text-rose">*</span>
                   </label>
-                  <input
-                    type="date"
-                    required
+                  <MdyDatePicker
                     value={orderForm.pickup_date}
-                    onChange={(e) => setOrderForm({ ...orderForm, pickup_date: e.target.value })}
-                    className="input-surface w-full"
+                    onChange={(iso) => setOrderForm({ ...orderForm, pickup_date: iso })}
+                    minIso={minDateIso()}
+                    maxIso={MAX_DATE_ISO}
+                    allowClear={false}
+                    placeholder="MM/DD/YYYY"
+                    aria-label="Pickup date"
                   />
                 </div>
               </div>

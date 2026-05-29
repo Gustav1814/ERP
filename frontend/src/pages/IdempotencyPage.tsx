@@ -3,6 +3,7 @@ import { Copy, RefreshCcw, ShieldCheck } from 'lucide-react';
 import { idempotencyEntries, type IdempotencyEntry } from '../data/idempotency';
 import { Card, Dot, KpiTile, PageHeader, PaginationBar, Pill, TableShell, Td, Th } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
+import { compareByDateFieldsNewestFirst } from '@/src/lib/sortByRecency';
 
 const outcomeTone = (o: IdempotencyEntry['outcome']) => {
   if (o === 'first_write') return 'emerald' as const;
@@ -18,10 +19,10 @@ function fmt(iso: string) {
 export default function IdempotencyPage() {
   const [filter, setFilter] = useState<'all' | IdempotencyEntry['outcome']>('all');
 
-  const list = useMemo(
-    () => (filter === 'all' ? idempotencyEntries : idempotencyEntries.filter((e) => e.outcome === filter)),
-    [filter],
-  );
+  const list = useMemo(() => {
+    const base = filter === 'all' ? idempotencyEntries : idempotencyEntries.filter((e) => e.outcome === filter);
+    return [...base].sort((a, b) => compareByDateFieldsNewestFirst(a, b, ['last_seen_at', 'created_at']));
+  }, [filter]);
   const {
     page,
     setPage,

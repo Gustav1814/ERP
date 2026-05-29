@@ -32,7 +32,7 @@ class Company extends Model
 
     public function orders(): HasMany
     {
-        return $this->hasMany(ErpOrder::class);
+        return $this->hasMany(ErpOrder::class)->latest('id');
     }
 
     public function users(): HasMany

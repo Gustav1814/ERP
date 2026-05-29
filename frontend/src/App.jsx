@@ -60,6 +60,7 @@ import ActivityLogsPage from './pages/ActivityLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
+import { compareOrdersNewestFirst } from '@/src/lib/sortByRecency';
 import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS } from './lib/queueNav';
 import {
   buildInboundAssetProcessingSidebarNav,
@@ -939,9 +940,7 @@ function DashboardPage({ t, darkMode }) {
       last7Days[idx].committed += 1;
     });
 
-    const recentOrders = [...orders]
-      .sort((a, b) => new Date(String(b?.created_at ?? '')).getTime() - new Date(String(a?.created_at ?? '')).getTime())
-      .slice(0, 5)
+    const recentOrders = [...orders].sort(compareOrdersNewestFirst).slice(0, 5)
       .map((order) => ({
         id: order?.source_order_id || `ERP-${order?.id ?? ''}`,
         orderId: order?.id ?? null,

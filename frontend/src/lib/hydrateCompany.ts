@@ -6,6 +6,7 @@ import {
   normalizeErpOrderCurrentStatuses,
 } from '@/src/lib/erpOrderCurrentStatuses';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
+import { sortOrdersNewestFirst } from '@/src/lib/sortByRecency';
 
 /** Normalize CRM API company payload into `Company` shape used by the ERP UI. */
 export function hydrateCompany(company: any): Company {
@@ -24,7 +25,8 @@ export function hydrateCompany(company: any): Company {
     hear_about_us: c?.hear_about_us ?? '',
     created_at: c?.created_at ?? new Date().toISOString(),
     addresses,
-    orders: orders.map((order: any) => {
+    orders: sortOrdersNewestFirst(
+      orders.map((order: any) => {
       const crm_payload_json = order?.crm_payload_json ?? null;
       const serviceLabels = stripEquipmentOnlyServiceLabel(
         normalizeManualServices(crm_payload_json),
@@ -71,6 +73,7 @@ export function hydrateCompany(company: any): Company {
       attachments: order?.attachments_json ?? [],
       detail_rows: Array.isArray(order?.detail_rows) ? order.detail_rows : [],
     };
-    }),
+      }),
+    ),
   };
 }

@@ -191,29 +191,96 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   text-transform: uppercase; color: var(--muted);
 }
 
-/* Inline notices — use theme tokens (avoid Tailwind /opacity on custom colors) */
-.erp-notice {
-  border-radius: 0.75rem;
-  border-width: 1px;
-  border-style: solid;
-  padding: 0.625rem 0.75rem;
-  font-size: 0.8125rem;
-  line-height: 1.45;
+/* Card activity logs — minimal inline strip */
+.erp-card-activity-log {
+  display: block;
+  margin: 0;
+  padding: 0.5rem 0 0.5rem 0.625rem;
+  border-left: 2px solid color-mix(in srgb, var(--fg) 14%, var(--divider));
+  background: transparent;
 }
-.erp-notice--success {
-  border-color: color-mix(in srgb, var(--emerald) 22%, var(--divider));
-  background: color-mix(in srgb, var(--emerald) 7%, var(--subtle));
+
+.erp-card-activity-log--compact {
+  padding: 0.375rem 0 0.375rem 0.5rem;
+}
+
+.erp-card-activity-log__title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+}
+
+.erp-card-activity-log__badge {
+  margin-left: 0.375rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
   color: var(--muted);
 }
-.erp-notice--success strong,
+
+.erp-card-activity-log__badge::before {
+  content: '·';
+  margin-right: 0.375rem;
+  color: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+.erp-card-activity-log__detail {
+  margin: 0.125rem 0 0;
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.erp-card-activity-log__detail .erp-card-activity-log__emphasis {
+  font-weight: 500;
+  color: color-mix(in srgb, var(--fg) 70%, var(--muted));
+}
+
+.erp-card-activity-log--milestone {
+  border-left-color: color-mix(in srgb, var(--fg) 22%, var(--divider));
+}
+
+.erp-card-activity-log--error {
+  border-left-color: color-mix(in srgb, var(--rose) 55%, var(--divider));
+}
+
+.erp-card-activity-log--error .erp-card-activity-log__title {
+  color: color-mix(in srgb, var(--rose) 75%, var(--fg));
+}
+
+.erp-card-activity-log--error .erp-card-activity-log__detail {
+  color: color-mix(in srgb, var(--rose) 60%, var(--muted));
+}
+
+.erp-card-activity-log--info {
+  border-left-color: color-mix(in srgb, var(--sky) 45%, var(--divider));
+}
+
+.erp-card-activity-log--neutral {
+  border-left-color: color-mix(in srgb, var(--muted) 30%, var(--divider));
+}
+
+.erp-notice {
+  margin: 0;
+  padding: 0.5rem 0 0.5rem 0.625rem;
+  border-left: 2px solid color-mix(in srgb, var(--fg) 14%, var(--divider));
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  color: var(--muted);
+  background: transparent;
+}
 .erp-notice--success .erp-notice-title {
-  color: var(--emerald);
+  font-size: 0.8125rem;
   font-weight: 600;
+  color: var(--fg);
 }
 .erp-notice--error {
-  border-color: color-mix(in srgb, var(--rose) 22%, var(--divider));
-  background: color-mix(in srgb, var(--rose) 7%, var(--subtle));
-  color: var(--rose);
+  border-left-color: color-mix(in srgb, var(--rose) 55%, var(--divider));
+  color: color-mix(in srgb, var(--rose) 65%, var(--muted));
 }
 
 /* ─── THEME RING LOADER (Uiverse-style, strokes from theme tokens) ─── */
@@ -636,14 +703,199 @@ select.input-surface {
   line-height: 1.5;
 }
 
+.order-status-stepper__inbound {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.order-status-stepper__inbound-label {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.order-status-stepper__inbound-value {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+
+.order-status-stepper__inbound-hint {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.order-status-stepper__inbound-error {
+  flex: 1 1 100%;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--rose);
+}
+
+.inbound-processing-indicator {
+  --indicator-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.inbound-processing-indicator[data-stage='completed'] {
+  --indicator-color: color-mix(in srgb, var(--emerald) 85%, var(--accent));
+}
+
+.inbound-processing-indicator[data-stage='active'] {
+  --indicator-color: var(--accent);
+}
+
+.inhouse-services-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  align-items: stretch;
+}
+
+@media (min-width: 768px) {
+  .inhouse-services-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .inhouse-service-card {
-  border: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg-card) 98%, var(--subtle)),
-    color-mix(in srgb, var(--bg-card) 94%, var(--subtle))
-  );
-  box-shadow: 0 10px 30px color-mix(in srgb, var(--card-shadow) 45%, transparent), inset 0 1px 0 var(--card-shine);
+  border: 1px solid color-mix(in srgb, var(--fg) 8%, var(--glass-border));
+  border-radius: 0.875rem;
+  background: var(--bg-card);
+  box-shadow:
+    0 1px 0 var(--glass-highlight),
+    inset 0 1px 0 var(--card-shine);
+}
+
+.inhouse-service-card__inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 11.5rem;
+  height: 100%;
+  padding: 1.125rem 1.125rem 1rem;
+}
+
+.inhouse-service-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--divider) 80%, transparent);
+}
+
+.inhouse-service-card__title {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--fg);
+}
+
+.inhouse-service-card__indicator {
+  position: relative;
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  box-sizing: border-box;
+}
+
+.inhouse-service-card__indicator--data-wipe {
+  --indicator-color: var(--sky);
+}
+
+.inhouse-service-card__indicator--physical-destruction {
+  --indicator-color: var(--rose);
+}
+
+.inhouse-service-card__indicator--buyback {
+  --indicator-color: var(--emerald);
+}
+
+.inhouse-service-card__indicator[data-stage='completed'] {
+  background: var(--indicator-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--indicator-color) 22%, transparent);
+}
+
+.inhouse-service-card__indicator[data-stage='active'] {
+  background: var(--bg-card);
+  border: 1.5px solid var(--indicator-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--indicator-color) 14%, transparent);
+}
+
+.inhouse-service-card__indicator[data-stage='active']::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+  background: var(--indicator-color);
+}
+
+.inhouse-service-card__indicator[data-stage='pending'],
+.inhouse-service-card__indicator[data-stage='empty'] {
+  background: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--indicator-color) 55%, var(--divider));
+  opacity: 0.85;
+}
+
+.inhouse-service-card__control {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1rem 0 0.75rem;
+  min-height: 5.5rem;
+}
+
+.inhouse-service-card[data-stage='completed'] .inhouse-status-trigger:not(:disabled) {
+  color: color-mix(in srgb, var(--fg) 85%, var(--muted));
+}
+
+.inhouse-service-card__field-label {
+  display: block;
+  margin: 0 0 0.375rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--muted) 90%, var(--fg));
+}
+
+.inhouse-service-card__footer {
+  margin-top: auto;
+  padding-top: 0.75rem;
+  border-top: 1px solid color-mix(in srgb, var(--divider) 75%, transparent);
+}
+
+.inhouse-service-card__meta {
+  margin: 0;
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.inhouse-service-card__meta--empty {
+  color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+.inhouse-service-card__meta .erp-card-activity-log__emphasis {
+  font-weight: 600;
+  color: color-mix(in srgb, var(--fg) 72%, var(--muted));
 }
 
 .inhouse-status-pill {
@@ -657,24 +909,58 @@ select.input-surface {
 .inhouse-status-pill--accent { border-color: color-mix(in srgb, var(--accent) 28%, transparent); background: color-mix(in srgb, var(--accent) 9%, var(--bg-card)); color: var(--accent); }
 
 .inhouse-status-trigger {
-  border: 1px solid color-mix(in srgb, var(--divider) 36%, transparent);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg-card) 98%, var(--subtle)),
-    color-mix(in srgb, var(--subtle) 64%, var(--bg-card))
-  );
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 90%, transparent);
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--subtle) 55%, var(--bg-card));
   color: var(--fg);
-  box-shadow: inset 0 1px 0 var(--card-shine), 0 1px 2px color-mix(in srgb, var(--card-shadow) 35%, transparent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
-.inhouse-status-trigger:hover,
+
+.inhouse-status-trigger:hover:not(:disabled),
 .inhouse-status-trigger[data-open='true'] {
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--divider));
+  border-color: color-mix(in srgb, var(--fg) 18%, var(--divider));
   background: var(--bg-card);
 }
+
 .inhouse-status-trigger:focus-visible {
   outline: none;
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--divider));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent), inset 0 1px 0 var(--card-shine);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--divider));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.inhouse-status-trigger--locked {
+  cursor: default;
+  background: color-mix(in srgb, var(--subtle) 40%, var(--bg-card));
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--divider) 95%, transparent);
+  opacity: 1;
+}
+
+.inhouse-status-trigger:disabled:not(.inhouse-status-trigger--locked) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.inhouse-status-trigger__chevron {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.inhouse-status-trigger__chevron--open {
+  transform: rotate(180deg);
+  color: var(--fg);
 }
 
 .inhouse-status-menu {
@@ -706,6 +992,38 @@ select.input-surface {
   background: color-mix(in srgb, var(--accent) 16%, #070a12);
 }
 
+.mdy-datepicker-select {
+  max-width: 7.5rem;
+  cursor: pointer;
+  appearance: none;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 70%, transparent);
+  background: color-mix(in srgb, var(--subtle) 65%, var(--bg-card));
+  padding: 0.35rem 1.75rem 0.35rem 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--fg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.4rem center;
+  background-size: 0.75rem;
+}
+
+.mdy-datepicker-select:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--divider));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.mdy-datepicker-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.mdy-datepicker-select--year {
+  max-width: 5.25rem;
+}
+
 .erp-columns-popover {
   border: 1px solid color-mix(in srgb, var(--glass-border) 75%, var(--divider));
   background: #ffffff;
@@ -720,6 +1038,490 @@ select.input-surface {
 [data-erp-theme="dark"] .erp-columns-popover {
   background: #070a12;
   background-color: #070a12;
+}
+
+/* ─── Order status horizontal stepper (theme palette + motion) ─── */
+@keyframes order-stepper-glow {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--stepper-brand) 14%, transparent),
+      0 2px 10px color-mix(in srgb, var(--stepper-brand) 18%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--stepper-brand) 20%, transparent),
+      0 3px 12px color-mix(in srgb, var(--stepper-brand) 22%, transparent);
+  }
+}
+
+@keyframes order-stepper-rail-shimmer {
+  0% { background-position: 200% 50%; }
+  100% { background-position: -200% 50%; }
+}
+
+@keyframes order-stepper-ambient-drift {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.4; }
+}
+
+@keyframes order-stepper-col-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes order-stepper-connector-flow {
+  0% { background-position: 0 0; }
+  100% { background-position: 24px 0; }
+}
+
+@keyframes order-stepper-check-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  70% { transform: scale(1.08); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes order-stepper-pending-breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+
+.order-status-stepper-shell {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--stepper-brand) 14%, var(--glass-border));
+  background:
+    radial-gradient(ellipse 100% 70% at 0% -20%, color-mix(in srgb, var(--mesh-accent) 55%, transparent), transparent 55%),
+    radial-gradient(ellipse 80% 60% at 100% 0%, color-mix(in srgb, var(--mesh-secondary) 45%, transparent), transparent 50%),
+    linear-gradient(
+      168deg,
+      var(--stepper-surface) 0%,
+      var(--bg-card) 50%,
+      var(--bg-card) 100%
+    );
+  box-shadow:
+    0 1px 0 var(--glass-highlight),
+    inset 0 1px 0 var(--card-shine),
+    0 12px 32px -14px var(--card-shadow);
+}
+
+.order-status-stepper-shell::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    color-mix(in srgb, var(--stepper-brand) 70%, transparent) 30%,
+    color-mix(in srgb, var(--stepper-brand-2) 65%, transparent) 55%,
+    color-mix(in srgb, var(--stepper-brand) 70%, transparent) 80%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: order-stepper-rail-shimmer 12s linear infinite;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.order-status-stepper-shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    90% 60% at 50% 100%,
+    color-mix(in srgb, var(--stepper-brand) 3%, transparent),
+    transparent 72%
+  );
+  pointer-events: none;
+  z-index: 0;
+  animation: order-stepper-ambient-drift 12s ease-in-out infinite;
+}
+
+.order-status-stepper-shell--empty {
+  border: 1px solid color-mix(in srgb, var(--stepper-brand) 14%, var(--divider));
+  background: color-mix(in srgb, var(--stepper-brand-muted) 30%, var(--bg-card));
+  box-shadow: none;
+}
+
+.order-status-stepper-shell--empty::before,
+.order-status-stepper-shell--empty::after {
+  display: none;
+}
+
+.order-status-stepper__header {
+  position: relative;
+  z-index: 1;
+  border-bottom: 1px solid color-mix(in srgb, var(--stepper-brand) 16%, var(--divider));
+  padding-bottom: 0.625rem;
+  margin-bottom: 0;
+  animation: order-stepper-col-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.order-status-stepper__title {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+
+.order-status-stepper__subtitle {
+  color: var(--muted);
+}
+
+.order-status-stepper-scroll {
+  position: relative;
+  z-index: 1;
+  padding-top: 0.5rem;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--divider) 85%, transparent) transparent;
+}
+
+.order-status-stepper-scroll::-webkit-scrollbar {
+  height: 5px;
+}
+
+.order-status-stepper-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 0 4px;
+}
+
+.order-status-stepper-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--stepper-brand) 22%, var(--divider));
+}
+
+.order-status-stepper-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--stepper-brand) 35%, var(--divider));
+}
+
+.order-status-stepper__rail {
+  align-items: flex-start;
+  gap: 0;
+}
+
+.order-status-stepper__col {
+  display: flex;
+  flex-direction: column;
+  min-width: var(--stepper-col-w, 9.5rem);
+  max-width: var(--stepper-col-max-w, 12.5rem);
+  flex: 1 1 var(--stepper-col-w, 9.5rem);
+  overflow: hidden;
+  animation: order-stepper-col-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.order-status-stepper__col--section-head {
+  position: relative;
+}
+
+.order-status-stepper__col--section-head::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--stepper-brand) 22%, var(--divider));
+  pointer-events: none;
+}
+
+.order-status-stepper__col--section-head:first-child::before {
+  display: none;
+}
+
+.order-status-stepper__col--section-head:not(:first-child) {
+  padding-left: 0.625rem;
+}
+
+.order-status-stepper__section-slot {
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  margin-bottom: 0.25rem;
+  padding-right: 0.375rem;
+}
+
+.order-status-stepper__section-slot:empty {
+  margin-bottom: 0;
+}
+
+.order-status-stepper__section-label {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 0.45rem;
+  border-left: 2px solid color-mix(in srgb, var(--stepper-brand) 45%, var(--divider));
+  color: color-mix(in srgb, var(--muted) 55%, var(--stepper-brand));
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.15;
+}
+
+.order-status-stepper__track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.order-status-stepper__body {
+  width: 100%;
+  min-width: 0;
+  padding-top: 0.5rem;
+  padding-right: 0.375rem;
+}
+
+.order-status-stepper__step-index {
+  color: color-mix(in srgb, var(--stepper-brand) 38%, var(--muted));
+  line-height: 1.2;
+}
+
+.order-status-stepper__step-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-word;
+  min-height: 2.125rem;
+}
+
+.order-status-stepper__meta {
+  min-height: 0.875rem;
+}
+
+.order-status-stepper__legend-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-status-stepper__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.order-status-stepper__legend-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--muted) 60%, var(--divider));
+}
+
+.order-status-stepper__legend--completed .order-status-stepper__legend-dot {
+  background: color-mix(in srgb, var(--stepper-brand-2) 75%, var(--stepper-brand));
+}
+
+.order-status-stepper__legend--active .order-status-stepper__legend-dot {
+  background: var(--stepper-brand);
+}
+
+.order-status-stepper__legend--pending .order-status-stepper__legend-dot {
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--divider) 90%, transparent);
+}
+
+.order-status-stepper__node {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex-shrink: 0;
+}
+
+.order-status-stepper__node--completed {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--stepper-brand-2) 75%, var(--bg-card)) 0%,
+    color-mix(in srgb, var(--stepper-brand) 65%, var(--bg-card)) 100%
+  );
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--stepper-brand-2) 12%, transparent),
+    0 2px 8px color-mix(in srgb, var(--stepper-brand) 12%, transparent);
+}
+
+.order-status-stepper__node--completed svg {
+  animation: order-stepper-check-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.order-status-stepper__node--active {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--stepper-brand) 72%, var(--bg-card)) 0%,
+    color-mix(in srgb, var(--stepper-brand-2) 68%, var(--bg-card)) 100%
+  );
+  animation: order-stepper-glow 4s ease-in-out infinite;
+}
+
+.order-status-stepper__node--pending {
+  background: color-mix(in srgb, var(--bg-card) 72%, var(--stepper-brand-muted));
+  border: 1.5px solid color-mix(in srgb, var(--stepper-brand) 22%, var(--divider));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 90%, transparent),
+    0 2px 8px color-mix(in srgb, var(--card-shadow) 40%, transparent);
+}
+
+.order-status-stepper__node--pending svg {
+  animation: order-stepper-pending-breathe 2.4s ease-in-out infinite;
+}
+
+.order-status-stepper__connector {
+  display: block;
+  height: 2px;
+  margin-top: 0;
+  border-radius: 999px;
+  align-self: center;
+}
+
+.order-status-stepper__connector--completed {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--stepper-brand-2) 70%, var(--divider)),
+    color-mix(in srgb, var(--stepper-brand) 55%, var(--divider))
+  );
+  box-shadow: none;
+}
+
+.order-status-stepper__connector--active {
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--stepper-brand) 65%, var(--divider)) 0,
+    color-mix(in srgb, var(--stepper-brand) 65%, var(--divider)) 6px,
+    transparent 6px,
+    transparent 10px
+  );
+  background-size: 24px 100%;
+  animation: order-stepper-connector-flow 2.4s linear infinite;
+  filter: none;
+}
+
+.order-status-stepper__connector--pending {
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--stepper-brand) 28%, var(--divider)) 0,
+    color-mix(in srgb, var(--stepper-brand) 28%, var(--divider)) 5px,
+    transparent 5px,
+    transparent 9px
+  );
+  opacity: 0.75;
+}
+
+.order-status-stepper__status {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.25rem;
+  margin: 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.order-status-stepper__status-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--muted) 55%, var(--divider));
+}
+
+.order-status-stepper__status--completed {
+  color: color-mix(in srgb, var(--stepper-brand-2) 70%, var(--muted));
+}
+
+.order-status-stepper__status--completed .order-status-stepper__status-dot {
+  background: color-mix(in srgb, var(--stepper-brand-2) 80%, var(--stepper-brand));
+}
+
+.order-status-stepper__status--active {
+  color: color-mix(in srgb, var(--stepper-brand) 85%, var(--fg));
+}
+
+.order-status-stepper__status--active .order-status-stepper__status-dot {
+  background: var(--stepper-brand);
+}
+
+.order-status-stepper__status--pending {
+  color: var(--muted);
+}
+
+.order-status-stepper__status--pending .order-status-stepper__status-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--muted) 55%, var(--divider));
+}
+
+[data-erp-theme="dark"] .order-status-stepper-shell {
+  border-color: color-mix(in srgb, var(--stepper-brand) 16%, var(--glass-border));
+  background:
+    radial-gradient(ellipse 100% 70% at 0% -20%, color-mix(in srgb, var(--mesh-accent) 35%, transparent), transparent 52%),
+    radial-gradient(ellipse 80% 60% at 100% 0%, color-mix(in srgb, var(--mesh-secondary) 28%, transparent), transparent 50%),
+    linear-gradient(168deg, var(--bg-card) 0%, var(--bg-card) 100%);
+  box-shadow:
+    0 1px 0 var(--glass-highlight),
+    inset 0 1px 0 color-mix(in srgb, var(--stepper-brand) 4%, transparent),
+    0 16px 40px -18px var(--card-shadow);
+}
+
+[data-erp-theme="dark"] .order-status-stepper-shell::before {
+  opacity: 0.32;
+}
+
+[data-erp-theme="dark"] .order-status-stepper__node--completed {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--stepper-brand-2) 14%, transparent),
+    0 2px 10px color-mix(in srgb, var(--stepper-brand) 10%, transparent);
+}
+
+[data-erp-theme="dark"] .order-status-stepper__node--active {
+  animation-duration: 4.5s;
+}
+
+[data-erp-theme="dark"] .order-status-stepper__section-label {
+  border-left-color: color-mix(in srgb, var(--stepper-brand) 35%, var(--divider));
+  color: color-mix(in srgb, var(--muted) 70%, var(--stepper-brand));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order-status-stepper-shell::before,
+  .order-status-stepper-shell::after,
+  .order-status-stepper__col,
+  .order-status-stepper__header,
+  .order-status-stepper__node--active,
+  .order-status-stepper__node--pending svg,
+  .order-status-stepper__node--completed svg,
+  .order-status-stepper__connector--active {
+    animation: none !important;
+  }
+
+  .order-status-stepper__node--active {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--stepper-brand) 16%, transparent),
+      0 2px 10px color-mix(in srgb, var(--stepper-brand) 18%, transparent);
+  }
 }
 
 /* ─── SCROLLBARS ─── */

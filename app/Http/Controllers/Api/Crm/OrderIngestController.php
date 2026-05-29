@@ -91,7 +91,7 @@ class OrderIngestController extends Controller
                 'statuses' => ['nullable', 'array'],
                 'statuses.*' => ['string', Rule::in(ErpOrderStatus::values())],
                 'current_statuses' => ['nullable', 'array'],
-                'current_statuses.*' => ['string', Rule::in(ErpOrderStatus::values())],
+                'current_statuses.*' => ['nullable', 'string', Rule::in(ErpOrderStatus::values())],
                 'qualify_status' => ['nullable', 'string'],
                 'pickup_date' => ['nullable', 'date'],
                 'start_date' => ['nullable', 'date'],
@@ -296,23 +296,12 @@ class OrderIngestController extends Controller
         }
         $actingUser = $request->user();
 
-        $existingCurrentStatusesBeforeSave = $this->resolveOrderCurrentStatuses($order);
-
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockSummaryTable, $actingUser, $pickupBySync, $existingCurrentStatusesBeforeSave) {
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockSummaryTable, $actingUser, $pickupBySync) {
             if ($completeSerialization) {
                 $data['current_statuses'] = array_merge(
                     is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
                     [ErpOrderStatusService::TRACK_SERIALIZATION => ErpOrderStatus::SerializationCompleted->value],
                 );
-            }
-            if ($lockServicesSelection && $this->orderHasArrivedAtSerialization($order, $existingCurrentStatusesBeforeSave)) {
-                $serializationBeforeLock = $existingCurrentStatusesBeforeSave[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
-                if ($serializationBeforeLock === ErpOrderStatus::SerializationPending->value) {
-                    $data['current_statuses'] = array_merge(
-                        is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
-                        [ErpOrderStatusService::TRACK_SERIALIZATION => ErpOrderStatus::SerializationInProgress->value],
-                    );
-                }
             }
             $services = collect((array) ($data['services'] ?? []))
                 ->map(fn ($s) => trim((string) $s))
@@ -510,9 +499,10 @@ class OrderIngestController extends Controller
             $manualSerializationServices = (array) ($manualPayload['serialization_services'] ?? []);
             $shouldSyncStatuses = array_key_exists('current_statuses', $data)
                 || array_key_exists('statuses', $data)
-                || array_key_exists('services', $data)
-                || array_key_exists('serialization_services', $data)
-                || $lockServicesSelection;
+                || (
+                    (array_key_exists('services', $data) || array_key_exists('serialization_services', $data))
+                    && ! $lockServicesSelection
+                );
             $existingCurrentStatuses = $this->orderStatusService->normalizeCurrentStatuses(
                 is_array($order->current_statuses) && $order->current_statuses !== []
                     ? (array) $order->current_statuses
@@ -579,17 +569,34 @@ class OrderIngestController extends Controller
                 : $order->pickup_date;
             $prevSerialization = $existingCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
             $nextSerialization = $nextCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
-            if ($shouldSyncStatuses && $nextSerialization === ErpOrderStatus::SerializationPending->value) {
-                if ($prevSerialization !== ErpOrderStatus::SerializationPending->value) {
-                    $serializationPendingAt = now();
-                    $pickedUpAt = now();
-                    if (! array_key_exists('pickup_date', $data) && blank($order->pickup_date)) {
-                        $resolvedPickupDate = now()->toDateString();
+            $serializationWorkflowStatuses = [
+                ErpOrderStatus::SerializationPending->value,
+                ErpOrderStatus::SerializationInProgress->value,
+                ErpOrderStatus::SerializationCompleted->value,
+            ];
+            if ($shouldSyncStatuses && in_array($nextSerialization, $serializationWorkflowStatuses, true)) {
+                $enteringSerializationWorkflow = ! in_array((string) $prevSerialization, $serializationWorkflowStatuses, true);
+                if ($nextSerialization === ErpOrderStatus::SerializationPending->value) {
+                    if ($prevSerialization !== ErpOrderStatus::SerializationPending->value) {
+                        $serializationPendingAt = now();
+                        $pickedUpAt = now();
+                        if (! array_key_exists('pickup_date', $data) && blank($order->pickup_date)) {
+                            $resolvedPickupDate = now()->toDateString();
+                        }
+                    } elseif ($serializationPendingAt === null) {
+                        $serializationPendingAt = now();
+                        if ($pickedUpAt === null) {
+                            $pickedUpAt = now();
+                        }
                     }
                 } elseif ($serializationPendingAt === null) {
+                    // Skipped pending in UI but still record when inbound sorting workflow started.
                     $serializationPendingAt = now();
                     if ($pickedUpAt === null) {
                         $pickedUpAt = now();
+                    }
+                    if ($enteringSerializationWorkflow && ! array_key_exists('pickup_date', $data) && blank($order->pickup_date)) {
+                        $resolvedPickupDate = now()->toDateString();
                     }
                 }
             }

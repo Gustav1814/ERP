@@ -13,6 +13,7 @@ import {
 import { fetchAllPaginated } from '@/src/lib/pagination';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { type Company } from '@/src/data/companies';
+import { sortCompaniesNewestFirst } from '@/src/lib/sortByRecency';
 
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
 
@@ -45,7 +46,7 @@ export function CompaniesSyncProvider({ children, enabled }: { children: ReactNo
     }
     try {
       const rawCompanies = await fetchAllPaginated<Record<string, unknown>>('/api/v1/crm/companies?all=1');
-      setCompanies(rawCompanies.map((row) => hydrateCompany(row)));
+      setCompanies(sortCompaniesNewestFirst(rawCompanies.map((row) => hydrateCompany(row))));
     } catch {
       if (!silent && !CRM_OPTIONAL_MODE) {
         setCompanies([]);

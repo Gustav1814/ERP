@@ -28,6 +28,12 @@ import {
 } from '@/src/lib/summaryCsvImport';
 import { tracksForServices, type InhouseStatusTrack } from '@/src/lib/inhouseServiceTracks';
 import {
+  canSelectInhouseServiceStatus,
+  inhouseServiceStatusLocked,
+  inhouseServiceStatusSelectionError,
+  normalizeInhouseStatusForSelect,
+} from '@/src/lib/inhouseServiceStatus';
+import {
   loadVisibleSummaryColumns,
   nextSummarySortStack,
   saveVisibleSummaryColumns,
@@ -43,6 +49,20 @@ import {
   pickupInventoryDetailPatch,
 } from '@/src/lib/pickupBy';
 import { Empty, ModalFrame, ModalFrameSplit } from '@/src/components/ui';
+import { ErpCardActivityLog } from '@/src/components/ui/ErpCardActivityLog';
+import { cardActivityWhoWhenDetail } from '@/src/lib/cardActivityDetail';
+import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
+import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
+import { OrderStatusTimeline } from '@/src/components/order/OrderStatusTimeline';
+import {
+  formatIsoAsMdy,
+  isIsoDate,
+  isIsoWithinBounds,
+  MAX_DATE_DISPLAY,
+  MAX_DATE_ISO,
+  minDateDisplay,
+  minDateIso,
+} from '@/src/lib/erpOrderDates';
 import { PickupPhotosInteractiveStrip } from '@/src/components/order/PickupPhotosInteractiveStrip';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
@@ -67,14 +87,28 @@ import {
 } from '@/src/lib/servicesSelectionAudit';
 import {
   buildRoughSummaryPayload,
-  formatRoughSummaryLockedLabel,
   isRoughSummaryLocked,
   parseRoughSummaryAudit,
 } from '@/src/lib/roughSummaryAudit';
 import { orderMarketplaceReadyFromOrder } from '@/src/lib/erpOrderWorkflow';
+import {
+  inboundAssetProcessingStageFromOrder,
+  inboundAssetProcessingStageRank,
+  inboundAssetProcessingStatusLabel,
+  inboundAssetProcessingStatusShortLabel,
+  inboundAssetProcessingStatusPatch,
+  inboundProcessingStageSelectionError,
+  INBOUND_ASSET_PROCESSING_STATUS_OPTIONS,
+  type InboundAssetProcessingStage,
+} from '@/src/lib/inboundAssetProcessingStatus';
 import { isSummaryTableLocked, parseSummaryTableAudit } from '@/src/lib/summaryTableAudit';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
-import { erpOrderStatusTone, formatErpOrderStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
+import {
+  ERP_ORDER_STATUSES,
+  erpOrderStatusTone,
+  formatErpOrderStatus,
+  type ErpOrderStatus,
+} from '@/src/lib/erpOrderStatus';
 import { inhouseHashPrefix, type InhouseStage } from '@/src/lib/inhouseNav';
 import {
   computeTotalsAndUnknownRowsFromSummary,
@@ -90,6 +124,17 @@ function orderIdSuffixDigitsOnly(s: string): string {
 
 type StatusActivityEntry = {
   status: ErpOrderStatus | null;
+  updatedAt: string | null;
+  updatedByName: string | null;
+  updatedById: number | null;
+};
+
+type StatusTimelineTrack = 'scheduled' | 'serialization' | InhouseStatusTrack;
+
+type StatusTimelineEntry = {
+  track: StatusTimelineTrack;
+  trackLabel: string;
+  status: ErpOrderStatus;
   updatedAt: string | null;
   updatedByName: string | null;
   updatedById: number | null;
@@ -118,24 +163,22 @@ const INHOUSE_STATUS_VALUES = new Set<string>([
 
 const INHOUSE_STATUS_SELECT_OPTIONS: Record<InhouseStatusTrack, Array<{ label: string; value: ErpOrderStatus }>> = {
   data_wipe: [
-    { label: 'Scheduled', value: 'data_wipe_scheduled' },
     { label: 'Pending', value: 'data_wipe_pending' },
     { label: 'In Progress', value: 'data_wipe_in_progress' },
     { label: 'Completed', value: 'data_wipe_completed' },
   ],
   physical_destruction: [
-    { label: 'Scheduled', value: 'physical_destruction_scheduled' },
     { label: 'Pending', value: 'physical_destruction_pending' },
     { label: 'In Progress', value: 'physical_destruction_in_progress' },
     { label: 'Completed', value: 'physical_destruction_completed' },
   ],
   buyback: [
-    { label: 'Scheduled', value: 'buyback_scheduled' },
     { label: 'Pending', value: 'buyback_pending' },
     { label: 'In Progress', value: 'buyback_in_progress' },
     { label: 'Completed', value: 'buyback_completed' },
   ],
 };
+
 
 const DEFAULT_NEXT_STEP_OPTIONS = [
   'Clean',
@@ -381,6 +424,69 @@ function parseCurrentStatusActivity(
   return out;
 }
 
+const STATUS_TIMELINE_TRACKS: Array<{ key: StatusTimelineTrack; label: string }> = [
+  { key: 'scheduled', label: 'Dock workflow' },
+  { key: 'serialization', label: 'Inbound asset processing' },
+  { key: 'data_wipe', label: 'Data Wipe' },
+  { key: 'physical_destruction', label: 'Physical Destruction' },
+  { key: 'buyback', label: 'Buyback' },
+];
+
+const ERP_ORDER_STATUS_LOOKUP = new Set<string>(ERP_ORDER_STATUSES as unknown as string[]);
+
+function parseStatusTimeline(
+  crmPayloadJson: Record<string, unknown> | null | undefined,
+): StatusTimelineEntry[] {
+  const raw = crmPayloadJson?.current_status_activity;
+  if (!raw || typeof raw !== 'object') return [];
+  const source = raw as Record<string, unknown>;
+
+  const out: StatusTimelineEntry[] = [];
+  for (const { key, label } of STATUS_TIMELINE_TRACKS) {
+    const row = source[key];
+    if (!row || typeof row !== 'object') continue;
+    const record = row as Record<string, unknown>;
+    const statusValue = String(record.status ?? '').trim().toLowerCase();
+    if (!ERP_ORDER_STATUS_LOOKUP.has(statusValue)) continue;
+    const updatedBy = record.updated_by;
+    const byRecord = updatedBy && typeof updatedBy === 'object' ? (updatedBy as Record<string, unknown>) : null;
+    const rawId = byRecord?.id;
+    out.push({
+      track: key,
+      trackLabel: label,
+      status: statusValue as ErpOrderStatus,
+      updatedAt: String(record.updated_at ?? '').trim() || null,
+      updatedByName: byRecord ? resolveAuditActorName(byRecord) : null,
+      updatedById:
+        typeof rawId === 'number' && Number.isFinite(rawId)
+          ? rawId
+          : Number.isFinite(Number(rawId))
+            ? Number(rawId)
+            : null,
+    });
+  }
+
+  out.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
+  return out;
+}
+
+function formatDateTime(input: string | null): string {
+  if (!input) return '—';
+  try {
+    const d = new Date(input);
+    if (!Number.isFinite(d.getTime())) return input;
+    return d.toLocaleString('en-US', {
+      month: '2-digit',
+      day: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return input;
+  }
+}
+
 function statusPillClass(status: ErpOrderStatus | null | undefined): string {
   if (!status) return 'inhouse-status-pill--empty';
   switch (erpOrderStatusTone(status)) {
@@ -397,23 +503,26 @@ function statusPillClass(status: ErpOrderStatus | null | undefined): string {
   }
 }
 
-const INHOUSE_TRACK_ACCENT: Record<InhouseStatusTrack, { dot: string; stripe: string; ring: string }> = {
-  data_wipe: {
-    dot: 'bg-sky',
-    stripe: 'bg-sky/70',
-    ring: 'ring-sky/20',
-  },
-  physical_destruction: {
-    dot: 'bg-rose',
-    stripe: 'bg-rose/70',
-    ring: 'ring-rose/20',
-  },
-  buyback: {
-    dot: 'bg-emerald',
-    stripe: 'bg-emerald/70',
-    ring: 'ring-emerald/20',
-  },
+function inhouseServiceStageKey(status: ErpOrderStatus | null | undefined): 'completed' | 'active' | 'pending' | 'empty' {
+  if (!status) return 'empty';
+  if (status.endsWith('_completed')) return 'completed';
+  if (status.endsWith('_in_progress')) return 'active';
+  return 'pending';
+}
+
+const INHOUSE_TRACK_INDICATOR: Record<InhouseStatusTrack, string> = {
+  data_wipe: 'inhouse-service-card__indicator--data-wipe',
+  physical_destruction: 'inhouse-service-card__indicator--physical-destruction',
+  buyback: 'inhouse-service-card__indicator--buyback',
 };
+
+function inboundProcessingStageKey(
+  stage: InboundAssetProcessingStage,
+): 'completed' | 'active' | 'pending' {
+  if (stage === 'serialization_completed') return 'completed';
+  if (stage === 'serialization_in_progress' || stage === 'serialization_pending') return 'active';
+  return 'pending';
+}
 
 function inhouseStageFromStatus(status: ErpOrderStatus | null | undefined): InhouseStage | null {
   if (!status) return null;
@@ -954,8 +1063,15 @@ export function OrderInventoryDetailPanel({
   const [servicesLockError, setServicesLockError] = useState('');
   const [savingInhouseStatusTrack, setSavingInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
   const [inhouseStatusSaveError, setInhouseStatusSaveError] = useState('');
-  const [openInhouseStatusTrack, setOpenInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
+  const [inhouseMenuAnchor, setInhouseMenuAnchor] = useState<{
+    track: InhouseStatusTrack;
+    el: HTMLElement;
+  } | null>(null);
+  const [inboundProcessingStatusSaveError, setInboundProcessingStatusSaveError] = useState('');
+  const [inboundMenuAnchor, setInboundMenuAnchor] = useState<HTMLElement | null>(null);
+  const [savingInboundProcessingStatus, setSavingInboundProcessingStatus] = useState(false);
   const inhouseServicesRef = useRef<HTMLDivElement | null>(null);
+  const inboundProcessingStatusRef = useRef<HTMLDivElement | null>(null);
   const saveInventoryDetailRequestRef = useRef(0);
   const [certificates, setCertificates] = useState<Array<{ name: string; url?: string; path?: string | null }>>(() => {
     const fromPayload = Array.isArray(inventoryDetail.certificates) ? inventoryDetail.certificates : [];
@@ -966,27 +1082,6 @@ export function OrderInventoryDetailPanel({
   const [inventorySaveOk, setInventorySaveOk] = useState('');
   const [summaryTableDirty, setSummaryTableDirty] = useState(false);
   const [isUploadingCertificates, setIsUploadingCertificates] = useState(false);
-
-  useEffect(() => {
-    if (!openInhouseStatusTrack) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target;
-      if (target instanceof Node && inhouseServicesRef.current?.contains(target)) return;
-      setOpenInhouseStatusTrack(null);
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenInhouseStatusTrack(null);
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [openInhouseStatusTrack]);
 
   useEffect(() => {
     if (isEditingContact) return;
@@ -1063,6 +1158,7 @@ export function OrderInventoryDetailPanel({
   const [summaryLockConfirmOpen, setSummaryLockConfirmOpen] = useState(false);
   const [isSavingSummaryLock, setIsSavingSummaryLock] = useState(false);
   const [roughLockConfirmOpen, setRoughLockConfirmOpen] = useState(false);
+  const [inboundCompleteConfirmOpen, setInboundCompleteConfirmOpen] = useState(false);
   const [isSavingRoughLock, setIsSavingRoughLock] = useState(false);
   const [isSavingRoughTable, setIsSavingRoughTable] = useState(false);
   const [roughLockError, setRoughLockError] = useState('');
@@ -1738,7 +1834,8 @@ export function OrderInventoryDetailPanel({
     const savedDeliveredDate = String(inventoryDetail.delivered_date ?? '').trim();
     const savedBol = String(inventoryDetail.bol ?? '').trim();
     if (savedDeliveredDate) {
-      setDeliveredDate(savedDeliveredDate);
+      const iso = savedDeliveredDate.slice(0, 10);
+      setDeliveredDate(isIsoDate(iso) ? iso : savedDeliveredDate);
     }
     if (savedBol) {
       setBol(savedBol);
@@ -1774,7 +1871,9 @@ export function OrderInventoryDetailPanel({
     const raw = String(order.pickup_date ?? '').trim();
     setPickupDate(raw ? raw.slice(0, 10) : '');
     setPickupAddressId(order.pickup_address_id ? String(order.pickup_address_id) : '');
-    setDeliveredDate(String(inventoryDetail.delivered_date ?? '').trim());
+    const savedDelivered = String(inventoryDetail.delivered_date ?? '').trim();
+    const deliveredIso = savedDelivered.slice(0, 10);
+    setDeliveredDate(isIsoDate(deliveredIso) ? deliveredIso : savedDelivered);
     setBol(String(inventoryDetail.bol ?? '').trim());
     const preferred = String(inventoryDetail.pickup_by ?? '').trim();
     const normalized = normalizePickupBy(preferred, pickupByOptions);
@@ -1798,6 +1897,12 @@ export function OrderInventoryDetailPanel({
     setIsSavingPickupDetails(true);
     setPickupDetailsError('');
     try {
+      if (pickupDate.trim() !== '' && !isIsoWithinBounds(pickupDate)) {
+        throw new Error(`Pickup Date must be between ${minDateDisplay()} and ${MAX_DATE_DISPLAY}.`);
+      }
+      if (deliveredDate.trim() !== '' && !isIsoWithinBounds(deliveredDate)) {
+        throw new Error(`Completed Date must be between ${minDateDisplay()} and ${MAX_DATE_DISPLAY}.`);
+      }
       if (!isValidOptionalPickupCountDigits(pickupInboundCount)) {
         throw new Error(
           'Number of pallets / bins must be digits only (whole number, optional). No +/− or decimals.',
@@ -1830,7 +1935,7 @@ export function OrderInventoryDetailPanel({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          pickup_date: pickupDate || null,
+          pickup_date: pickupDate.trim() !== '' ? pickupDate : null,
           pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
           pickup_inbound_source: pickupInboundSource || null,
           pickup_inbound_count: inboundCountParsed,
@@ -1839,7 +1944,7 @@ export function OrderInventoryDetailPanel({
             pickupBy,
             pickupByOptions,
             accountManager,
-            deliveredDate,
+            deliveredDate.trim() !== '' ? deliveredDate : '',
             bol,
             trackingNumber,
           ),
@@ -1911,9 +2016,6 @@ export function OrderInventoryDetailPanel({
           serialization_services: selectedSerializationServices,
           lock_services_selection: true,
           record_services_selection_update: true,
-          current_statuses: {
-            serialization: 'serialization_in_progress',
-          },
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -1963,40 +2065,71 @@ export function OrderInventoryDetailPanel({
   const showRoughWeightSection = showSortingEntry;
   const showSummaryTableSection = showSortingEntry && !inboundIsSummaryOnly;
 
-  const servicesSelectionLockedLabel = useMemo(() => {
-    const when = formatServicesSelectionUpdatedAt(servicesSelectionAudit.lockedAt);
-    if (!when) return null;
-    const who = servicesSelectionAudit.lockedByName?.trim();
-    return who ? `Locked by ${who} on ${when}` : `Locked on ${when}`;
-  }, [servicesSelectionAudit.lockedAt, servicesSelectionAudit.lockedByName]);
+  const servicesSelectionLockedDetail = useMemo(
+    () =>
+      cardActivityWhoWhenDetail(
+        servicesSelectionAudit.lockedByName,
+        formatServicesSelectionUpdatedAt(servicesSelectionAudit.lockedAt),
+        { verb: 'locked' },
+      ),
+    [servicesSelectionAudit.lockedAt, servicesSelectionAudit.lockedByName],
+  );
+
+  const servicesSelectionUpdatedDetail = useMemo(
+    () =>
+      cardActivityWhoWhenDetail(
+        servicesSelectionAudit.updatedByName,
+        formatServicesSelectionUpdatedAt(servicesSelectionAudit.updatedAt),
+        { verb: 'updated' },
+      ),
+    [servicesSelectionAudit.updatedAt, servicesSelectionAudit.updatedByName],
+  );
 
   const canLockServicesSelection = useMemo(() => {
     if (servicesSelectionLocked || isMarketplaceView) return false;
-    const serialization = order.current_statuses?.serialization;
-    if (serialization !== 'serialization_pending') return false;
     return selectedServices.length > 0 || selectedSerializationServices.length > 0;
   }, [
     servicesSelectionLocked,
     isMarketplaceView,
-    order.current_statuses?.serialization,
     selectedServices.length,
     selectedSerializationServices.length,
   ]);
 
-  const servicesSelectionUpdatedLabel = useMemo(() => {
-    const when = formatServicesSelectionUpdatedAt(servicesSelectionAudit.updatedAt);
-    if (!when) return null;
-    const who = servicesSelectionAudit.updatedByName?.trim();
-    return who ? `Last updated by ${who} on ${when}` : `Last updated on ${when}`;
-  }, [servicesSelectionAudit.updatedAt, servicesSelectionAudit.updatedByName]);
 
   const inhouseStatusActivity = useMemo(() => parseCurrentStatusActivity(payload), [payload]);
+  const statusTimeline = useMemo(() => parseStatusTimeline(payload), [payload]);
+  const statusTimelineActivity = useMemo(
+    () =>
+      statusTimeline.map((entry) => ({
+        track: entry.track,
+        trackLabel: entry.trackLabel,
+        status: entry.status,
+        updatedAt: entry.updatedAt,
+        updatedByName: entry.updatedByName,
+      })),
+    [statusTimeline],
+  );
   const activeInhouseTracks = useMemo(() => tracksForServices(selectedServices), [selectedServices]);
   const serializationCompleted =
     (order.current_statuses?.serialization ?? null) === 'serialization_completed';
   const summaryTableLocked = useMemo(
     () => isSummaryTableLocked(inventoryDetail as Record<string, unknown>),
     [inventoryDetailSig],
+  );
+
+  const summaryTableAudit = useMemo(
+    () => parseSummaryTableAudit(inventoryDetail as Record<string, unknown>),
+    [inventoryDetailSig],
+  );
+
+  const summaryTableLockedDetail = useMemo(
+    () =>
+      cardActivityWhoWhenDetail(
+        summaryTableAudit.lockedByName,
+        formatServicesSelectionUpdatedAt(summaryTableAudit.lockedAt),
+        { verb: 'locked' },
+      ),
+    [summaryTableAudit.lockedAt, summaryTableAudit.lockedByName],
   );
 
   const roughSummaryLocked = useMemo(
@@ -2009,9 +2142,14 @@ export function OrderInventoryDetailPanel({
     [inventoryDetailSig],
   );
 
-  const roughSummaryLockedLabel = useMemo(
-    () => formatRoughSummaryLockedLabel(roughSummaryAudit),
-    [roughSummaryAudit],
+  const roughSummaryLockedDetail = useMemo(
+    () =>
+      cardActivityWhoWhenDetail(
+        roughSummaryAudit.lockedByName,
+        formatServicesSelectionUpdatedAt(roughSummaryAudit.lockedAt),
+        { verb: 'completed', subject: 'Inbound asset processing' },
+      ),
+    [roughSummaryAudit.lockedAt, roughSummaryAudit.lockedByName],
   );
 
   const roughCanLock = useMemo(() => {
@@ -2081,15 +2219,95 @@ export function OrderInventoryDetailPanel({
           label,
           status: currentStatus,
           tableHref: tableStage ? `#/${inhouseHashPrefix(key, tableStage)}` : null,
-          activityText: when
-            ? who
-              ? `Last changed by ${who} on ${when}`
-              : `Last changed on ${when}`
-            : 'No status activity recorded yet.',
+          activityDetail: when
+            ? cardActivityWhoWhenDetail(who, when, { verb: 'changed' })
+            : null,
         };
       }),
     [activeInhouseTracks, inhouseStatusActivity, order.current_statuses, order.id],
   );
+
+  const inboundProcessingStage = useMemo(
+    () => inboundAssetProcessingStageFromOrder(order),
+    [order.current_statuses?.serialization, order.statuses],
+  );
+
+  const requestInboundAssetProcessingStatus = (stage: InboundAssetProcessingStage) => {
+    setInboundProcessingStatusSaveError('');
+    setInboundMenuAnchor(null);
+    if (stage === inboundProcessingStage) {
+      return;
+    }
+    const sequenceError = inboundProcessingStageSelectionError(stage, inboundProcessingStage);
+    if (sequenceError) {
+      setInboundProcessingStatusSaveError(sequenceError);
+      return;
+    }
+    if (stage === 'serialization_completed' && !roughSummaryLocked) {
+      if (!roughCanLock) {
+        setInboundProcessingStatusSaveError(
+          'Add at least one complete rough weight line (device type, count, and weight) before marking sorting complete.',
+        );
+        return;
+      }
+      setInboundCompleteConfirmOpen(true);
+      return;
+    }
+    void saveInboundAssetProcessingStatus(stage);
+  };
+
+  const confirmInboundSortingComplete = async () => {
+    setInboundCompleteConfirmOpen(false);
+    setSavingInboundProcessingStatus(true);
+    setInboundProcessingStatusSaveError('');
+    try {
+      await lockRoughWeightAndCompleteSorting({ propagateError: true });
+    } catch (e) {
+      setInboundProcessingStatusSaveError(
+        e instanceof Error ? e.message : 'Unable to mark sorting complete.',
+      );
+    } finally {
+      setSavingInboundProcessingStatus(false);
+    }
+  };
+
+  const saveInboundAssetProcessingStatus = async (stage: InboundAssetProcessingStage) => {
+    setSavingInboundProcessingStatus(true);
+    setInboundProcessingStatusSaveError('');
+    setInboundMenuAnchor(null);
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(inboundAssetProcessingStatusPatch(stage)),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to update inbound asset processing status.'));
+      }
+      const patch = orderPatchFromApiData(json?.data);
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+    } catch (e) {
+      setInboundProcessingStatusSaveError(
+        e instanceof Error ? e.message : 'Unable to update inbound asset processing status.',
+      );
+    } finally {
+      setSavingInboundProcessingStatus(false);
+    }
+  };
+
+  const requestInhouseStatus = (track: InhouseStatusTrack, status: ErpOrderStatus, current: ErpOrderStatus | null) => {
+    setInhouseStatusSaveError('');
+    if (status === current) return;
+    const sequenceError = inhouseServiceStatusSelectionError(status, current);
+    if (sequenceError) {
+      setInhouseStatusSaveError(sequenceError);
+      return;
+    }
+    void saveInhouseStatus(track, status);
+  };
 
   const saveInhouseStatus = async (track: InhouseStatusTrack, status: ErpOrderStatus) => {
     setSavingInhouseStatusTrack(track);
@@ -2682,7 +2900,7 @@ export function OrderInventoryDetailPanel({
       })),
     );
 
-  const lockSummaryTableAndCompleteSerialization = async () => {
+  const lockSummaryTableAndCompleteSerialization = async (options?: { propagateError?: boolean }) => {
     setSummaryLockConfirmOpen(false);
     setIsSavingSummaryLock(true);
     setSummaryLockError('');
@@ -2831,6 +3049,9 @@ export function OrderInventoryDetailPanel({
       const message = error instanceof Error ? error.message : 'Unable to lock summary table.';
       setSummaryLockError(message);
       setInventorySaveError(message);
+      if (options?.propagateError) {
+        throw error instanceof Error ? error : new Error(message);
+      }
     } finally {
       setIsSavingSummaryLock(false);
     }
@@ -2908,7 +3129,7 @@ export function OrderInventoryDetailPanel({
     }
   };
 
-  const lockRoughWeightAndCompleteSorting = async () => {
+  const lockRoughWeightAndCompleteSorting = async (options?: { propagateError?: boolean }) => {
     setRoughLockConfirmOpen(false);
     setIsSavingRoughLock(true);
     setRoughLockError('');
@@ -2970,6 +3191,9 @@ export function OrderInventoryDetailPanel({
       const message = error instanceof Error ? error.message : 'Unable to lock rough weight.';
       setRoughLockError(message);
       setInventorySaveError(message);
+      if (options?.propagateError) {
+        throw error instanceof Error ? error : new Error(message);
+      }
     } finally {
       setIsSavingRoughLock(false);
     }
@@ -3375,10 +3599,10 @@ export function OrderInventoryDetailPanel({
         )}
         {headerAlert}
         {inventorySaveError ? (
-          <p className="erp-notice erp-notice--error">{inventorySaveError}</p>
+          <ErpCardActivityLog variant="error" className="mt-2" title="Could not save" message={inventorySaveError} />
         ) : null}
         {inventorySaveOk ? (
-          <p className="erp-notice erp-notice--success">{inventorySaveOk}</p>
+          <ErpCardActivityLog variant="milestone" className="mt-2" title={inventorySaveOk} hideIcon />
         ) : null}
         {!isMarketplaceView && hasBlockingUnknownTypes ? (
           <div className="rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-sm text-fg">
@@ -3439,6 +3663,124 @@ export function OrderInventoryDetailPanel({
       >
         {orderDetailHeader}
       </div>
+
+      {!isMarketplaceView ? (
+        <div className="-mt-2">
+          <OrderStatusTimeline
+            currentStatuses={order.current_statuses}
+            statuses={order.statuses}
+            activity={statusTimelineActivity}
+            activeInhouseTracks={activeInhouseTracks}
+            showItadSerializationWorkflow={!inboundIsSummaryOnly}
+            itadWorkflowOrder={{
+              current_statuses: order.current_statuses,
+              statuses: order.statuses,
+              status: order.status,
+              crm_payload_json: order.crm_payload_json,
+              services: order.services,
+            }}
+            footer={
+              <div
+                ref={inboundProcessingStatusRef}
+                className={cn('order-status-stepper__inbound', inboundMenuAnchor && 'relative z-40')}
+              >
+                <span className="order-status-stepper__inbound-label">Inbound stage</span>
+                {serializationCompleted ? (
+                  <span className="order-status-stepper__inbound-value">
+                    {inboundAssetProcessingStatusShortLabel(inboundProcessingStage)}
+                  </span>
+                ) : (
+                  <div className="relative min-w-0 flex-1 sm:max-w-[15rem]">
+                    <button
+                      id="inbound-asset-processing-status"
+                      type="button"
+                      disabled={savingInboundProcessingStatus}
+                      onClick={(event) => {
+                        if (inboundMenuAnchor) {
+                          setInboundMenuAnchor(null);
+                          return;
+                        }
+                        setInboundMenuAnchor(event.currentTarget);
+                      }}
+                      className={cn(
+                        'inhouse-status-trigger w-full',
+                        savingInboundProcessingStatus && 'opacity-60',
+                      )}
+                      data-open={inboundMenuAnchor ? 'true' : undefined}
+                      aria-haspopup="listbox"
+                      aria-expanded={!!inboundMenuAnchor}
+                      aria-label="Inbound asset processing status"
+                    >
+                      <span className="truncate">
+                        {inboundAssetProcessingStatusShortLabel(inboundProcessingStage)}
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          'inhouse-status-trigger__chevron',
+                          inboundMenuAnchor && 'inhouse-status-trigger__chevron--open',
+                        )}
+                        aria-hidden
+                      />
+                    </button>
+                    <FloatingPortalMenu
+                      open={!!inboundMenuAnchor}
+                      anchor={inboundMenuAnchor}
+                      onClose={() => setInboundMenuAnchor(null)}
+                      minWidth={280}
+                      estimatedHeight={240}
+                      aria-label="Inbound asset processing status"
+                    >
+                      {INBOUND_ASSET_PROCESSING_STATUS_OPTIONS.map((option) => {
+                        const selected = option.value === inboundProcessingStage;
+                        const sequenceBlocked =
+                          inboundAssetProcessingStageRank(option.value) <
+                          inboundAssetProcessingStageRank(inboundProcessingStage);
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors"
+                            data-selected={selected ? 'true' : undefined}
+                            disabled={savingInboundProcessingStatus || selected || sequenceBlocked}
+                            title={
+                              sequenceBlocked
+                                ? (inboundProcessingStageSelectionError(
+                                    option.value,
+                                    inboundProcessingStage,
+                                  ) ?? undefined)
+                                : option.label
+                            }
+                            onClick={() => requestInboundAssetProcessingStatus(option.value)}
+                          >
+                            <span>{option.label}</span>
+                            {selected ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
+                          </button>
+                        );
+                      })}
+                    </FloatingPortalMenu>
+                  </div>
+                )}
+                <span
+                  className="inhouse-service-card__indicator inbound-processing-indicator"
+                  data-stage={inboundProcessingStageKey(inboundProcessingStage)}
+                  title={inboundAssetProcessingStatusLabel(inboundProcessingStage)}
+                  aria-hidden
+                />
+                {serializationCompleted ? (
+                  <span className="order-status-stepper__inbound-hint">
+                    Rough weight locked — lock Summary Table to finalize serialization.
+                  </span>
+                ) : null}
+                {inboundProcessingStatusSaveError ? (
+                  <span className="order-status-stepper__inbound-error">{inboundProcessingStatusSaveError}</span>
+                ) : null}
+              </div>
+            }
+          />
+        </div>
+      ) : null}
 
       {!isMarketplaceView ? (
       <>
@@ -3555,15 +3897,19 @@ export function OrderInventoryDetailPanel({
         {pickupDetailsError ? <p className="mt-2 text-sm text-rose">{pickupDetailsError}</p> : null}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 md:items-stretch">
           {isEditingPickupDetails ? (
-            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
+            <div className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Pickup Date</p>
-              <input
-                type="date"
-                value={pickupDate}
-                onChange={(event) => setPickupDate(event.target.value)}
-                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
-              />
-            </label>
+              <div className="mt-1">
+                <MdyDatePicker
+                  value={pickupDate}
+                  onChange={setPickupDate}
+                  minIso={minDateIso()}
+                  maxIso={MAX_DATE_ISO}
+                  placeholder="MM/DD/YYYY"
+                  aria-label="Pickup date"
+                />
+              </div>
+            </div>
           ) : (
             <div className="min-w-0">
               <InfoRow icon={Calendar} label="Pickup Date" value={pickupDate ? formatDate(pickupDate) : '—'} />
@@ -3660,15 +4006,19 @@ export function OrderInventoryDetailPanel({
           </div>
 
           {isEditingPickupDetails ? (
-            <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
+            <div className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Completed Date</p>
-              <input
-                type="date"
-                value={deliveredDate}
-                onChange={(event) => setDeliveredDate(event.target.value)}
-                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
-              />
-            </label>
+              <div className="mt-1">
+                <MdyDatePicker
+                  value={deliveredDate}
+                  onChange={setDeliveredDate}
+                  minIso={minDateIso()}
+                  maxIso={MAX_DATE_ISO}
+                  placeholder="MM/DD/YYYY"
+                  aria-label="Completed date"
+                />
+              </div>
+            </div>
           ) : (
             <div className="min-w-0">
               <InfoRow icon={Calendar} label="Completed Date" value={deliveredDate ? formatDate(deliveredDate) : '—'} />
@@ -3926,19 +4276,18 @@ export function OrderInventoryDetailPanel({
         <div className="glass-card p-6">
           <p className="label-mono">Services</p>
           {servicesSelectionLocked ? (
-            <div className="erp-notice erp-notice--success mt-3">
-              <span className="erp-notice-title">Services locked</span>
-              {servicesSelectionLockedLabel ? (
-                <span>
-                  {' — '}
-                  {servicesSelectionLockedLabel}
-                </span>
-              ) : null}
-            </div>
+            <ErpCardActivityLog
+              variant="milestone"
+              className="mt-3"
+              title="Services locked"
+              badge="Ready for sorting"
+              detail={servicesSelectionLockedDetail}
+            />
           ) : (
             <p className="mt-2 text-[12px] text-muted">
-              Select services and inbound asset processing services, then lock. Locking moves the order to Sorting In
-              Progress and unlocks rough weight entry (and a summary table when not using Summary Only).
+              Choose ITAD services and inbound asset processing options, then lock your selections to begin sorting.
+              Locking does not change inbound status; update that separately in Inbound asset processing when you are
+              ready.
             </p>
           )}
           <div className={cn('mt-4 flex flex-wrap gap-2', servicesSelectionLocked && 'opacity-90')}>
@@ -4089,13 +4438,28 @@ export function OrderInventoryDetailPanel({
           <div className="mt-6 flex flex-col gap-3 border-t border-divider pt-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               {servicesSelectionLocked ? (
-                servicesSelectionLockedLabel ? (
-                  <p className="text-sm text-muted">{servicesSelectionLockedLabel}</p>
+                servicesSelectionLockedDetail ? (
+                  <ErpCardActivityLog
+                    variant="milestone"
+                    size="compact"
+                    hideIcon
+                    message={servicesSelectionLockedDetail}
+                  />
                 ) : null
-              ) : servicesSelectionUpdatedLabel ? (
-                <p className="text-sm text-muted">{servicesSelectionUpdatedLabel}</p>
+              ) : servicesSelectionUpdatedDetail ? (
+                <ErpCardActivityLog
+                  variant="neutral"
+                  size="compact"
+                  hideIcon
+                  message={servicesSelectionUpdatedDetail}
+                />
               ) : (
-                <p className="text-sm text-muted">No services update recorded yet.</p>
+                <ErpCardActivityLog
+                  variant="neutral"
+                  size="compact"
+                  hideIcon
+                  message="No services update recorded yet."
+                />
               )}
               {servicesLockError ? <p className="mt-1 text-sm text-red-600">{servicesLockError}</p> : null}
               {servicesUpdateError ? <p className="mt-1 text-sm text-red-600">{servicesUpdateError}</p> : null}
@@ -4210,7 +4574,7 @@ export function OrderInventoryDetailPanel({
 
       <div
         ref={inhouseServicesRef}
-        className={cn('glass-card overflow-visible p-5 sm:p-6', openInhouseStatusTrack && 'z-40')}
+        className={cn('glass-card overflow-visible p-5 sm:p-6', inhouseMenuAnchor && 'z-40')}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -4221,9 +4585,12 @@ export function OrderInventoryDetailPanel({
           </div>
         </div>
         {inhouseStatusSaveError ? (
-          <p className="mt-3 rounded-lg border border-rose/30 bg-rose/10 px-3 py-2 text-sm text-rose">
-            {inhouseStatusSaveError}
-          </p>
+          <ErpCardActivityLog
+            variant="error"
+            className="mt-3"
+            title="Status not saved"
+            message={inhouseStatusSaveError}
+          />
         ) : null}
 
         {inhouseStatusRows.length === 0 ? (
@@ -4242,81 +4609,106 @@ export function OrderInventoryDetailPanel({
 
         <div
           className={cn(
-            'mt-4 grid grid-cols-1 gap-3 md:grid-cols-3',
+            'inhouse-services-grid mt-5',
             (inhouseStatusRows.length === 0 || !serializationCompleted) && 'hidden',
           )}
         >
           {inhouseStatusRows.map((row) => {
-            const accent = INHOUSE_TRACK_ACCENT[row.key];
             const isSaving = savingInhouseStatusTrack === row.key;
             const options = INHOUSE_STATUS_SELECT_OPTIONS[row.key];
-            const selectedOption = options.find((option) => option.value === row.status) ?? null;
-            const isDropdownOpen = openInhouseStatusTrack === row.key;
-            const isDisabled = savingInhouseStatusTrack !== null;
+            const selectedValue = normalizeInhouseStatusForSelect(row.key, row.status);
+            const selectedOption = options.find((option) => option.value === selectedValue) ?? null;
+            const serviceLocked = inhouseServiceStatusLocked(row.status);
+            const isDropdownOpen = inhouseMenuAnchor?.track === row.key;
+            const isDisabled = savingInhouseStatusTrack !== null || serviceLocked;
+            const stageKey = inhouseServiceStageKey(row.status);
+            const stageLabel = selectedOption?.label ?? 'Not set';
+
             return (
-              <div key={row.key} className="inhouse-service-card relative rounded-xl">
-                <span className={cn('absolute inset-y-0 left-0 w-1 rounded-l-xl', accent.stripe)} aria-hidden />
-                <div className="p-4 pl-5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className={cn('h-2 w-2 rounded-full', accent.dot)} aria-hidden />
-                      <p className="text-[13px] font-semibold text-fg">{row.label}</p>
-                    </div>
+              <article
+                key={row.key}
+                className="inhouse-service-card"
+                data-stage={stageKey}
+              >
+                <div className="inhouse-service-card__inner">
+                  <header className="inhouse-service-card__header">
+                    <p className="inhouse-service-card__title">{row.label}</p>
                     <span
-                      className={cn(
-                        'inhouse-status-pill inline-flex shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize',
-                        statusPillClass(row.status),
-                      )}
-                    >
-                      {row.status ? formatErpOrderStatus(row.status) : 'Not linked'}
-                    </span>
-                  </div>
+                      className={cn('inhouse-service-card__indicator', INHOUSE_TRACK_INDICATOR[row.key])}
+                      data-stage={stageKey}
+                      title={stageLabel}
+                      aria-hidden
+                    />
+                  </header>
 
-                  <div className="relative mt-3">
-                    <button
-                      type="button"
-                      disabled={isDisabled}
-                      onClick={() => setOpenInhouseStatusTrack(isDropdownOpen ? null : row.key)}
-                      className={cn(
-                        'inhouse-status-trigger flex h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-sm font-semibold transition-all',
-                        isDisabled && 'cursor-not-allowed opacity-60',
-                      )}
-                      data-open={isDropdownOpen ? 'true' : undefined}
-                      aria-haspopup="listbox"
-                      aria-expanded={isDropdownOpen}
-                      aria-label={`${row.label} status`}
-                    >
-                      <span className={selectedOption ? 'truncate' : 'truncate text-muted'}>
-                        {selectedOption?.label ?? 'Select status'}
-                      </span>
-                      <ChevronDown
+                  <div className="inhouse-service-card__control">
+                    <label className="inhouse-service-card__field-label" htmlFor={`inhouse-status-${row.key}`}>
+                      Status
+                    </label>
+                    <div className="relative">
+                      <button
+                        id={`inhouse-status-${row.key}`}
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={(event) => {
+                          if (serviceLocked) return;
+                          if (isDropdownOpen) {
+                            setInhouseMenuAnchor(null);
+                            return;
+                          }
+                          setInhouseMenuAnchor({ track: row.key, el: event.currentTarget });
+                        }}
                         className={cn(
-                          'h-4 w-4 shrink-0 text-muted transition-transform',
-                          isDropdownOpen && 'rotate-180 text-accent',
+                          'inhouse-status-trigger w-full',
+                          isDisabled && 'inhouse-status-trigger--locked',
                         )}
-                        aria-hidden
-                      />
-                    </button>
+                        data-open={isDropdownOpen ? 'true' : undefined}
+                        aria-haspopup="listbox"
+                        aria-expanded={isDropdownOpen}
+                        aria-label={`${row.label} status`}
+                      >
+                        <span className={cn('truncate', !selectedOption && 'text-muted')}>
+                          {stageLabel}
+                        </span>
+                        {!serviceLocked ? (
+                          <ChevronDown
+                            className={cn(
+                              'inhouse-status-trigger__chevron',
+                              isDropdownOpen && 'inhouse-status-trigger__chevron--open',
+                            )}
+                            aria-hidden
+                          />
+                        ) : null}
+                      </button>
 
-                    {isDropdownOpen && !isDisabled ? (
-                      <div
-                        role="listbox"
-                        className="inhouse-status-menu absolute left-0 right-0 z-[999] mt-2 overflow-hidden rounded-xl p-1"
+                      <FloatingPortalMenu
+                        open={isDropdownOpen && !isDisabled}
+                        anchor={isDropdownOpen ? inhouseMenuAnchor?.el ?? null : null}
+                        onClose={() => setInhouseMenuAnchor(null)}
+                        minWidth={240}
+                        estimatedHeight={220}
+                        aria-label={`${row.label} status`}
                       >
                         {options.map((option) => {
-                          const isSelected = option.value === row.status;
+                          const isSelected = option.value === selectedValue;
+                          const optionBlocked = !canSelectInhouseServiceStatus(option.value, row.status);
                           return (
                             <button
                               key={option.value}
                               type="button"
                               role="option"
                               aria-selected={isSelected}
+                              disabled={optionBlocked || isSelected}
+                              title={
+                                optionBlocked
+                                  ? (inhouseServiceStatusSelectionError(option.value, row.status) ?? undefined)
+                                  : undefined
+                              }
                               onClick={() => {
-                                setOpenInhouseStatusTrack(null);
-                                if (option.value === row.status) return;
-                                void saveInhouseStatus(row.key, option.value);
+                                setInhouseMenuAnchor(null);
+                                requestInhouseStatus(row.key, option.value, row.status);
                               }}
-                              className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors"
+                              className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
                               data-selected={isSelected ? 'true' : undefined}
                             >
                               <span>{option.label}</span>
@@ -4324,15 +4716,23 @@ export function OrderInventoryDetailPanel({
                             </button>
                           );
                         })}
-                      </div>
-                    ) : null}
+                      </FloatingPortalMenu>
+                    </div>
                   </div>
 
-                  <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                    {isSaving ? 'Saving status...' : row.activityText}
-                  </p>
+                  <footer className="inhouse-service-card__footer">
+                    {isSaving ? (
+                      <p className="inhouse-service-card__meta">Saving status…</p>
+                    ) : row.activityDetail ? (
+                      <p className="inhouse-service-card__meta">{row.activityDetail}</p>
+                    ) : (
+                      <p className="inhouse-service-card__meta inhouse-service-card__meta--empty">
+                        No status activity recorded yet.
+                      </p>
+                    )}
+                  </footer>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
@@ -4354,15 +4754,13 @@ export function OrderInventoryDetailPanel({
           <div className="min-w-0">
             <p className="label-mono">Rough weight estimate</p>
             {roughSummaryLocked ? (
-              <div className="erp-notice erp-notice--success mt-3">
-                <span className="erp-notice-title">Rough weight locked — sorting complete</span>
-                {roughSummaryLockedLabel ? (
-                  <span>
-                    {' — '}
-                    {roughSummaryLockedLabel}
-                  </span>
-                ) : null}
-              </div>
+              <ErpCardActivityLog
+                variant="milestone"
+                className="mt-3"
+                title="Rough weight locked"
+                badge="Sorting complete"
+                detail={roughSummaryLockedDetail}
+              />
             ) : (
               <p className="mt-1 text-[12px] text-muted">
                   Enter device lines, save, then lock rough weight to complete sorting. If needed, you can also complete
@@ -4766,28 +5164,21 @@ export function OrderInventoryDetailPanel({
           <div className="min-w-0">
             <p className="label-mono">{isMarketplaceView ? 'Laptop summary' : 'Summary Table'}</p>
             {summaryTableLocked ? (
-              <div className="erp-notice erp-notice--success mt-3">
-                <span className="erp-notice-title">Summary table locked</span>
-                {(() => {
-                  const audit = parseSummaryTableAudit(inventoryDetail as Record<string, unknown>);
-                  const when = formatServicesSelectionUpdatedAt(audit.lockedAt);
-                  const who = audit.lockedByName?.trim();
-                  if (!when) return null;
-                  return (
-                    <span>
-                      {who ? (
-                        <>
-                          {' — '}by <span className="font-medium text-fg">{who}</span>
-                        </>
-                      ) : null}{' '}
-                      on <span className="font-medium text-fg">{when}</span>
-                    </span>
-                  );
-                })()}
-              </div>
+              <ErpCardActivityLog
+                variant="milestone"
+                className="mt-3"
+                title="Summary table locked"
+                badge="ITAD serialization"
+                detail={summaryTableLockedDetail}
+              />
             ) : null}
             {summaryLockError ? (
-              <p className="erp-notice erp-notice--error mt-3">{summaryLockError}</p>
+              <ErpCardActivityLog
+                variant="error"
+                className="mt-3"
+                title="Could not lock summary table"
+                message={summaryLockError}
+              />
             ) : null}
             {summaryTableLocked &&
             !inboundIsSummaryOnly &&
@@ -5545,15 +5936,19 @@ export function OrderInventoryDetailPanel({
                       {isSummaryColumnVisible('data_wipe_calendar') ? (
                         <Td>
                           {isEditing ? (
-                            <input
-                              type="date"
-                              className="input-surface w-[140px]"
+                            <MdyDatePicker
                               value={normalizeWipeCalendarValue(s.data_wipe_calendar)}
-                              onChange={(e) =>
+                              onChange={(iso) =>
                                 patchDeviceSummary(row.deviceId, row.summaryIdx, {
-                                  data_wipe_calendar: normalizeWipeCalendarValue(e.target.value),
+                                  data_wipe_calendar: iso,
                                 })
                               }
+                              minIso={minDateIso()}
+                              maxIso={MAX_DATE_ISO}
+                              size="compact"
+                              className="w-[140px]"
+                              placeholder="MM/DD/YYYY"
+                              aria-label="Wipe date"
                             />
                           ) : (
                             formatSummaryWipeDate(s.data_wipe_calendar)
@@ -5809,16 +6204,20 @@ export function OrderInventoryDetailPanel({
 
             <label className="block">
               <span className="label-mono">Wipe Date</span>
-              <input
-                type="date"
-                className="input-surface mt-1 w-full"
-                value={normalizeWipeCalendarValue(summaryRowModalDraft.data_wipe_calendar)}
-                onChange={(event) =>
-                  patchSummaryRowModalDraft({
-                    data_wipe_calendar: normalizeWipeCalendarValue(event.target.value),
-                  })
-                }
-              />
+              <div className="mt-1">
+                <MdyDatePicker
+                  value={normalizeWipeCalendarValue(summaryRowModalDraft.data_wipe_calendar)}
+                  onChange={(iso) =>
+                    patchSummaryRowModalDraft({
+                      data_wipe_calendar: iso,
+                    })
+                  }
+                  minIso={minDateIso()}
+                  maxIso={MAX_DATE_ISO}
+                  placeholder="MM/DD/YYYY"
+                  aria-label="Wipe date"
+                />
+              </div>
             </label>
 
             <label className="block">
@@ -5861,6 +6260,51 @@ export function OrderInventoryDetailPanel({
             </button>
           </div>
         </ModalFrame>
+      ) : null}
+      {inboundCompleteConfirmOpen ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div
+            role="alertdialog"
+            aria-labelledby="inbound-complete-confirm-title"
+            aria-describedby="inbound-complete-confirm-desc"
+          >
+            <p id="inbound-complete-confirm-title" className="text-base font-semibold text-primary">
+              Mark sorting complete?
+            </p>
+            <div id="inbound-complete-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
+              <p>
+                The order will move to <span className="font-semibold text-primary">Sorting Complete</span> and rough
+                weight will be locked. Locked rough weight cannot be edited afterward.
+              </p>
+              <p>
+                The summary table is not changed by this action. Lock the summary table separately when serialization
+                data is ready for ITAD processing.
+              </p>
+            </div>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => setInboundCompleteConfirmOpen(false)}
+                disabled={isSavingRoughLock || savingInboundProcessingStatus}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void confirmInboundSortingComplete()}
+                disabled={isSavingRoughLock || savingInboundProcessingStatus}
+              >
+                {isSavingRoughLock || savingInboundProcessingStatus ? 'Saving...' : 'Mark complete and lock rough weight'}
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
       ) : null}
       {roughLockConfirmOpen ? (
         <ModalFrameSplit
@@ -5938,18 +6382,26 @@ export function OrderInventoryDetailPanel({
           shellZClass="z-[56]"
           panelClassName="max-w-md p-6 shadow-xl"
         >
-          <div role="alertdialog" aria-labelledby="services-lock-confirm-title">
+          <div role="alertdialog" aria-labelledby="services-lock-confirm-title" aria-describedby="services-lock-confirm-desc">
             <p id="services-lock-confirm-title" className="text-base font-semibold text-primary">
-              Lock services?
+              Lock service selections?
             </p>
-            <p className="mt-2 text-sm text-secondary">
-              After locking, services and inbound asset processing services cannot be edited. The order will move to
-              Sorting In Progress and rough weight entry will be enabled
-              {selectedSerializationServices.includes(SUMMARY_ONLY_SERIALIZATION_SERVICE)
-                ? ' (Summary Only — no summary table).'
-                : ' (including summary table when applicable).'}{' '}
-              Are you sure?
-            </p>
+            <div id="services-lock-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
+              <p>
+                This locks ITAD services and inbound asset processing options for this order. You will not be able to
+                change them afterward.
+              </p>
+              <p>
+                Inbound workflow status is not updated automatically (for example, it can remain at Dock Received).
+                Change status when ready in <span className="font-medium text-fg">Inbound asset processing</span>.
+              </p>
+              <p>
+                Sorting will be enabled
+                {selectedSerializationServices.includes(SUMMARY_ONLY_SERIALIZATION_SERVICE)
+                  ? ', including rough weight entry. A summary table is not used for Summary Only orders.'
+                  : ', including rough weight and the summary table.'}
+              </p>
+            </div>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
                 type="button"
@@ -5957,7 +6409,7 @@ export function OrderInventoryDetailPanel({
                 onClick={() => setServicesLockConfirmOpen(false)}
                 disabled={isLockingServicesSelection}
               >
-                No
+                Cancel
               </button>
               <button
                 type="button"
@@ -5965,7 +6417,7 @@ export function OrderInventoryDetailPanel({
                 onClick={() => void lockServicesSelection()}
                 disabled={isLockingServicesSelection}
               >
-                {isLockingServicesSelection ? 'Locking...' : 'Yes, lock'}
+                {isLockingServicesSelection ? 'Locking...' : 'Lock services'}
               </button>
             </div>
           </div>
@@ -6227,8 +6679,11 @@ function InfoRow({
 }
 
 function formatDate(input: string) {
+  if (!input) return '—';
+  if (isIsoDate(input)) return formatIsoAsMdy(input);
   try {
     const d = new Date(input);
+    if (!Number.isFinite(d.getTime())) return input;
     return d.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
   } catch {
     return input;

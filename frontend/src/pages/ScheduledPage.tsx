@@ -14,6 +14,7 @@ import {
   Th,
 } from '@/src/components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
+import { sortCompaniesNewestFirst, sortOrdersNewestFirst } from '@/src/lib/sortByRecency';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
@@ -77,7 +78,7 @@ function mergeOrderIntoCompanies(companies: Company[], orderData: any, companyDa
 
   const companyIndex = companies.findIndex((company) => company.id === companyId);
   if (companyIndex < 0) {
-    return [...companies, hydratedCompany];
+    return sortCompaniesNewestFirst([...companies, { ...hydratedCompany, orders: sortOrdersNewestFirst(hydratedCompany.orders) }]);
   }
 
   const existingCompany = companies[companyIndex];
@@ -89,8 +90,12 @@ function mergeOrderIntoCompanies(companies: Company[], orderData: any, companyDa
           index === orderIndex ? { ...order, ...hydratedOrder } : order,
         );
 
-  return companies.map((company, index) =>
-    index === companyIndex ? { ...company, ...hydratedCompany, orders: nextOrders } : company,
+  return sortCompaniesNewestFirst(
+    companies.map((company, index) =>
+      index === companyIndex
+        ? { ...company, ...hydratedCompany, orders: sortOrdersNewestFirst(nextOrders) }
+        : company,
+    ),
   );
 }
 
@@ -199,8 +204,10 @@ export default function ScheduledPage({
 
   const rows = useMemo(
     () =>
-      companies.flatMap((company: any) =>
-        (company.orders ?? []).map((order: any) => buildOrderRow(order, company)),
+      sortOrdersNewestFirst(
+        companies.flatMap((company: any) =>
+          (company.orders ?? []).map((order: any) => buildOrderRow(order, company)),
+        ),
       ),
     [companies],
   );
@@ -379,22 +386,34 @@ export default function ScheduledPage({
             return mergeOrderSavedPatch(prev, enrichedPatch);
           });
           setCompanies((prev) =>
-            prev.map((company) => {
-              if (!company.orders.some((order) => order.id === orderId)) return company;
-              const withSavedOrder = {
-                ...company,
-                orders: company.orders.map((order) =>
-                  order.id === orderId ? mergeOrderSavedPatch(order, enrichedPatch) : order,
-                ),
-              };
-              return manager ? applyAccountManagerToCompany(withSavedOrder, manager) : withSavedOrder;
-            }),
+            sortCompaniesNewestFirst(
+              prev.map((company) => {
+                if (!company.orders.some((order) => order.id === orderId)) return company;
+                const withSavedOrder = {
+                  ...company,
+                  orders: sortOrdersNewestFirst(
+                    company.orders.map((order) =>
+                      order.id === orderId ? mergeOrderSavedPatch(order, enrichedPatch) : order,
+                    ),
+                  ),
+                };
+                return manager ? applyAccountManagerToCompany(withSavedOrder, manager) : withSavedOrder;
+              }),
+            ),
           );
         }}
         onCompanyUpdated={(updated) => {
           const manager = String(updated.project_manager ?? '').trim();
           const nextCompany = manager ? applyAccountManagerToCompany(updated, manager) : updated;
-          setCompanies((prev) => prev.map((company) => (company.id === nextCompany.id ? nextCompany : company)));
+          setCompanies((prev) =>
+            sortCompaniesNewestFirst(
+              prev.map((company) =>
+                company.id === nextCompany.id
+                  ? { ...nextCompany, orders: sortOrdersNewestFirst(nextCompany.orders ?? []) }
+                  : company,
+              ),
+            ),
+          );
         }}
       />
     );

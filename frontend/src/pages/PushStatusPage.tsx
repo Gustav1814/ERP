@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Clock, Play, RefreshCcw } from 'lucide-rea
 import { leadPushRecords, type PushState } from '../data/pushStatus';
 import { Card, Dot, KpiTile, PageHeader, PaginationBar, Pill, TableShell, Td, Th } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
+import { compareByDateFieldsNewestFirst } from '@/src/lib/sortByRecency';
 
 const stateTone = (s: PushState) => {
   if (s === 'pushed') return 'emerald' as const;
@@ -27,10 +28,12 @@ const STATE_NODES: { key: PushState; label: string; helper: string; tone: 'neutr
 export default function PushStatusPage() {
   const [filter, setFilter] = useState<'all' | PushState>('all');
 
-  const list = useMemo(
-    () => (filter === 'all' ? leadPushRecords : leadPushRecords.filter((r) => r.erp_push_status === filter)),
-    [filter],
-  );
+  const list = useMemo(() => {
+    const base = filter === 'all' ? leadPushRecords : leadPushRecords.filter((r) => r.erp_push_status === filter);
+    return [...base].sort((a, b) =>
+      compareByDateFieldsNewestFirst(a, b, ['erp_pushed_at', 'queued_at']),
+    );
+  }, [filter]);
   const {
     page,
     setPage,
