@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
 import { DEFAULT_PAGE_SIZE, parsePaginationMeta, useClientPagination, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
 import { fetchJson, fetchWithFallback } from '../lib/api';
-import { formatPermissionLabel } from '@/src/lib/erpPermissions';
+import { formatPermissionLabel, normalizeRolePermissionsForEditor, roleEditorPermissionCatalog } from '@/src/lib/erpPermissions';
 
 type AdminUser = {
   id: number;
@@ -302,7 +302,7 @@ export default function UserManagementPage() {
     if (sessionAccess?.roles?.includes(r.name)) return;
     setEditingRoleId(id);
     setRoleName(r.name ?? '');
-    setRolePermissions(Array.isArray(r.permissions) ? r.permissions : []);
+    setRolePermissions(normalizeRolePermissionsForEditor(Array.isArray(r.permissions) ? r.permissions : []));
     setRoleModalOpen(true);
   };
 
@@ -326,7 +326,7 @@ export default function UserManagementPage() {
     const res = await fetchWithFallback(creating ? '/api/v1/admin/roles' : `/api/v1/admin/roles/${editingRoleId}`, {
       method: creating ? 'POST' : 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, permissions: rolePermissions }),
+      body: JSON.stringify({ name, permissions: normalizeRolePermissionsForEditor(rolePermissions) }),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -718,7 +718,7 @@ export default function UserManagementPage() {
               </div>
 
               <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {rolesIndex.permissions
+                {roleEditorPermissionCatalog(rolesIndex.permissions)
                   .filter((p) => {
                     const q = permSearch.trim().toLowerCase();
                     if (!q) return true;

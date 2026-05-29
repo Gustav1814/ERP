@@ -39,6 +39,7 @@ import {
 } from '@/src/lib/inhouseNav';
 import { orderMatchesInhouseQueue } from '@/src/lib/inhouseOrders';
 import {
+  canCreateOrder,
   canUpdatePageStatus,
   itadServiceNavIdForService,
   readStoredPermissions,
@@ -342,6 +343,7 @@ export default function OrdersPage({
   const canUpdateActiveStatus = statusUpdateNavId
     ? canUpdatePageStatus(readStoredPermissions(), statusUpdateNavId)
     : true;
+  const canCreateNewOrder = canCreateOrder(readStoredPermissions());
   // When the user lacks update-status permission for this queue, fall back to view-only (open full order).
   const effectiveSkipStatusDialog = skipStatusDialog || !canUpdateActiveStatus;
   const queueStatusFilter = inhouseQueue ? null : queueNavId ? queueStatusFilterForNav(queueNavId) : null;
@@ -693,6 +695,7 @@ export default function OrdersPage({
   };
 
   const handleCreateOrder = async () => {
+    if (!canCreateNewOrder) return;
     setCreateError('');
 
     if (!orderForm.source_order_id.trim()) {
@@ -948,7 +951,7 @@ export default function OrdersPage({
       {afterDockMetrics ? <div className="space-y-4">{afterDockMetrics}</div> : null}
 
       {/* Create Order Modal */}
-      {isCreateModalOpen && (
+      {isCreateModalOpen && canCreateNewOrder && (
         <ModalFrame
           onBackdropClick={() => { setIsCreateModalOpen(false); resetCreateForm(); }}
           panelClassName="max-w-3xl"
@@ -1208,7 +1211,7 @@ export default function OrdersPage({
                 </button>
               </div>
             ) : null}
-            {!isQueueWorkflowNav(queueNavId) && !marketplaceMode ? (
+            {!isQueueWorkflowNav(queueNavId) && !marketplaceMode && canCreateNewOrder ? (
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(true)}

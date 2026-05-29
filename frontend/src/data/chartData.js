@@ -1,12 +1,12 @@
 export const navItems = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'companies', label: 'Companies' },
-  { id: 'orders', label: 'Orders' },
+  { id: 'dashboard', label: 'Dashboard', requireAnyPermission: ['dashboard.view'] },
+  { id: 'companies', label: 'Companies', requireAnyPermission: ['companies.view'] },
+  { id: 'orders', label: 'Orders', requireAnyPermission: ['orders.view'] },
   { id: 'marketplace', label: 'Marketplace' },
   { id: 'users', label: 'User Management', requireAnyPermission: ['users.manage', 'roles.manage'] },
   { id: 'activity', label: 'Activity Logs', requireAnyPermission: ['auditlogs.view'] },
   // { id: 'calendar', label: 'Calendar' },
-  { id: 'settings', label: 'Settings' },
+  { id: 'settings', label: 'Settings', requireAnyPermission: ['settings.view', 'settings.manage'] },
 ];
 
 export const kpiCards = [

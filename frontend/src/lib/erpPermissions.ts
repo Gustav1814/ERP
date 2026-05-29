@@ -7,20 +7,74 @@ export const ORDER_DETAIL_SECTIONS = [
   { id: 'services', view: 'orders.detail.services.view', edit: 'orders.detail.services.edit' },
   { id: 'certificates', view: 'orders.detail.certificates.view', edit: 'orders.detail.certificates.edit' },
   { id: 'itad', view: 'orders.detail.itad.view', edit: 'orders.detail.itad.edit' },
-  { id: 'sorting', view: 'orders.detail.sorting.view', edit: 'orders.detail.sorting.edit' },
-  { id: 'summary', view: 'orders.detail.summary.view', edit: 'orders.detail.summary.edit' },
+  { id: 'rough_weight', view: 'orders.detail.rough_weight.view', edit: 'orders.detail.rough_weight.edit' },
+  { id: 'summary_table', view: 'orders.detail.summary_table.view', edit: 'orders.detail.summary_table.edit' },
 ] as const;
 
 export type OrderDetailSectionId = (typeof ORDER_DETAIL_SECTIONS)[number]['id'];
+
+/** Legacy permission names kept for roles not yet migrated. */
+const ORDER_DETAIL_LEGACY_ALIASES: Partial<
+  Record<OrderDetailSectionId, { view?: string; edit?: string }>
+> = {
+  rough_weight: {
+    view: 'orders.detail.sorting.view',
+    edit: 'orders.detail.sorting.edit',
+  },
+  summary_table: {
+    view: 'orders.detail.summary.view',
+    edit: 'orders.detail.summary.edit',
+  },
+};
+
+/** Superseded by rough_weight / summary_table; hidden from role editor UI. */
+export const HIDDEN_LEGACY_ROLE_PERMISSIONS = new Set([
+  'orders.detail.sorting.view',
+  'orders.detail.sorting.edit',
+  'orders.detail.summary.view',
+  'orders.detail.summary.edit',
+]);
+
+/** Drop legacy duplicates when the replacement permission is already assigned. */
+export function normalizeRolePermissionsForEditor(permissions: string[]): string[] {
+  const set = new Set(permissions);
+  if (set.has('orders.detail.rough_weight.view')) {
+    set.delete('orders.detail.sorting.view');
+  }
+  if (set.has('orders.detail.rough_weight.edit')) {
+    set.delete('orders.detail.sorting.edit');
+  }
+  if (set.has('orders.detail.summary_table.view')) {
+    set.delete('orders.detail.summary.view');
+  }
+  if (set.has('orders.detail.summary_table.edit')) {
+    set.delete('orders.detail.summary.edit');
+  }
+  return [...set];
+}
+
+/** Permissions shown in the role editor catalog (excludes hidden legacy names). */
+export function roleEditorPermissionCatalog(permissions: string[]): string[] {
+  return permissions.filter((p) => !HIDDEN_LEGACY_ROLE_PERMISSIONS.has(p));
+}
 
 export const ERP_NAV_PERMISSIONS = {
   serializationView: 'serialization.view',
   inboundView: 'inbound.view',
   inhouseView: 'inhouse.view',
   ordersView: 'orders.view',
+  ordersCreate: 'orders.create',
   ordersEdit: 'orders.edit',
   uploadCertificates: 'orders.upload_certificates',
 } as const;
+
+/** True when the user may create a new order (New Order button / POST /orders). */
+export function canCreateOrder(permissions: string[]): boolean {
+  return (
+    permissions.includes(ERP_NAV_PERMISSIONS.ordersCreate) ||
+    permissions.includes(ERP_NAV_PERMISSIONS.ordersEdit)
+  );
+}
 
 const AUTH_ME_STORAGE_KEY = 'erp_auth_me';
 
@@ -42,15 +96,21 @@ function sectionDef(section: OrderDetailSectionId) {
 
 export function canViewOrderDetailSection(permissions: string[], section: OrderDetailSectionId): boolean {
   const { view } = sectionDef(section);
-  return permissions.includes(view);
+  const legacyView = ORDER_DETAIL_LEGACY_ALIASES[section]?.view;
+  return (
+    permissions.includes(view) || (legacyView != null && permissions.includes(legacyView))
+  );
 }
 
 export function canEditOrderDetailSection(permissions: string[], section: OrderDetailSectionId): boolean {
   const { edit } = sectionDef(section);
+  const legacyEdit = ORDER_DETAIL_LEGACY_ALIASES[section]?.edit;
   if (section === 'certificates' && permissions.includes(ERP_NAV_PERMISSIONS.uploadCertificates)) {
     return true;
   }
-  return permissions.includes(edit);
+  return (
+    permissions.includes(edit) || (legacyEdit != null && permissions.includes(legacyEdit))
+  );
 }
 
 export function orderDetailAccess(permissions: string[]) {
@@ -166,9 +226,39 @@ export function canUpdateStatus(permissions: string[], status: string): boolean 
   return canUpdatePageStatus(permissions, navId);
 }
 
+/** Maps inbound asset processing stage values to workflow status keys. */
+export function inboundStageToWorkflowStatus(stage: string): string {
+  if (stage === 'dock_received') return 'scheduled';
+  return stage;
+}
+
+/** Order detail inbound stage dropdown — leaf update permission or section edit. */
+export function canUpdateInboundProcessingStage(permissions: string[], stage: string): boolean {
+  if (canEditOrderDetailSection(permissions, 'inbound')) return true;
+  return canUpdateStatus(permissions, inboundStageToWorkflowStatus(stage));
+}
+
+export function canUpdateAnyInboundProcessingStatus(permissions: string[]): boolean {
+  if (canEditOrderDetailSection(permissions, 'inbound')) return true;
+  return SIDEBAR_PAGES.some(
+    (page) => INBOUND_PAGE_NAV_IDS.has(page.navId) && canUpdatePageStatus(permissions, page.navId),
+  );
+}
+
+/** Order detail ITAD track dropdown — leaf update permission or section edit. */
+export function canUpdateInhouseTrackStatus(
+  permissions: string[],
+  track: 'data_wipe' | 'physical_destruction' | 'buyback',
+): boolean {
+  if (canEditOrderDetailSection(permissions, 'itad')) return true;
+  const navId = itadServiceNavIdForService(track);
+  return navId ? canUpdatePageStatus(permissions, navId) : false;
+}
+
 const PERMISSION_ACTION_LABELS: Record<string, string> = {
   view: 'View',
   edit: 'Edit',
+  create: 'Create',
   update: 'Update status',
   manage: 'Manage',
   upload_certificates: 'Upload certificates',
@@ -193,8 +283,10 @@ const PERMISSION_RESOURCE_LABELS: Record<string, string> = {
   'orders.detail.services': 'Order Detail · Services',
   'orders.detail.certificates': 'Order Detail · Certificates',
   'orders.detail.itad': 'Order Detail · ITAD',
-  'orders.detail.sorting': 'Order Detail · Sorting',
-  'orders.detail.summary': 'Order Detail · Summary',
+  'orders.detail.rough_weight': 'Order Detail · Rough Weight Estimate',
+  'orders.detail.summary_table': 'Order Detail · Summary Table',
+  'orders.detail.sorting': 'Order Detail · Rough Weight Estimate',
+  'orders.detail.summary': 'Order Detail · Summary Table',
   'inbound.dock_received': 'Inbound · Dock Received',
   'inbound.pending': 'Inbound · Pending Processing',
   'inbound.sorting_in_progress': 'Inbound · Sorting In Progress',

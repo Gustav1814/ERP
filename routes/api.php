@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
 use App\Http\Controllers\Api\Crm\PickupByOptionController;
 use App\Http\Controllers\Api\Crm\ServiceCatalogController;
+use App\Permissions\ErpOrderDetailEditPermissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -80,11 +81,15 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
         Route::get('/orders/{order}/pickup-photos/{photoIndex}/link', [OrderIngestController::class, 'pickupPhotoLink']);
     });
-    Route::middleware('permission:orders.edit,sanctum')->group(function () {
+    Route::middleware('permission:orders.create|orders.edit,sanctum')->group(function () {
         Route::post('/orders', [OrderIngestController::class, 'store']);
+    });
+    Route::middleware('permission:orders.edit,sanctum')->group(function () {
         Route::post('/orders/{order}/push-marketplace', [OrderIngestController::class, 'pushToMarketplace']);
-        Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
         Route::delete('/orders/{order}', [OrderIngestController::class, 'destroy']);
+    });
+    Route::middleware(ErpOrderDetailEditPermissions::orderPatchMiddleware())->group(function () {
+        Route::patch('/orders/{order}', [OrderIngestController::class, 'update']);
     });
     Route::middleware('permission:orders.edit|orders.upload_certificates,sanctum')->group(function () {
         Route::post('/orders/{order}/certificates/presign', [OrderIngestController::class, 'presignCertificateUploads']);
@@ -97,10 +102,12 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
             ->whereNumber('photoIndex');
     });
 
+    // Read-only catalog data used across order detail (not limited to Settings page access).
+    Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
+
     // Settings (CRM options used in ERP)
     Route::middleware('permission:settings.view,sanctum')->group(function () {
         Route::get('/settings/services', [ServiceCatalogController::class, 'index']);
-        Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
         Route::get('/settings/pickup-by', [PickupByOptionController::class, 'index']);
         Route::get('/settings/next-steps', [NextStepOptionController::class, 'index']);
         Route::get('/settings/industry-types', [IndustryTypeController::class, 'index']);

@@ -23,6 +23,7 @@ class RbacSeeder extends Seeder
             'companies.view',
             'companies.edit',
             'orders.view',
+            'orders.create',
             'orders.edit',
             'orders.upload_certificates',
             'orders.detail.contact.view',
@@ -39,6 +40,10 @@ class RbacSeeder extends Seeder
             'orders.detail.certificates.edit',
             'orders.detail.itad.view',
             'orders.detail.itad.edit',
+            'orders.detail.rough_weight.view',
+            'orders.detail.rough_weight.edit',
+            'orders.detail.summary_table.view',
+            'orders.detail.summary_table.edit',
             'orders.detail.sorting.view',
             'orders.detail.sorting.edit',
             'orders.detail.summary.view',
@@ -89,6 +94,23 @@ class RbacSeeder extends Seeder
             'dashboard.view',
             'companies.view',
             'orders.view',
+        ])->get());
+
+        $roughWeight = Role::query()->firstOrCreate(['name' => 'Rough Weight', 'guard_name' => 'sanctum']);
+        $roughWeight->syncPermissions(Permission::query()->whereIn('name', [
+            'orders.view',
+            'orders.detail.services.view',
+            'orders.detail.rough_weight.view',
+            'orders.detail.rough_weight.edit',
+        ])->get());
+
+        $summaryTable = Role::query()->firstOrCreate(['name' => 'Summary Table', 'guard_name' => 'sanctum']);
+        $summaryTable->syncPermissions(Permission::query()->whereIn('name', [
+            'orders.view',
+            'orders.detail.services.view',
+            'orders.detail.rough_weight.view',
+            'orders.detail.summary_table.view',
+            'orders.detail.summary_table.edit',
         ])->get());
 
         $seedEmail = strtolower((string) (env('ERP_SUPERADMIN_EMAIL') ?: 'shah@mobiwhiz.com'));

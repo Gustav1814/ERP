@@ -30,6 +30,7 @@ import {
   computeVolumeLbsFromOrderPayload,
 } from '@/src/lib/orderInventoryVolume';
 import { enrichOrderSavedPatch, mergeOrderSavedPatch } from '@/src/lib/orderSavedPatchMerge';
+import { readStoredPermissions } from '@/src/lib/erpPermissions';
 
 /** Pickup row in forms; `id` must be sent on save so the API updates existing rows (orders reference those ids). */
 type PickupAddressFormRow = {
@@ -91,6 +92,7 @@ function getCompanyOverallVolumeLbs(company: Company, weights: Map<string, numbe
 }
 
 export default function CompaniesPage({ showDeleteColumn = false }: { showDeleteColumn?: boolean } = {}) {
+  const canEditCompany = readStoredPermissions().includes('companies.edit');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const { companies: companiesData, companiesLoaded, setCompanies: setCompaniesData } = useCompaniesSync();
@@ -343,7 +345,7 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
                 <Th>Volume (lbs)</Th>
                 <Th>Created</Th>
                 <Th className="w-10" align="right" />
-                {showDeleteColumn && <Th className="w-10" align="right" />}
+                {showDeleteColumn && canEditCompany && <Th className="w-10" align="right" />}
               </tr>
             </thead>
             <tbody>
@@ -430,7 +432,7 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
                       <Td align="right" className="pr-5">
                         <ChevronRight size={16} className="text-muted/60 transition-colors group-hover:text-accent" />
                       </Td>
-                      {showDeleteColumn && (
+                      {showDeleteColumn && canEditCompany && (
                         <Td align="right" className="pr-3">
                           <button
                             type="button"
@@ -513,6 +515,7 @@ function CompanyDetail({
   onCompanyUpdated: (company: Company) => void;
   onOpenOrder: (orderId: number) => void;
 }) {
+  const canEditCompany = readStoredPermissions().includes('companies.edit');
   const { inventoryWeightByType, industryTypeNames, accountManagerNames } = useCrmSharedData();
   const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
   const billingAddresses = billingAddress ? [billingAddress] : [];
@@ -841,6 +844,7 @@ function CompanyDetail({
           </div>
         </div>
 
+        {canEditCompany ? (
         <div className="flex items-center gap-2">
           <button
             className="btn-secondary px-4 py-2 text-sm"
@@ -852,9 +856,10 @@ function CompanyDetail({
             {isEditing ? 'Close Company Edit' : 'Edit Company'}
           </button>
         </div>
+        ) : null}
       </div>
 
-      {isEditing ? (
+      {canEditCompany && isEditing ? (
         <div className="glass-card p-6">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -1027,6 +1032,7 @@ function CompanyDetail({
               <Building2 size={14} className="text-accent" />
               <p className="label-mono">Account Attributes</p>
             </div>
+            {canEditCompany ? (
             <button
               type="button"
               className="btn-secondary px-3 py-1.5 text-xs"
@@ -1037,6 +1043,7 @@ function CompanyDetail({
             >
               Edit Account Attributes
             </button>
+            ) : null}
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1050,7 +1057,7 @@ function CompanyDetail({
         </div>
       </div>
 
-      {isEditingAttributes ? (
+      {canEditCompany && isEditingAttributes ? (
         <ModalFrame panelClassName="max-w-2xl p-6">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -1110,22 +1117,30 @@ function CompanyDetail({
         <AddressCard
           title="Billing Address"
           addresses={billingAddresses}
-          onEdit={() => {
-            setBillingEditError('');
-            setIsEditingBillingAddress(true);
-          }}
+          onEdit={
+            canEditCompany
+              ? () => {
+                  setBillingEditError('');
+                  setIsEditingBillingAddress(true);
+                }
+              : undefined
+          }
         />
         <LastPickupAddressCard
           addresses={lastPickupAddresses}
           onView={() => setIsPickupAddressesModalOpen(true)}
-          onEdit={() => {
-            setPickupEditError('');
-            setIsEditingPickupAddresses(true);
-          }}
+          onEdit={
+            canEditCompany
+              ? () => {
+                  setPickupEditError('');
+                  setIsEditingPickupAddresses(true);
+                }
+              : undefined
+          }
         />
       </div>
 
-      {isEditingBillingAddress ? (
+      {canEditCompany && isEditingBillingAddress ? (
         <ModalFrame panelClassName="max-w-2xl p-6">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -1165,7 +1180,7 @@ function CompanyDetail({
         </ModalFrame>
       ) : null}
 
-      {isEditingPickupAddresses ? (
+      {canEditCompany && isEditingPickupAddresses ? (
         <ModalFrame panelClassName="max-w-3xl p-6">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -1538,7 +1553,7 @@ function LastPickupAddressCard({
 }: {
   addresses: CompanyAddress[];
   onView: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
 }) {
   return (
     <div className="glass-card p-6">
@@ -1548,9 +1563,11 @@ function LastPickupAddressCard({
           <p className="label-mono">Last Pick Up Address</p>
         </div>
         <div className="flex items-center gap-3">
+          {onEdit ? (
           <button type="button" className="text-xs font-semibold text-accent hover:underline" onClick={onEdit}>
             Edit
           </button>
+          ) : null}
           <button type="button" className="text-xs font-semibold text-accent hover:underline" onClick={onView}>
             View
           </button>

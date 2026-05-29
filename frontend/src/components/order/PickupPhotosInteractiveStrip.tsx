@@ -44,6 +44,8 @@ type Props = {
   removingIndex: number | null;
   /** Disables strip clicks and action buttons (e.g. while uploading elsewhere). */
   busy?: boolean;
+  /** When false, hide delete controls (view-only pickup photos). */
+  allowRemove?: boolean;
   onError?: (message: string) => void;
 };
 
@@ -67,6 +69,7 @@ export function PickupPhotosInteractiveStrip({
   onOpenInNewTab,
   removingIndex,
   busy = false,
+  allowRemove = true,
   onError,
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -298,6 +301,7 @@ export function PickupPhotosInteractiveStrip({
                         <Download size={12} aria-hidden />
                         Download
                       </button>
+                      {allowRemove ? (
                       <button
                         type="button"
                         className="inline-flex items-center gap-1.5 rounded-lg border border-rose/40 bg-rose/15 px-2.5 py-1 text-[11px] font-semibold text-rose hover:bg-rose/25 disabled:opacity-50"
@@ -307,6 +311,7 @@ export function PickupPhotosInteractiveStrip({
                         <Trash2 size={12} aria-hidden />
                         {isRemoving ? 'Removing…' : 'Remove'}
                       </button>
+                      ) : null}
                     </div>
                   </div>
                 </div>

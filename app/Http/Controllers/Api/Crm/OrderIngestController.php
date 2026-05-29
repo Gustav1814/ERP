@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\Crm;
 
 use App\Enums\ErpOrderStatus;
+use App\Permissions\ErpOrderDetailEditPermissions;
+use App\Permissions\ErpStatusUpdatePermissions;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Crm\IngestOrderRequest;
 use App\Models\Crm\ErpOrder;
@@ -199,6 +201,11 @@ class OrderIngestController extends Controller
 
         $data = $validator->validated();
 
+        $scopeError = $this->enforceLimitedOrderPatchScope($request, $data);
+        if ($scopeError !== null) {
+            return $scopeError;
+        }
+
         $statusPermissionError = $this->enforceStatusUpdatePermissions($request, $order, $data);
         if ($statusPermissionError !== null) {
             return $statusPermissionError;
@@ -279,12 +286,19 @@ class OrderIngestController extends Controller
         $roughCompleteSerialization = ! empty($data['complete_serialization']);
         $completeSerialization = $roughCompleteSerialization || $lockSummaryTable;
         if ($roughCompleteSerialization) {
-            $roughCandidate = $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []));
-            if (! $this->roughSummaryHasValidLines($roughCandidate)) {
-                return response()->json([
-                    'status' => 'error',
-                    'message' => 'Add at least one complete rough weight line (device type, count, and weight) before completing serialization.',
-                ], 422);
+            $existingInventoryDetailForRough = (array) data_get($order->crm_payload_json, 'inventory_detail', []);
+            $existingRoughNormalized = $this->normalizeRoughSummary((array) ($existingInventoryDetailForRough['rough_summary'] ?? []));
+            $existingRoughLocked = trim((string) ($existingRoughNormalized['locked_at'] ?? '')) !== '';
+            if (! $existingRoughLocked) {
+                $roughCandidate = array_key_exists('rough_summary', $incomingInventoryDetail)
+                    ? $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []))
+                    : $existingRoughNormalized;
+                if (! $this->roughSummaryHasValidLines($roughCandidate)) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Add at least one complete rough weight line (device type, count, and weight) before completing serialization.',
+                    ], 422);
+                }
             }
         }
         if ($lockSummaryTable) {
@@ -1243,6 +1257,86 @@ class OrderIngestController extends Controller
      * Optional ERP pickup fields: digits-only count; weight digits with optional one decimal point (no signs / scientific notation).
      */
     /**
+     * Users with only per-page status permissions may PATCH workflow status fields, not full order edits.
+     */
+    private function enforceLimitedOrderPatchScope(Request $request, array $data): ?\Illuminate\Http\JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || $user->can('orders.edit')) {
+            return null;
+        }
+
+        $allowedTopKeys = [
+            'status',
+            'statuses',
+            'current_statuses',
+            'complete_serialization',
+            'lock_summary_table',
+            'lock_services_selection',
+        ];
+        $allowedInventoryDetailKeys = [];
+
+        $hasPatchAccess = false;
+        foreach (ErpStatusUpdatePermissions::ALL as $permission) {
+            if ($user->can($permission)) {
+                $hasPatchAccess = true;
+                break;
+            }
+        }
+
+        foreach (ErpOrderDetailEditPermissions::ALL as $permission) {
+            if (! $user->can($permission)) {
+                continue;
+            }
+            $hasPatchAccess = true;
+            $allowedTopKeys = array_merge(
+                $allowedTopKeys,
+                ErpOrderDetailEditPermissions::TOP_LEVEL_KEYS[$permission] ?? [],
+            );
+            $allowedInventoryDetailKeys = array_merge(
+                $allowedInventoryDetailKeys,
+                ErpOrderDetailEditPermissions::INVENTORY_DETAIL_KEYS[$permission] ?? [],
+            );
+        }
+
+        if (! $hasPatchAccess) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'You do not have permission to edit this order.',
+            ], 403);
+        }
+
+        $allowedTopKeys = array_values(array_unique($allowedTopKeys));
+        $allowedInventoryDetailKeys = array_values(array_unique($allowedInventoryDetailKeys));
+
+        if ($allowedInventoryDetailKeys !== []) {
+            $allowedTopKeys[] = 'inventory_detail';
+            $allowedTopKeys = array_values(array_unique($allowedTopKeys));
+        }
+
+        if (array_key_exists('inventory_detail', $data)) {
+            $inventoryDetail = (array) $data['inventory_detail'];
+            $extraInventoryKeys = array_diff(array_keys($inventoryDetail), $allowedInventoryDetailKeys);
+            if ($extraInventoryKeys !== []) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'You do not have permission to edit this order. Status updates only.',
+                ], 403);
+            }
+        }
+
+        $extraTopKeys = array_diff(array_keys($data), $allowedTopKeys);
+        if ($extraTopKeys !== []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'You do not have permission to edit this order. Status updates only.',
+            ], 403);
+        }
+
+        return null;
+    }
+
+    /**
      * Maps a workflow status to the per-leaf update permission that owns it.
      */
     private function statusUpdatePermission(string $status): ?string
@@ -1322,22 +1416,34 @@ class OrderIngestController extends Controller
             }
         }
 
-        // ITAD serialization is driven by summary/lock flags rather than a status string.
-        $serializationFlags = ['complete_serialization', 'lock_summary_table', 'lock_services_selection'];
-        foreach ($serializationFlags as $flag) {
-            if (array_key_exists($flag, $data) && (bool) $data[$flag]) {
-                $requiredPermissions['itad.serialization.update'] = true;
-                break;
-            }
+        // Serialization / lock flags map to the owning section or workflow permission.
+        if (! empty($data['lock_services_selection'])) {
+            $requiredPermissions['orders.detail.services.edit'] = true;
         }
-
-        foreach (array_keys($requiredPermissions) as $permission) {
-            if (! $user->can($permission)) {
+        if (! empty($data['lock_summary_table'])) {
+            if (! ErpOrderDetailEditPermissions::userCanEditSummaryTable($user)) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'You do not have permission to update this status.',
                 ], 403);
             }
+        }
+        if (! empty($data['complete_serialization'])) {
+            if (isset($incoming['serialization_completed'])) {
+                $requiredPermissions['inbound.sorting_complete.update'] = true;
+            } else {
+                $requiredPermissions['itad.serialization.update'] = true;
+            }
+        }
+
+        foreach (array_keys($requiredPermissions) as $permission) {
+            if ($user->can('orders.edit') || $user->can($permission)) {
+                continue;
+            }
+            return response()->json([
+                'status' => 'error',
+                'message' => 'You do not have permission to update this status.',
+            ], 403);
         }
 
         return null;

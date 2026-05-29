@@ -79,7 +79,7 @@ import {
 } from './lib/inhouseNav';
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
-import { canViewPage, MARKETPLACE_VIEW_PERMISSION } from './lib/erpPermissions';
+import { canViewPage, ERP_NAV_PERMISSIONS, MARKETPLACE_VIEW_PERMISSION, readStoredPermissions } from './lib/erpPermissions';
 
 const AUTH_FLAG_KEY = 'erp_auth_flag';
 const AUTH_EMAIL_KEY = 'erp_auth_email';
@@ -136,6 +136,64 @@ function resolveActiveNavFromRoute(route) {
     'calendar',
   ]);
   return validRoutes.has(section) ? section : DEFAULT_NAV;
+}
+
+/** First hash route the user is allowed to open (from visible sidebar items). */
+function defaultRouteForUser(visibleNavItems) {
+  for (const item of visibleNavItems) {
+    if (item.id === 'inbound-asset-processing') {
+      const child = item.children?.[0];
+      if (child) {
+        const route = inboundHashRouteForNavId(child.id);
+        if (route) return route;
+      }
+      continue;
+    }
+    if (item.id === 'inhouse-root') {
+      const child = item.children?.[0];
+      if (child) {
+        const svc = parseInhouseServiceFromServiceNavId(child.id);
+        if (svc) return inhouseHashPrefix(svc, 'scheduled');
+      }
+      continue;
+    }
+    return item.id;
+  }
+  return DEFAULT_NAV;
+}
+
+function userCanAccessRoute(route, permissions) {
+  const section = String(route ?? '').split('/')[0];
+  if (!route || route === 'dashboard' || section === 'dashboard') {
+    return permissions.includes('dashboard.view');
+  }
+  if (section === 'companies') {
+    return permissions.includes('companies.view');
+  }
+  if (section === 'orders') {
+    return permissions.includes('orders.view');
+  }
+  if (section === 'marketplace') {
+    return permissions.includes(MARKETPLACE_VIEW_PERMISSION);
+  }
+  if (route === 'serialization' || route.startsWith('serialization/')) {
+    const leafNavId = inboundNavIdFromRoute(route);
+    return !leafNavId || canViewPage(permissions, leafNavId);
+  }
+  if (route === 'inhouse' || route.startsWith('inhouse/')) {
+    const itadServiceNavId = itadServiceNavIdFromRoute(route);
+    return !itadServiceNavId || canViewPage(permissions, itadServiceNavId);
+  }
+  if (section === 'settings') {
+    return permissions.includes('settings.view') || permissions.includes('settings.manage');
+  }
+  if (section === 'users') {
+    return permissions.includes('users.manage') || permissions.includes('roles.manage');
+  }
+  if (section === 'activity') {
+    return permissions.includes('auditlogs.view');
+  }
+  return true;
 }
 
 function getActiveNavFromHash() {
@@ -666,13 +724,20 @@ export default function App() {
   useEffect(() => {
     if (!isAuthenticated) return;
     const route = hashRoute;
+    const fallback = defaultRouteForUser(visibleNavItems);
+
+    if (!userCanAccessRoute(route, userPermissions)) {
+      navigateToRoute(fallback);
+      setHashRoute(fallback);
+      return;
+    }
 
     // Inbound / serialization queue routes: gate by the resolved leaf's view permission.
     if (route === 'serialization' || route.startsWith('serialization/')) {
       const leafNavId = inboundNavIdFromRoute(route);
       if (leafNavId && !canViewPage(userPermissions, leafNavId)) {
-        navigateToRoute(DEFAULT_NAV);
-        setHashRoute(DEFAULT_NAV);
+        navigateToRoute(fallback);
+        setHashRoute(fallback);
         return;
       }
     }
@@ -681,11 +746,21 @@ export default function App() {
     if (route === 'inhouse' || route.startsWith('inhouse/')) {
       const itadServiceNavId = itadServiceNavIdFromRoute(route);
       if (itadServiceNavId && !canViewPage(userPermissions, itadServiceNavId)) {
-        navigateToRoute(DEFAULT_NAV);
-        setHashRoute(DEFAULT_NAV);
+        navigateToRoute(fallback);
+        setHashRoute(fallback);
+        return;
       }
     }
-  }, [isAuthenticated, hashRoute, userPermissions]);
+
+    if (
+      route === 'settings' &&
+      !userPermissions.includes('settings.view') &&
+      !userPermissions.includes('settings.manage')
+    ) {
+      navigateToRoute(fallback);
+      setHashRoute(fallback);
+    }
+  }, [isAuthenticated, hashRoute, userPermissions, visibleNavItems]);
 
   useEffect(() => {
     const handler = () => {
@@ -737,7 +812,9 @@ export default function App() {
       case 'settings':
         return <SettingsPage accentId={accentId} onAccentChange={setAccentId} />;
       default:
-        return <DashboardPage t={t} darkMode={darkMode} />;
+        return userPermissions.includes('dashboard.view') ? (
+          <DashboardPage t={t} darkMode={darkMode} />
+        ) : null;
     }
   };
 
@@ -866,6 +943,7 @@ export default function App() {
 
 function DashboardPage({ t, darkMode }) {
   const { companies, companiesLoaded, refreshCompanies } = useCompaniesSync();
+  const canViewOrders = readStoredPermissions().includes(ERP_NAV_PERMISSIONS.ordersView);
   const [pendingIntakes, setPendingIntakes] = useState([]);
   const [intakeLoading, setIntakeLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -1138,7 +1216,7 @@ function DashboardPage({ t, darkMode }) {
         <IndustryTypesCard t={t} items={dashboardData.industryData} />
       </div>
 
-      {/* ── Recent Orders ── */}
+      {canViewOrders ? (
       <GlassPanel>
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Recent Orders</h3>
@@ -1196,6 +1274,7 @@ function DashboardPage({ t, darkMode }) {
           </table>
         </div>
       </GlassPanel>
+      ) : null}
     </>
   );
 }
