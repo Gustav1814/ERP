@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Spatie\Permission\Models\Permission;
 
 class AuthMeController extends Controller
 {
@@ -16,9 +17,17 @@ class AuthMeController extends Controller
         }
 
         $roles = method_exists($user, 'getRoleNames') ? $user->getRoleNames()->values() : collect();
-        $permissions = method_exists($user, 'getAllPermissions')
-            ? $user->getAllPermissions()->pluck('name')->values()
-            : collect();
+
+        $isSuperAdmin = method_exists($user, 'hasRole')
+            && ($user->hasRole('Super Admin', 'sanctum') || $user->hasRole('Super Admin'));
+
+        if ($isSuperAdmin) {
+            $permissions = Permission::query()->where('guard_name', 'sanctum')->pluck('name')->values();
+        } else {
+            $permissions = method_exists($user, 'getAllPermissions')
+                ? $user->getAllPermissions()->pluck('name')->values()
+                : collect();
+        }
 
         return response()->json([
             'data' => [

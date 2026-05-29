@@ -12,6 +12,8 @@ import {
   isoToLocalDate,
   MAX_DATE_ISO,
   minDateIso,
+  minYear,
+  todayIsoLocal,
 } from '@/src/lib/erpOrderDates';
 
 const WEEKDAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -58,10 +60,10 @@ function monthHasSelectableDay(
 }
 
 function yearOptions(minDate: Date | null, maxDate: Date | null): number[] {
-  const minYear = minDate?.getFullYear() ?? 2000;
+  const floorYear = Math.max(minDate?.getFullYear() ?? minYear(), minYear());
   const maxYear = maxDate?.getFullYear() ?? 2100;
   const years: number[] = [];
-  for (let year = minYear; year <= maxYear; year += 1) {
+  for (let year = floorYear; year <= maxYear; year += 1) {
     years.push(year);
   }
   return years;
@@ -95,8 +97,16 @@ export function MdyDatePicker({
   const [open, setOpen] = useState(false);
   const [menuStyle, setMenuStyle] = useState<ReturnType<typeof computeFloatingMenuRect> | null>(null);
 
+  const effectiveMinIso = useMemo(() => {
+    const floor = minDateIso();
+    if (!minIso || !isIsoDate(minIso)) return floor;
+    return minIso > floor ? minIso : floor;
+  }, [minIso]);
+
   const selectedDate = useMemo(() => (value && isIsoDate(value) ? isoToLocalDate(value) : null), [value]);
-  const [viewMonth, setViewMonth] = useState<Date>(() => selectedDate ?? isoToLocalDate(minIso) ?? new Date());
+  const [viewMonth, setViewMonth] = useState<Date>(
+    () => selectedDate ?? isoToLocalDate(effectiveMinIso) ?? new Date(),
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -151,7 +161,7 @@ export function MdyDatePicker({
     };
   }, [open]);
 
-  const minDate = isoToLocalDate(minIso);
+  const minDate = isoToLocalDate(effectiveMinIso);
   const maxDate = isoToLocalDate(maxIso);
   const viewYear = viewMonth.getFullYear();
   const viewMonthIndex = viewMonth.getMonth();
@@ -166,7 +176,7 @@ export function MdyDatePicker({
 
   const pickDay = (day: Date) => {
     const iso = dateToIsoLocal(day);
-    if (!isIsoWithinBounds(iso, minIso, maxIso)) return;
+    if (!isIsoWithinBounds(iso, effectiveMinIso, maxIso)) return;
     onChange(iso);
     setOpen(false);
   };
@@ -174,9 +184,9 @@ export function MdyDatePicker({
   const setViewYear = (year: number) => {
     setViewMonth((current) => {
       let next = new Date(year, current.getMonth(), 1);
-      if (!monthHasSelectableDay(year, next.getMonth(), minIso, maxIso)) {
+      if (!monthHasSelectableDay(year, next.getMonth(), effectiveMinIso, maxIso)) {
         for (let month = 0; month < 12; month += 1) {
-          if (monthHasSelectableDay(year, month, minIso, maxIso)) {
+          if (monthHasSelectableDay(year, month, effectiveMinIso, maxIso)) {
             next = new Date(year, month, 1);
             break;
           }
@@ -255,7 +265,7 @@ export function MdyDatePicker({
                     onChange={(event) => setViewMonthIndex(Number.parseInt(event.target.value, 10))}
                   >
                     {MONTH_OPTIONS.map(({ value: monthValue, label }) => {
-                      const enabled = monthHasSelectableDay(viewYear, monthValue, minIso, maxIso);
+                      const enabled = monthHasSelectableDay(viewYear, monthValue, effectiveMinIso, maxIso);
                       return (
                         <option key={monthValue} value={monthValue} disabled={!enabled}>
                           {label}
@@ -298,7 +308,7 @@ export function MdyDatePicker({
                   {cells.map((day) => {
                     const iso = dateToIsoLocal(day);
                     const inMonth = day.getMonth() === viewMonth.getMonth();
-                    const selectable = isIsoWithinBounds(iso, minIso, maxIso);
+                    const selectable = isIsoWithinBounds(iso, effectiveMinIso, maxIso);
                     const isSelected = selectedDate ? dateToIsoLocal(selectedDate) === iso : false;
                     const isToday = dateToIsoLocal(new Date()) === iso;
 
@@ -343,8 +353,8 @@ export function MdyDatePicker({
                   type="button"
                   className="text-[11px] font-semibold text-accent hover:underline"
                   onClick={() => {
-                    const today = minDateIso();
-                    if (isIsoWithinBounds(today, minIso, maxIso)) {
+                    const today = todayIsoLocal();
+                    if (isIsoWithinBounds(today, effectiveMinIso, maxIso)) {
                       onChange(today);
                       setOpen(false);
                     }

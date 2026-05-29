@@ -199,6 +199,11 @@ class OrderIngestController extends Controller
 
         $data = $validator->validated();
 
+        $statusPermissionError = $this->enforceStatusUpdatePermissions($request, $order, $data);
+        if ($statusPermissionError !== null) {
+            return $statusPermissionError;
+        }
+
         $pickupDigitsError = $this->validateErpOptionalPickupPlainNumberInputs($request);
         if ($pickupDigitsError !== null) {
             return $pickupDigitsError;
@@ -1237,6 +1242,107 @@ class OrderIngestController extends Controller
     /**
      * Optional ERP pickup fields: digits-only count; weight digits with optional one decimal point (no signs / scientific notation).
      */
+    /**
+     * Maps a workflow status to the per-leaf update permission that owns it.
+     */
+    private function statusUpdatePermission(string $status): ?string
+    {
+        return match (true) {
+            $status === 'scheduled' => 'inbound.dock_received.update',
+            $status === 'serialization_pending' => 'inbound.pending.update',
+            $status === 'serialization_in_progress' => 'inbound.sorting_in_progress.update',
+            $status === 'serialization_completed' => 'inbound.sorting_complete.update',
+            str_starts_with($status, 'data_wipe_') => 'itad.data_wipe.update',
+            str_starts_with($status, 'physical_destruction_') => 'itad.physical_destruction.update',
+            str_starts_with($status, 'buyback_') => 'itad.buyback.update',
+            default => null,
+        };
+    }
+
+    /**
+     * Rejects status changes the user lacks the matching per-leaf `.update` permission for.
+     * Super Admin passes via Gate::before. Only newly added statuses are gated.
+     */
+    private function enforceStatusUpdatePermissions(Request $request, ErpOrder $order, array $data): ?\Illuminate\Http\JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return null;
+        }
+
+        $existing = [];
+        if (is_array($order->current_statuses)) {
+            foreach ($order->current_statuses as $v) {
+                if (is_string($v) && $v !== '') {
+                    $existing[$v] = true;
+                }
+            }
+        }
+        if (is_array($order->statuses)) {
+            foreach ($order->statuses as $v) {
+                if (is_string($v) && $v !== '') {
+                    $existing[$v] = true;
+                }
+            }
+        }
+        if ($order->status) {
+            $cur = $order->status instanceof ErpOrderStatus ? $order->status->value : (string) $order->status;
+            if ($cur !== '') {
+                $existing[$cur] = true;
+            }
+        }
+
+        $incoming = [];
+        if (array_key_exists('current_statuses', $data) && is_array($data['current_statuses'])) {
+            foreach ($data['current_statuses'] as $v) {
+                if (is_string($v) && $v !== '') {
+                    $incoming[$v] = true;
+                }
+            }
+        }
+        if (array_key_exists('statuses', $data) && is_array($data['statuses'])) {
+            foreach ($data['statuses'] as $v) {
+                if (is_string($v) && $v !== '') {
+                    $incoming[$v] = true;
+                }
+            }
+        }
+        if (array_key_exists('status', $data) && is_string($data['status'] ?? null) && $data['status'] !== '') {
+            $incoming[$data['status']] = true;
+        }
+
+        $requiredPermissions = [];
+        foreach (array_keys($incoming) as $status) {
+            if (isset($existing[$status])) {
+                continue;
+            }
+            $permission = $this->statusUpdatePermission($status);
+            if ($permission !== null) {
+                $requiredPermissions[$permission] = true;
+            }
+        }
+
+        // ITAD serialization is driven by summary/lock flags rather than a status string.
+        $serializationFlags = ['complete_serialization', 'lock_summary_table', 'lock_services_selection'];
+        foreach ($serializationFlags as $flag) {
+            if (array_key_exists($flag, $data) && (bool) $data[$flag]) {
+                $requiredPermissions['itad.serialization.update'] = true;
+                break;
+            }
+        }
+
+        foreach (array_keys($requiredPermissions) as $permission) {
+            if (! $user->can($permission)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'You do not have permission to update this status.',
+                ], 403);
+            }
+        }
+
+        return null;
+    }
+
     private function validateErpOptionalPickupPlainNumberInputs(Request $request): ?\Illuminate\Http\JsonResponse
     {
         if ($request->exists('pickup_inbound_count')) {

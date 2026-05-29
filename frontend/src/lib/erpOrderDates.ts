@@ -15,8 +15,14 @@ export function todayIsoLocal(): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+/** Calendar year used as the minimum for all date pickers. */
+export function minYear(): number {
+  return new Date().getFullYear();
+}
+
+/** Earliest selectable date for scheduling pickers: January 1 of the current year. */
 export function minDateIso(): string {
-  return todayIsoLocal();
+  return `${minYear()}-01-01`;
 }
 
 export function minDateDisplay(): string {
@@ -67,4 +73,9 @@ export function orderSchedulingMinIso(): string {
 /** Log filters and historical fields (wipe date, etc.). */
 export function historyMaxIso(): string {
   return todayIsoLocal();
+}
+
+/** `min` attribute for native `<input type="datetime-local">` (current year, local). */
+export function minDateTimeLocalValue(): string {
+  return `${minYear()}-01-01T00:00`;
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
 import { DEFAULT_PAGE_SIZE, parsePaginationMeta, useClientPagination, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
 import { fetchJson, fetchWithFallback } from '../lib/api';
+import { formatPermissionLabel } from '@/src/lib/erpPermissions';
 
 type AdminUser = {
   id: number;
@@ -718,22 +719,35 @@ export default function UserManagementPage() {
 
               <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {rolesIndex.permissions
-                  .filter((p) => p.toLowerCase().includes(permSearch.trim().toLowerCase()))
+                  .filter((p) => {
+                    const q = permSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      p.toLowerCase().includes(q) ||
+                      formatPermissionLabel(p).toLowerCase().includes(q)
+                    );
+                  })
                   .map((p) => {
                     const checked = rolePermissions.includes(p);
                     return (
                       <label
                         key={p}
+                        title={formatPermissionLabel(p)}
                         className={cn(
                           'flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors',
                           checked ? 'border-accent/35 bg-accent/10' : 'border-divider bg-subtle hover:bg-subtle/70',
                         )}
                       >
                         <div className="min-w-0">
-                          <div className={cn('truncate text-sm font-semibold', checked ? 'text-fg' : 'text-fg')}>
+                          <div
+                            title={formatPermissionLabel(p)}
+                            className={cn('truncate text-sm font-semibold', checked ? 'text-fg' : 'text-fg')}
+                          >
+                            {formatPermissionLabel(p)}
+                          </div>
+                          <div title={p} className="truncate text-xs text-muted">
                             {p}
                           </div>
-                          <div className="truncate text-xs text-muted">Allow access to {p.replace('.', ' → ')}</div>
                         </div>
                         <input
                           type="checkbox"

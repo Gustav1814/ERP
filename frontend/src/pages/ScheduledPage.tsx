@@ -31,6 +31,7 @@ import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus, type
 import { flattenErpOrderCurrentStatuses, normalizeErpOrderCurrentStatuses } from '@/src/lib/erpOrderCurrentStatuses';
 import { queuePageDescription, queuePageTitle } from '@/src/lib/queueNav';
 import { orderIsInScheduledQueue, SCHEDULED_QUEUE_NAV_ID } from '@/src/lib/scheduledOrders';
+import { canUpdatePageStatus, readStoredPermissions } from '@/src/lib/erpPermissions';
 import { computeVolumeLbsFromOrderPayload } from '@/src/lib/orderInventoryVolume';
 import {
   buildDockWorkflowMetricsCards,
@@ -188,6 +189,8 @@ export default function ScheduledPage({
   afterDockMetrics?: ReactNode;
 } = {}) {
   const listRoute = hashListRouteProp ?? SCHEDULED_QUEUE_NAV_ID;
+  // Dock Received status updates require the inbound.dock_received.update permission.
+  const canUpdateActiveStatus = canUpdatePageStatus(readStoredPermissions(), 'dock-serialization-scheduled');
   const { companies, setCompanies, companiesLoaded } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
   const [search, setSearch] = useState('');
@@ -317,6 +320,10 @@ export default function ScheduledPage({
 
   const applySerializationStatus = async (nextSerialization: ErpOrderStatus) => {
     if (!statusDialogOrder) return;
+    if (!canUpdateActiveStatus) {
+      setStatusPatchError('You do not have permission to update this status.');
+      return;
+    }
     setStatusPatchSaving(true);
     setStatusPatchError('');
     try {
@@ -494,6 +501,11 @@ export default function ScheduledPage({
               onMonthChange={setCalendarMonth}
               orders={filtered}
               onOrderChipClick={(order) => {
+                if (!canUpdateActiveStatus) {
+                  setSelectedOrderId(order.id);
+                  navigateOrdersHash(order.id, listRoute);
+                  return;
+                }
                 setStatusPatchError('');
                 setStatusDialogOrder(order);
               }}
@@ -539,7 +551,7 @@ export default function ScheduledPage({
                       key={row.id}
                       className="cursor-pointer align-middle transition-colors hover:bg-subtle/60"
                       onClick={() => {
-                        if (embedded) {
+                        if (embedded && canUpdateActiveStatus) {
                           setStatusPatchError('');
                           setStatusDialogOrder(row);
                           return;

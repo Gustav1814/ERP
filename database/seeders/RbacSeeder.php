@@ -25,8 +25,44 @@ class RbacSeeder extends Seeder
             'orders.view',
             'orders.edit',
             'orders.upload_certificates',
+            'orders.detail.contact.view',
+            'orders.detail.contact.edit',
+            'orders.detail.pickup.view',
+            'orders.detail.pickup.edit',
+            'orders.detail.status.view',
+            'orders.detail.status.edit',
+            'orders.detail.inbound.view',
+            'orders.detail.inbound.edit',
+            'orders.detail.services.view',
+            'orders.detail.services.edit',
+            'orders.detail.certificates.view',
+            'orders.detail.certificates.edit',
+            'orders.detail.itad.view',
+            'orders.detail.itad.edit',
+            'orders.detail.sorting.view',
+            'orders.detail.sorting.edit',
+            'orders.detail.summary.view',
+            'orders.detail.summary.edit',
             'serialization.view',
+            'inbound.view',
             'inhouse.view',
+            'inbound.dock_received.view',
+            'inbound.dock_received.update',
+            'inbound.pending.view',
+            'inbound.pending.update',
+            'inbound.sorting_in_progress.view',
+            'inbound.sorting_in_progress.update',
+            'inbound.sorting_complete.view',
+            'inbound.sorting_complete.update',
+            'itad.serialization.view',
+            'itad.serialization.update',
+            'itad.data_wipe.view',
+            'itad.data_wipe.update',
+            'itad.physical_destruction.view',
+            'itad.physical_destruction.update',
+            'itad.buyback.view',
+            'itad.buyback.update',
+            'marketplace.view',
             'settings.view',
             'settings.manage',
             'users.manage',
@@ -40,24 +76,13 @@ class RbacSeeder extends Seeder
         }
 
         Role::query()->whereIn('name', ['Super Admin', 'Admin', 'Staff'])->update(['guard_name' => 'sanctum']);
+
         $superAdmin = Role::query()->firstOrCreate(['name' => 'Super Admin', 'guard_name' => 'sanctum']);
-        $superAdmin->syncPermissions(Permission::query()->whereIn('name', $permissions)->get());
+        // Super Admin always receives every sanctum permission (including any added later).
+        $superAdmin->syncPermissions(Permission::query()->where('guard_name', 'sanctum')->get());
 
         $admin = Role::query()->firstOrCreate(['name' => 'Admin', 'guard_name' => 'sanctum']);
-        $admin->syncPermissions(Permission::query()->whereIn('name', [
-            'dashboard.view',
-            'companies.view',
-            'companies.edit',
-            'orders.view',
-            'orders.edit',
-            'orders.upload_certificates',
-            'serialization.view',
-            'inhouse.view',
-            'settings.view',
-            'settings.manage',
-            'users.manage',
-            'roles.manage',
-        ])->get());
+        $admin->syncPermissions(Permission::query()->whereIn('name', $permissions)->get());
 
         $staff = Role::query()->firstOrCreate(['name' => 'Staff', 'guard_name' => 'sanctum']);
         $staff->syncPermissions(Permission::query()->whereIn('name', [
@@ -66,8 +91,6 @@ class RbacSeeder extends Seeder
             'orders.view',
         ])->get());
 
-        // Ensure a super-admin exists for internal ERP usage (no public registration).
-        // Idempotent: create/update the seeded email user and always assign Super Admin.
         $seedEmail = strtolower((string) (env('ERP_SUPERADMIN_EMAIL') ?: 'shah@mobiwhiz.com'));
         $seedPassword = (string) (env('ERP_SUPERADMIN_PASSWORD') ?: 'ChangeMe123!');
 
@@ -82,5 +105,7 @@ class RbacSeeder extends Seeder
         }
 
         $user->syncRoles([$superAdmin]);
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 }

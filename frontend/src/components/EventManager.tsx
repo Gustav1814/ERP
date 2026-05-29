@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect, type ReactNode } from 'react';
+import { minDateTimeLocalValue } from '@/src/lib/erpOrderDates';
 import {
   ChevronLeft,
   ChevronRight,
@@ -235,11 +236,13 @@ function TextInput({
   onChange,
   placeholder,
   type = 'text',
+  min,
 }: {
   value?: string;
   onChange: (v: string) => void;
   placeholder?: string;
   type?: string;
+  min?: string;
 }) {
   return (
     <input
@@ -247,6 +250,7 @@ function TextInput({
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
+      min={min}
       className="w-full rounded-xl border border-divider bg-subtle px-3 py-2 text-sm text-fg outline-none transition-colors placeholder:text-muted focus:border-accent/50 focus:ring-1 focus:ring-accent/25"
     />
   );
@@ -710,6 +714,7 @@ export function EventManager({
             <Field label="Start Time">
               <TextInput
                 type="datetime-local"
+                min={minDateTimeLocalValue()}
                 value={toLocalIso(activeEventForForm.startTime as Date | undefined)}
                 onChange={(v) => setField('startTime', new Date(v))}
               />
@@ -717,6 +722,7 @@ export function EventManager({
             <Field label="End Time">
               <TextInput
                 type="datetime-local"
+                min={minDateTimeLocalValue()}
                 value={toLocalIso(activeEventForForm.endTime as Date | undefined)}
                 onChange={(v) => setField('endTime', new Date(v))}
               />

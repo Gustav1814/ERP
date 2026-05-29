@@ -5,6 +5,7 @@ import OrdersPage from '@/src/pages/OrdersPage';
 import {
   parseSerializationStageFromRoute,
   queuePageDescriptionForNav,
+  queuePageTitle,
   serializationHashPrefixForStage,
   type SerializationAppStage,
   serializationQueueNavIdForStage,
@@ -30,7 +31,7 @@ export default function SerializationPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Inbound Asset Processing"
+        title={queuePageTitle(queueNavId)}
         description={queuePageDescriptionForNav(queueNavId)}
       />
 

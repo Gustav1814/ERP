@@ -65,6 +65,7 @@ import {
 } from '@/src/lib/erpOrderDates';
 import { PickupPhotosInteractiveStrip } from '@/src/components/order/PickupPhotosInteractiveStrip';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
+import { orderDetailAccess, readStoredPermissions } from '@/src/lib/erpPermissions';
 import {
   addCustomSerializationService,
   customSerializationServices,
@@ -743,6 +744,7 @@ export function OrderInventoryDetailPanel({
   pushToMarketplaceLoading?: boolean;
 }) {
   const isMarketplaceView = viewMode === 'marketplace';
+  const sectionAccess = orderDetailAccess(readStoredPermissions());
   const crm = useCrmSharedData();
   const nextStepOptions = crm.nextStepNames.length > 0 ? crm.nextStepNames : DEFAULT_NEXT_STEP_OPTIONS;
   const cosmeticGradeOptions = [
@@ -3664,7 +3666,7 @@ export function OrderInventoryDetailPanel({
         {orderDetailHeader}
       </div>
 
-      {!isMarketplaceView ? (
+      {!isMarketplaceView && sectionAccess.view('status') ? (
         <div className="-mt-2">
           <OrderStatusTimeline
             currentStatuses={order.current_statuses}
@@ -3680,6 +3682,7 @@ export function OrderInventoryDetailPanel({
               services: order.services,
             }}
             footer={
+              sectionAccess.view('inbound') ? (
               <div
                 ref={inboundProcessingStatusRef}
                 className={cn('order-status-stepper__inbound', inboundMenuAnchor && 'relative z-40')}
@@ -3694,7 +3697,7 @@ export function OrderInventoryDetailPanel({
                     <button
                       id="inbound-asset-processing-status"
                       type="button"
-                      disabled={savingInboundProcessingStatus}
+                      disabled={savingInboundProcessingStatus || !sectionAccess.edit('inbound')}
                       onClick={(event) => {
                         if (inboundMenuAnchor) {
                           setInboundMenuAnchor(null);
@@ -3777,6 +3780,7 @@ export function OrderInventoryDetailPanel({
                   <span className="order-status-stepper__inbound-error">{inboundProcessingStatusSaveError}</span>
                 ) : null}
               </div>
+              ) : null
             }
           />
         </div>
@@ -3784,6 +3788,7 @@ export function OrderInventoryDetailPanel({
 
       {!isMarketplaceView ? (
       <>
+      {sectionAccess.view('contact') ? (
       <div className="glass-card p-6">
         <div className="flex items-center justify-between gap-3">
           <p className="label-mono">Contact</p>
@@ -3806,11 +3811,11 @@ export function OrderInventoryDetailPanel({
                 {isSavingContact ? 'Saving...' : 'Save'}
               </button>
             </div>
-          ) : (
+          ) : sectionAccess.edit('contact') ? (
             <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={startEditContact}>
               Edit
             </button>
-          )}
+          ) : null}
         </div>
         {contactSaveError ? <p className="mt-2 text-sm text-rose">{contactSaveError}</p> : null}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -3865,7 +3870,9 @@ export function OrderInventoryDetailPanel({
           )}
         </div>
       </div>
+      ) : null}
 
+      {sectionAccess.view('pickup') ? (
       <div className="glass-card p-6">
         <div className="flex items-center justify-between gap-3">
           <p className="label-mono">Pickup details</p>
@@ -3888,11 +3895,11 @@ export function OrderInventoryDetailPanel({
                 {isSavingPickupDetails ? 'Saving...' : 'Save'}
               </button>
             </div>
-          ) : (
+          ) : sectionAccess.edit('pickup') ? (
             <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={openEditPickupDetails}>
               Edit
             </button>
-          )}
+          ) : null}
         </div>
         {pickupDetailsError ? <p className="mt-2 text-sm text-rose">{pickupDetailsError}</p> : null}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 md:items-stretch">
@@ -4166,6 +4173,7 @@ export function OrderInventoryDetailPanel({
           )}
         </div>
       </div>
+      ) : null}
 
       {addressModalOpen ? (
         <ModalFrame onBackdropClick={closeAddressModal} panelClassName="max-w-xl p-0">
@@ -4273,6 +4281,7 @@ export function OrderInventoryDetailPanel({
       ) : null}
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        {sectionAccess.view('services') ? (
         <div className="glass-card p-6">
           <p className="label-mono">Services</p>
           {servicesSelectionLocked ? (
@@ -4299,9 +4308,9 @@ export function OrderInventoryDetailPanel({
                   type="button"
                   role="checkbox"
                   aria-checked={checked}
-                  disabled={servicesSelectionLocked}
+                  disabled={servicesSelectionLocked || !sectionAccess.edit('services')}
                   onClick={() => {
-                    if (servicesSelectionLocked) return;
+                    if (servicesSelectionLocked || !sectionAccess.edit('services')) return;
                     setSelectedServices((prev) => {
                       if (prev.includes(service)) return prev.filter((item) => item !== service);
                       return [...prev, service];
@@ -4343,9 +4352,9 @@ export function OrderInventoryDetailPanel({
                     role="checkbox"
                     aria-checked={checked}
                     aria-disabled={disabled}
-                    disabled={disabled || servicesSelectionLocked}
+                    disabled={disabled || servicesSelectionLocked || !sectionAccess.edit('services')}
                     onClick={() => {
-                      if (servicesSelectionLocked) return;
+                      if (servicesSelectionLocked || !sectionAccess.edit('services')) return;
                       setSelectedSerializationServices((prev) => toggleSerializationServiceSelection(prev, service));
                     }}
                     className={cn(
@@ -4379,9 +4388,9 @@ export function OrderInventoryDetailPanel({
                     role="checkbox"
                     aria-checked={checked}
                     aria-disabled={disabled}
-                    disabled={disabled || servicesSelectionLocked}
+                    disabled={disabled || servicesSelectionLocked || !sectionAccess.edit('services')}
                     onClick={() => {
-                      if (servicesSelectionLocked) return;
+                      if (servicesSelectionLocked || !sectionAccess.edit('services')) return;
                       setSelectedSerializationServices((prev) => toggleSerializationServiceSelection(prev, service));
                     }}
                     className={cn(
@@ -4480,7 +4489,7 @@ export function OrderInventoryDetailPanel({
                       type="button"
                       className="btn-primary inline-flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                       onClick={() => setServicesLockConfirmOpen(true)}
-                      disabled={isLockingServicesSelection || isUpdatingServicesSelection}
+                      disabled={isLockingServicesSelection || isUpdatingServicesSelection || !sectionAccess.edit('services')}
                     >
                       <Lock size={14} aria-hidden />
                       {isLockingServicesSelection ? 'Locking...' : 'Lock'}
@@ -4492,9 +4501,13 @@ export function OrderInventoryDetailPanel({
           </div>
         </div>
 
+        ) : null}
+
+        {sectionAccess.view('certificates') ? (
         <div className="glass-card p-6">
           <p className="label-mono">Certificates</p>
           <p className="mt-2 text-sm text-muted">Upload and download certificates.</p>
+          {sectionAccess.edit('certificates') ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <input
               ref={certificateFileInputRef}
@@ -4525,6 +4538,7 @@ export function OrderInventoryDetailPanel({
               </button>
             ) : null}
           </div>
+          ) : null}
           <div className="mt-3 space-y-2">
             {certificates.length === 0 ? (
               <p className="text-sm text-muted">No certificates uploaded.</p>
@@ -4555,6 +4569,7 @@ export function OrderInventoryDetailPanel({
                         Download
                       </button>
                     ) : null}
+                    {sectionAccess.edit('certificates') ? (
                     <button
                       type="button"
                       className="text-xs font-semibold text-rose hover:underline"
@@ -4564,14 +4579,17 @@ export function OrderInventoryDetailPanel({
                     >
                       Remove
                     </button>
+                    ) : null}
                   </div>
                 </div>
               ))
             )}
           </div>
         </div>
+        ) : null}
       </div>
 
+      {sectionAccess.view('itad') ? (
       <div
         ref={inhouseServicesRef}
         className={cn('glass-card overflow-visible p-5 sm:p-6', inhouseMenuAnchor && 'z-40')}
@@ -4649,9 +4667,9 @@ export function OrderInventoryDetailPanel({
                       <button
                         id={`inhouse-status-${row.key}`}
                         type="button"
-                        disabled={isDisabled}
+                        disabled={isDisabled || !sectionAccess.edit('itad')}
                         onClick={(event) => {
-                          if (serviceLocked) return;
+                          if (serviceLocked || !sectionAccess.edit('itad')) return;
                           if (isDropdownOpen) {
                             setInhouseMenuAnchor(null);
                             return;
@@ -4738,7 +4756,9 @@ export function OrderInventoryDetailPanel({
         </div>
       </div>
 
-      {!showSortingEntry ? (
+      ) : null}
+
+      {sectionAccess.view('sorting') && !showSortingEntry ? (
         <div className="glass-card p-5 sm:p-6">
           <p className="label-mono">Sorting</p>
           <p className="mt-2 text-sm text-muted">
@@ -4748,7 +4768,7 @@ export function OrderInventoryDetailPanel({
         </div>
       ) : null}
 
-      {showRoughWeightSection ? (
+      {sectionAccess.view('sorting') && showRoughWeightSection ? (
       <div className="glass-card p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
@@ -4774,7 +4794,7 @@ export function OrderInventoryDetailPanel({
             ) : null}
             {roughLockError ? <p className="mt-2 text-sm text-rose">{roughLockError}</p> : null}
           </div>
-          {!roughSummaryLocked ? (
+          {!roughSummaryLocked && sectionAccess.edit('sorting') ? (
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
               {(inboundIsSummaryOnly || roughTableDirty) ? (
                 <button
@@ -5009,7 +5029,7 @@ export function OrderInventoryDetailPanel({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          {!roughSummaryLocked ? (
+          {!roughSummaryLocked && sectionAccess.edit('sorting') ? (
           <button
             type="button"
             className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
@@ -5039,7 +5059,7 @@ export function OrderInventoryDetailPanel({
       </div>
       ) : null}
 
-      {showSummaryTableSection && (simpleSummaryRows.length > 0 || summaryRows.length > 0) && (
+      {sectionAccess.view('summary') && showSummaryTableSection && (simpleSummaryRows.length > 0 || summaryRows.length > 0) && (
         <div className="glass-card p-5 sm:p-6">
           <div className="flex flex-col gap-1">
             <p className="label-mono">Inventory snapshot</p>
@@ -5158,7 +5178,7 @@ export function OrderInventoryDetailPanel({
       </>
       ) : null}
 
-      {isMarketplaceView || showSummaryTableSection ? (
+      {isMarketplaceView || (showSummaryTableSection && sectionAccess.view('summary')) ? (
       <div className="glass-card overflow-visible p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
@@ -5198,7 +5218,7 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {summaryCanLock ? (
+            {summaryCanLock && sectionAccess.edit('summary') ? (
               <button
                 type="button"
                 className="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
@@ -5210,7 +5230,7 @@ export function OrderInventoryDetailPanel({
                 {isSavingSummaryLock ? 'Locking...' : 'Lock'}
               </button>
             ) : null}
-            {!isMarketplaceView && summaryTableDirty && !summaryTableLocked ? (
+            {!isMarketplaceView && summaryTableDirty && !summaryTableLocked && sectionAccess.edit('summary') ? (
               <button
                 type="button"
                 className="btn-primary px-3 py-1.5 text-xs"
@@ -5221,7 +5241,7 @@ export function OrderInventoryDetailPanel({
                 {isSavingInventoryDetail ? 'Saving...' : 'Save Table'}
               </button>
             ) : null}
-            {!isMarketplaceView && !summaryTableLocked ? (
+            {!isMarketplaceView && !summaryTableLocked && sectionAccess.edit('summary') ? (
               <>
                 <button
                   type="button"

@@ -39,6 +39,11 @@ import {
 } from '@/src/lib/inhouseNav';
 import { orderMatchesInhouseQueue } from '@/src/lib/inhouseOrders';
 import {
+  canUpdatePageStatus,
+  itadServiceNavIdForService,
+  readStoredPermissions,
+} from '@/src/lib/erpPermissions';
+import {
   computeVolumeLbsFromOrderPayload,
 } from '@/src/lib/orderInventoryVolume';
 import {
@@ -331,6 +336,14 @@ export default function OrdersPage({
   const isCompletedInhouseQueue = inhouseQueue?.stage === 'completed';
   const isSerializationInhouseQueue = inhouseQueue?.service === 'itad_serialization';
   const skipStatusDialog = isCompletedInhouseQueue || isSerializationInhouseQueue;
+  const statusUpdateNavId = inhouseQueue
+    ? itadServiceNavIdForService(inhouseQueue.service)
+    : (queueNavId ?? null);
+  const canUpdateActiveStatus = statusUpdateNavId
+    ? canUpdatePageStatus(readStoredPermissions(), statusUpdateNavId)
+    : true;
+  // When the user lacks update-status permission for this queue, fall back to view-only (open full order).
+  const effectiveSkipStatusDialog = skipStatusDialog || !canUpdateActiveStatus;
   const queueStatusFilter = inhouseQueue ? null : queueNavId ? queueStatusFilterForNav(queueNavId) : null;
   const queueDisplayTitle = marketplaceMode
     ? 'Marketplace'
@@ -568,6 +581,10 @@ export default function OrdersPage({
 
   const applyInhouseStatus = async (nextStatus: ErpOrderStatus) => {
     if (!statusDialogOrder || !inhouseQueue) return;
+    if (!canUpdateActiveStatus) {
+      setStatusPatchError('You do not have permission to update this status.');
+      return;
+    }
     setStatusPatchSaving(true);
     setStatusPatchError('');
     try {
@@ -608,6 +625,10 @@ export default function OrdersPage({
 
   const applySerializationStatus = async (nextSerialization: ErpOrderStatus) => {
     if (!statusDialogOrder) return;
+    if (!canUpdateActiveStatus) {
+      setStatusPatchError('You do not have permission to update this status.');
+      return;
+    }
     setStatusPatchSaving(true);
     setStatusPatchError('');
     try {
@@ -1263,7 +1284,7 @@ export default function OrdersPage({
                 )}
                 onClick={() => {
                   if (isQueueWorkflowNav(queueNavId)) {
-                    if (skipStatusDialog) {
+                    if (effectiveSkipStatusDialog) {
                       window.location.hash = `#/orders/${r.id}`;
                       return;
                     }
@@ -1320,7 +1341,7 @@ export default function OrdersPage({
                         onClick={
                           inhouseQueue
                             ? () => {
-                                if (skipStatusDialog) {
+                                if (effectiveSkipStatusDialog) {
                                   setSelectedOrderId(r.id);
                                   navigateOrdersHash(r.id, listRoute);
                                   return;
@@ -1330,7 +1351,7 @@ export default function OrdersPage({
                               }
                             : undefined
                         }
-                        actionLabel={skipStatusDialog ? 'Open full order' : 'Update status'}
+                        actionLabel={effectiveSkipStatusDialog ? 'Open full order' : 'Update status'}
                       />
                     </Td>
                     <Td className="w-[140px] align-middle">

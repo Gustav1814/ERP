@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Permission;
 
 class AdminAuthController extends Controller
 {
@@ -29,9 +30,17 @@ class AdminAuthController extends Controller
         $token = $user->createToken('erp-login')->plainTextToken;
 
         $roles = method_exists($user, 'getRoleNames') ? $user->getRoleNames()->values() : collect();
-        $permissions = method_exists($user, 'getAllPermissions')
-            ? $user->getAllPermissions()->pluck('name')->values()
-            : collect();
+
+        $isSuperAdmin = method_exists($user, 'hasRole')
+            && ($user->hasRole('Super Admin', 'sanctum') || $user->hasRole('Super Admin'));
+
+        if ($isSuperAdmin) {
+            $permissions = Permission::query()->where('guard_name', 'sanctum')->pluck('name')->values();
+        } else {
+            $permissions = method_exists($user, 'getAllPermissions')
+                ? $user->getAllPermissions()->pluck('name')->values()
+                : collect();
+        }
 
         return response()->json([
             'token' => $token,

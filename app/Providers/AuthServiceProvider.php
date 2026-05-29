@@ -2,7 +2,7 @@
 
 namespace App\Providers;
 
-// use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
 
 class AuthServiceProvider extends ServiceProvider
@@ -21,6 +21,13 @@ class AuthServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // Super Admin implicitly passes every permission/gate check, including any added later.
+        Gate::before(function ($user) {
+            if (method_exists($user, 'hasRole') && ($user->hasRole('Super Admin', 'sanctum') || $user->hasRole('Super Admin'))) {
+                return true;
+            }
+
+            return null;
+        });
     }
 }

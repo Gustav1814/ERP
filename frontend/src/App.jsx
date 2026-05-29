@@ -79,6 +79,7 @@ import {
 } from './lib/inhouseNav';
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
+import { canViewPage, MARKETPLACE_VIEW_PERMISSION } from './lib/erpPermissions';
 
 const AUTH_FLAG_KEY = 'erp_auth_flag';
 const AUTH_EMAIL_KEY = 'erp_auth_email';
@@ -509,8 +510,10 @@ export default function App() {
   const handleNavChange = (nextNav) => {
     let route = nextNav;
     const perms = authMe?.permissions ?? [];
-    const includeSerialization = perms.includes('serialization.view');
-    const includeInhouseServices = perms.includes('inhouse.view');
+    const includeSerialization = canViewPage(perms, 'inhouse-svc-itad-serialization');
+    const includeInhouseServices = ['inhouse-svc-data-wipe', 'inhouse-svc-physical-destruction', 'inhouse-svc-buyback'].some(
+      (navId) => canViewPage(perms, navId),
+    );
 
     const inboundRouteFromNav = inboundHashRouteForNavId(nextNav);
     if (inboundRouteFromNav) {
@@ -531,9 +534,18 @@ export default function App() {
         typeof window !== 'undefined'
           ? window.sessionStorage.getItem('erp_itad_last_route')
           : null;
-      route = remembered && remembered.startsWith('inhouse/')
-        ? remembered
-        : defaultItadHashRoute({ includeSerialization, includeInhouseServices });
+      const firstViewableService = [
+        { navId: 'inhouse-svc-itad-serialization', svc: 'itad_serialization' },
+        { navId: 'inhouse-svc-data-wipe', svc: 'data_wipe' },
+        { navId: 'inhouse-svc-physical-destruction', svc: 'physical_destruction' },
+        { navId: 'inhouse-svc-buyback', svc: 'buyback' },
+      ].find((entry) => canViewPage(perms, entry.navId));
+      route =
+        remembered && remembered.startsWith('inhouse/')
+          ? remembered
+          : firstViewableService
+            ? inhouseHashPrefix(firstViewableService.svc, 'scheduled')
+            : defaultItadHashRoute({ includeSerialization, includeInhouseServices });
     } else if (nextNav.startsWith('inhouse-svc-')) {
       const svc = parseInhouseServiceFromServiceNavId(nextNav);
       if (svc) {
@@ -613,11 +625,12 @@ export default function App() {
   };
 
   const userPermissions = authMe?.permissions ?? [];
-  const canViewSerialization = userPermissions.includes('serialization.view');
-  const canViewInhouse = userPermissions.includes('inhouse.view');
 
   const visibleNavItems = useMemo(() => {
     const filtered = navItems.filter((i) => {
+      if (i.id === 'marketplace') {
+        return userPermissions.includes(MARKETPLACE_VIEW_PERMISSION);
+      }
       if (Array.isArray(i.requireAnyPermission) && i.requireAnyPermission.length > 0) {
         return i.requireAnyPermission.some((p) => userPermissions.includes(p));
       }
@@ -626,42 +639,53 @@ export default function App() {
     const ordersIdx = filtered.findIndex((i) => i.id === 'orders');
     let insertAt = ordersIdx >= 0 ? ordersIdx + 1 : filtered.length;
     const extra = [];
-    if (canViewSerialization) {
-      extra.push(buildInboundAssetProcessingSidebarNav());
+
+    // Inbound Asset Processing: keep only leaves the user can view.
+    const inboundNav = buildInboundAssetProcessingSidebarNav();
+    const inboundChildren = (inboundNav.children ?? []).filter((c) => canViewPage(userPermissions, c.id));
+    if (inboundChildren.length > 0) {
+      extra.push({ ...inboundNav, children: inboundChildren });
     }
+
+    // ITAD Processing Center: keep only service leaves the user can view.
     const itadNav = buildItadProcessingCenterSidebarNav({
-      includeSerialization: canViewSerialization,
-      includeInhouseServices: canViewInhouse,
+      includeSerialization: true,
+      includeInhouseServices: true,
     });
-    if (itadNav) extra.push(itadNav);
+    if (itadNav) {
+      const itadChildren = (itadNav.children ?? []).filter((c) => canViewPage(userPermissions, c.id));
+      if (itadChildren.length > 0) {
+        extra.push({ ...itadNav, children: itadChildren });
+      }
+    }
+
     if (extra.length === 0) return filtered;
     return [...filtered.slice(0, insertAt), ...extra, ...filtered.slice(insertAt)];
-  }, [userPermissions, canViewSerialization, canViewInhouse]);
+  }, [userPermissions]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
     const route = hashRoute;
-    if (
-      (route === 'serialization' || route.startsWith('serialization/')) &&
-      !canViewSerialization
-    ) {
-      navigateToRoute(DEFAULT_NAV);
-      setHashRoute(DEFAULT_NAV);
-      return;
+
+    // Inbound / serialization queue routes: gate by the resolved leaf's view permission.
+    if (route === 'serialization' || route.startsWith('serialization/')) {
+      const leafNavId = inboundNavIdFromRoute(route);
+      if (leafNavId && !canViewPage(userPermissions, leafNavId)) {
+        navigateToRoute(DEFAULT_NAV);
+        setHashRoute(DEFAULT_NAV);
+        return;
+      }
     }
-    if ((route === 'inhouse' || route.startsWith('inhouse/')) && !canViewInhouse && !canViewSerialization) {
-      navigateToRoute(DEFAULT_NAV);
-      setHashRoute(DEFAULT_NAV);
-      return;
-    }
-    if ((route === 'inhouse' || route.startsWith('inhouse/')) && !canViewInhouse) {
-      const itadSerializationRoute = route.startsWith('inhouse/serialization');
-      if (!itadSerializationRoute) {
+
+    // ITAD service routes: gate by the resolved service leaf's view permission.
+    if (route === 'inhouse' || route.startsWith('inhouse/')) {
+      const itadServiceNavId = itadServiceNavIdFromRoute(route);
+      if (itadServiceNavId && !canViewPage(userPermissions, itadServiceNavId)) {
         navigateToRoute(DEFAULT_NAV);
         setHashRoute(DEFAULT_NAV);
       }
     }
-  }, [isAuthenticated, hashRoute, canViewSerialization, canViewInhouse]);
+  }, [isAuthenticated, hashRoute, userPermissions]);
 
   useEffect(() => {
     const handler = () => {
