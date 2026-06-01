@@ -42,6 +42,7 @@ import {
   type SummarySortEntry,
 } from '@/src/lib/summaryTableColumns';
 import { SummaryTableColumnMenu } from '@/src/components/order/SummaryTableColumnMenu';
+import { SummaryTableScrollShell } from '@/src/components/order/SummaryTableScrollShell';
 import {
   isCarrierPickupBy,
   normalizePickupBy,
@@ -53,6 +54,7 @@ import { ErpCardActivityLog } from '@/src/components/ui/ErpCardActivityLog';
 import { cardActivityWhoWhenDetail } from '@/src/lib/cardActivityDetail';
 import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
 import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
+import { MarketplacePkStatusSelect } from '@/src/components/order/MarketplacePkStatusSelect';
 import { OrderStatusTimeline } from '@/src/components/order/OrderStatusTimeline';
 import {
   formatIsoAsMdy,
@@ -123,7 +125,6 @@ import {
   stripMarketplacePkFromInventoryDetail,
 } from '@/src/lib/marketplacePkFields';
 import {
-  marketplacePkStatusSelectOptions,
   normalizeMarketplacePkStatus,
 } from '@/src/lib/marketplacePkStatus';
 import { resolveMarketplaceSummaryCells } from '@/src/lib/marketplaceSummaryRow';
@@ -1207,6 +1208,7 @@ export function OrderInventoryDetailPanel({
   const [editingSimpleRowId, setEditingSimpleRowId] = useState<string | null>(null);
   const [simpleRowDraft, setSimpleRowDraft] = useState<SimpleSummaryRow | null>(null);
   const summaryTableWrapRef = useRef<HTMLDivElement | null>(null);
+  const summaryTableHScrollRef = useRef<HTMLDivElement | null>(null);
   const certificateFileInputRef = useRef<HTMLInputElement | null>(null);
   const pickupPhotoFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1474,6 +1476,7 @@ export function OrderInventoryDetailPanel({
   const summaryTableArrowScroll = useArrowKeyScrollContainer(
     summaryTableWrapRef,
     summaryTableArrowScrollEnabled,
+    summaryTableHScrollRef,
   );
   const summaryTableArrowScrollClassName = summaryTableArrowScrollEnabled
     ? summaryTableArrowScroll.scrollContainerClassName
@@ -5663,7 +5666,7 @@ export function OrderInventoryDetailPanel({
 
       {isMarketplaceView || (showSummaryTableSection && canViewSummaryTableSection) ? (
       <div className="glass-card glass-card--scrollable-table overflow-visible p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <p className="label-mono">Summary Table</p>
             {summaryTableArrowScrollEnabled ? (
@@ -5671,8 +5674,8 @@ export function OrderInventoryDetailPanel({
                 {isMarketplaceView
                   ? canEditMarketplacePkFields
                     ? 'Double-click a row to edit PK fields, then click Save. Use the row button to view full details. Use ← → and ↑ ↓ to scroll.'
-                    : 'While this table is on screen, use ← → to scroll columns and ↑ ↓ to scroll rows (no click or selection needed).'
-                  : 'While this table is on screen, use ← → to scroll horizontally across columns (no click or selection needed).'}
+                    : 'Scroll the bordered table box below. Use ← → for columns and ↑ ↓ for rows (no click needed).'
+                  : 'Scroll the bordered table box below. Use ← → for columns and ↑ ↓ for rows (no click needed).'}
               </p>
             ) : null}
             {marketplacePkSaveError ? (
@@ -5813,17 +5816,11 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
         ) : isSimpleInventoryView ? (
-          <div
-            ref={summaryTableWrapRef}
-            role="region"
+          <SummaryTableScrollShell
+            scrollRef={summaryTableWrapRef}
+            horizontalScrollRef={summaryTableHScrollRef}
+            className={cn('mt-4', summaryTableArrowScrollClassName)}
             aria-label="Summary table"
-            className={cn(
-              'erp-summary-table-scroll mt-4',
-              summaryTableArrowScrollClassName,
-              isMarketplaceView
-                ? 'max-h-[min(70vh,720px)] overflow-auto'
-                : 'overflow-x-auto overflow-y-visible',
-            )}
           >
             <table className="w-full min-w-[640px] text-sm">
               <thead>
@@ -5966,24 +5963,19 @@ export function OrderInventoryDetailPanel({
                 })}
               </tbody>
             </table>
-          </div>
+          </SummaryTableScrollShell>
         ) : (
-          <div
-            ref={summaryTableWrapRef}
-            role="region"
+          <SummaryTableScrollShell
+            scrollRef={summaryTableWrapRef}
+            horizontalScrollRef={summaryTableHScrollRef}
+            className={cn('mt-4', summaryTableArrowScrollClassName)}
             aria-label="Summary table"
-            className={cn(
-              'erp-summary-table-scroll mt-4',
-              summaryTableArrowScrollClassName,
-              isMarketplaceView
-                ? 'max-h-[min(70vh,720px)] overflow-auto'
-                : 'overflow-x-auto overflow-y-visible',
-            )}
           >
             <table
               className={cn(
-                'w-full',
-                isMarketplaceView ? 'erp-marketplace-summary-table min-w-[2480px]' : 'min-w-[2140px] text-sm',
+                isMarketplaceView
+                  ? 'erp-marketplace-summary-table min-w-[2480px]'
+                  : 'min-w-[2140px] text-sm',
               )}
             >
               <thead>
@@ -6259,10 +6251,7 @@ export function OrderInventoryDetailPanel({
                                 : '')
                             }
                             editable={isEditingMarketplacePk}
-                            selectOptions={marketplacePkStatusSelectOptions(
-                              crm.marketplacePkStatusNames,
-                              s.pk_status,
-                            )}
+                            pkStatusAllowedNames={crm.marketplacePkStatusNames}
                             onChange={(next) =>
                               patchDeviceSummary(row.deviceId, row.summaryIdx, {
                                 pk_status: normalizeMarketplacePkStatus(next, crm.marketplacePkStatusNames),
@@ -6723,7 +6712,7 @@ export function OrderInventoryDetailPanel({
                 })}
               </tbody>
             </table>
-          </div>
+          </SummaryTableScrollShell>
         )}
         {isSimpleInventoryView ? (
           <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-divider pt-4 text-sm">
@@ -6775,30 +6764,23 @@ export function OrderInventoryDetailPanel({
                 <>
                   <label className="block">
                     <span className="label-mono">PK STATUS</span>
-                    <select
-                      className="input-surface erp-marketplace-pk-select mt-1 w-full"
+                    <MarketplacePkStatusSelect
+                      className="mt-1"
+                      allowedNames={crm.marketplacePkStatusNames}
                       value={normalizeMarketplacePkStatus(
                         summaryRowModalDraft.pk_status,
                         crm.marketplacePkStatusNames,
                       )}
-                      onChange={(e) =>
+                      onChange={(next) =>
                         patchSummaryRowModalDraft({
                           pk_status: normalizeMarketplacePkStatus(
-                            e.target.value,
+                            next,
                             crm.marketplacePkStatusNames,
                           ),
                         })
                       }
-                    >
-                      {marketplacePkStatusSelectOptions(
-                        crm.marketplacePkStatusNames,
-                        summaryRowModalDraft.pk_status,
-                      ).map((opt) => (
-                        <option key={opt || '__empty__'} value={opt}>
-                          {opt || '— Select status —'}
-                        </option>
-                      ))}
-                    </select>
+                      aria-label="PK status"
+                    />
                   </label>
                   <label className="block">
                     <span className="label-mono">Date</span>
@@ -7463,7 +7445,7 @@ function MarketplacePkTableCell({
   mono = false,
   multiline = false,
   variant = 'text',
-  selectOptions,
+  pkStatusAllowedNames,
 }: {
   label: string;
   value: string | null | undefined;
@@ -7472,7 +7454,7 @@ function MarketplacePkTableCell({
   mono?: boolean;
   multiline?: boolean;
   variant?: 'text' | 'select' | 'date' | 'multiline';
-  selectOptions?: string[];
+  pkStatusAllowedNames?: string[];
 }) {
   const raw = String(value ?? '').trim();
   const display = raw === '—' ? '' : raw;
@@ -7525,23 +7507,21 @@ function MarketplacePkTableCell({
       </Td>
     );
   }
-  if (resolvedVariant === 'select' || selectOptions) {
+  if (resolvedVariant === 'select' || pkStatusAllowedNames) {
     return (
-      <Td className="erp-mkt-col-pk-status">
-        <select
-          className="erp-marketplace-pk-select inhouse-status-trigger w-full min-w-0"
+      <Td
+        className="erp-mkt-col-pk-status"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <MarketplacePkStatusSelect
+          compact
+          allowedNames={pkStatusAllowedNames ?? []}
           value={display}
+          onChange={onChange}
           aria-label={label}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-        >
-          {selectOptions?.map((opt) => (
-            <option key={opt || '__empty__'} value={opt}>
-              {opt || '— Select status —'}
-            </option>
-          ))}
-        </select>
+        />
       </Td>
     );
   }

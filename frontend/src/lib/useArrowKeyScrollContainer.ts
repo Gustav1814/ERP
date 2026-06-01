@@ -19,6 +19,8 @@ function isArrowKey(key: string): boolean {
 export function useArrowKeyScrollContainer(
   ref: RefObject<HTMLElement | null>,
   enabled: boolean,
+  /** When set, horizontal arrow keys scroll this element instead of `ref`. */
+  horizontalRef?: RefObject<HTMLElement | null>,
 ) {
   const visibleInViewportRef = useRef(false);
 
@@ -26,8 +28,9 @@ export function useArrowKeyScrollContainer(
     (key: string): boolean => {
       const el = ref.current;
       if (!el) return false;
+      const hEl = horizontalRef?.current ?? el;
 
-      const hStep = Math.max(160, Math.floor(el.clientWidth * 0.18));
+      const hStep = Math.max(160, Math.floor(hEl.clientWidth * 0.18));
       const vStep = Math.max(56, Math.floor(el.clientHeight * 0.18));
 
       let deltaX = 0;
@@ -37,15 +40,19 @@ export function useArrowKeyScrollContainer(
       if (key === 'ArrowUp') deltaY = -vStep;
       if (key === 'ArrowDown') deltaY = vStep;
 
-      const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+      const maxLeft = Math.max(0, hEl.scrollWidth - hEl.clientWidth);
       const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
       let scrolled = false;
 
       if (deltaX !== 0 && maxLeft > 0) {
-        const nextLeft = Math.max(0, Math.min(maxLeft, el.scrollLeft + deltaX));
-        if (nextLeft !== el.scrollLeft) {
-          el.scrollLeft = nextLeft;
+        const nextLeft = Math.max(0, Math.min(maxLeft, hEl.scrollLeft + deltaX));
+        if (nextLeft !== hEl.scrollLeft) {
+          hEl.scrollLeft = nextLeft;
           scrolled = true;
+          const bar = hEl
+            .closest('.erp-summary-table-scroll-shell')
+            ?.querySelector<HTMLElement>('.erp-summary-table-scroll-x');
+          if (bar) bar.scrollLeft = nextLeft;
         } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
           scrolled = true;
         }
@@ -61,7 +68,7 @@ export function useArrowKeyScrollContainer(
 
       return scrolled;
     },
-    [ref],
+    [horizontalRef, ref],
   );
 
   useEffect(() => {
@@ -87,8 +94,14 @@ export function useArrowKeyScrollContainer(
       if (!el || !visibleInViewportRef.current) return;
       if (!isArrowKey(event.key)) return;
 
+      const hEl = horizontalRef?.current ?? el;
       const active = document.activeElement;
-      if (active instanceof HTMLElement && isEditableElement(active) && !el.contains(active)) {
+      if (
+        active instanceof HTMLElement &&
+        isEditableElement(active) &&
+        !el.contains(active) &&
+        !hEl.contains(active)
+      ) {
         return;
       }
 
