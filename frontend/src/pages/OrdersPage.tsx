@@ -314,7 +314,7 @@ type OrdersPageProps = {
   hashListRoute?: string;
   /** Rendered directly under KPI / metrics cards (e.g. serialization stage pills). */
   afterDockMetrics?: ReactNode;
-  /** Marketplace hub: only pushed orders, laptop-focused detail. */
+  /** Marketplace hub: only pushed orders, read-only inventory summary detail. */
   marketplaceMode?: boolean;
 };
 
@@ -924,7 +924,7 @@ export default function OrdersPage({
           title={queueDisplayTitle}
           description={
             marketplaceMode
-              ? 'Orders pushed to Marketplace with laptop inventory summary.'
+              ? 'Orders pushed to Marketplace with full inventory summary.'
               : queueNavId
                 ? queuePageDescription()
                 : 'View, search, and manage orders.'

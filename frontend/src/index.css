@@ -173,6 +173,182 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
 .bg-subtle { background-color: var(--subtle); }
 .bg-subtle-strong { background-color: var(--subtle-strong); }
 .border-divider { border-color: var(--divider); }
+
+/* Summary / marketplace laptop table — sticky header without overlap, no heavy frame */
+.glass-card--scrollable-table {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  isolation: auto;
+}
+.erp-summary-table-scroll {
+  outline: none;
+  border: 0;
+  box-shadow: none;
+  background: var(--bg-card);
+  border-radius: 12px;
+}
+.erp-summary-table-scroll:focus,
+.erp-summary-table-scroll:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.erp-summary-table-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+/* Sticky on header row (not each th) — avoids collapsed header / overlap with row 1 */
+.erp-summary-table-scroll thead tr {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.erp-summary-table-scroll thead th {
+  position: relative;
+  background: var(--bg-card);
+  border-bottom: 1px solid color-mix(in srgb, var(--divider) 50%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--divider) 35%, transparent);
+}
+.erp-summary-table-scroll tbody td {
+  background: var(--bg-card);
+}
+.erp-summary-table-scroll tbody tr + tr td {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--divider) 40%, transparent);
+}
+/* Marketplace summary — uniform row height, padding, and body font */
+.erp-marketplace-summary-table {
+  table-layout: auto;
+}
+.erp-marketplace-summary-table thead th {
+  padding: 0.5rem 0.75rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  vertical-align: middle;
+}
+.erp-marketplace-summary-table tbody td {
+  padding: 0.5rem 0.75rem !important;
+  font-size: 13px;
+  line-height: 1.35;
+  vertical-align: middle;
+}
+.erp-marketplace-summary-table .erp-summary-cell-text {
+  display: inline-block;
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 400;
+  color: var(--fg);
+}
+.erp-marketplace-summary-table .erp-summary-cell-text--muted {
+  color: var(--muted);
+}
+.erp-marketplace-summary-table .erp-summary-cell-text--mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: -0.02em;
+}
+.erp-marketplace-summary-table .erp-summary-cell-text--nowrap {
+  white-space: nowrap;
+}
+.erp-marketplace-summary-table .erp-summary-cell-text--clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+}
+.erp-marketplace-summary-table .erp-mkt-col-order_id,
+.erp-marketplace-summary-table .erp-mkt-col-serial,
+.erp-marketplace-summary-table .erp-mkt-col-asin,
+.erp-marketplace-summary-table .erp-mkt-col-part_number {
+  white-space: nowrap;
+}
+.erp-marketplace-summary-table .erp-mkt-col-location {
+  min-width: 10rem;
+  max-width: 14rem;
+}
+.erp-marketplace-summary-table .erp-mkt-col-pk-status {
+  min-width: 10.5rem;
+  max-width: 12rem;
+}
+.erp-marketplace-summary-table .erp-mkt-col-date {
+  width: 6.5rem;
+  white-space: nowrap;
+}
+.erp-marketplace-summary-table .erp-mkt-col-type {
+  white-space: nowrap;
+}
+.erp-marketplace-summary-table .erp-mkt-action-col {
+  width: 2.75rem;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  text-align: center;
+}
+/* Marketplace PK inline edit — soft row tint, no box border around the row */
+.erp-summary-table-scroll tbody tr.erp-summary-row--pk-edit > td {
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-card));
+  box-shadow: none;
+}
+.erp-summary-table-scroll tbody tr.erp-summary-row--pk-edit + tr > td {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--divider) 40%, transparent);
+}
+.erp-marketplace-pk-field {
+  width: 100%;
+  border: 1px solid color-mix(in srgb, var(--divider) 50%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-card) 92%, var(--subtle));
+  padding: 6px 10px;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.erp-marketplace-pk-field:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--divider));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.erp-marketplace-pk-field--multiline {
+  min-height: 4rem;
+  resize: vertical;
+}
+.erp-marketplace-pk-field--select {
+  padding-right: 2rem;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23638AFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+/* Marketplace summary PK controls — match inhouse status / date picker styling */
+.erp-summary-table-scroll .erp-marketplace-pk-select.inhouse-status-trigger {
+  min-height: 2.25rem;
+  padding: 0 2rem 0 0.75rem;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23638AFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+.erp-summary-table-scroll .erp-marketplace-pk-datepicker.inhouse-status-trigger {
+  min-height: 2.25rem;
+  font-size: 13px;
+  font-weight: 500;
+}
+.erp-marketplace-pk-select.input-surface {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23638AFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+.erp-marketplace-pk-datepicker.input-surface,
+.erp-marketplace-pk-datepicker.inhouse-status-trigger {
+  border-radius: 0.625rem;
+}
 .bg-accent { background-color: var(--accent); }
 .text-accent { color: var(--accent); }
 .text-emerald { color: var(--emerald); }

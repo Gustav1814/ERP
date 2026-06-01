@@ -16,6 +16,7 @@ use App\Services\Crm\ErpOrderStatusService;
 use App\Services\Crm\OrderCertificateService;
 use App\Services\Crm\OrderPickupPhotoService;
 use App\Services\Crm\PickupBySyncService;
+use App\Support\MarketplacePkStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -23,6 +24,14 @@ use Illuminate\Validation\Rule;
 
 class OrderIngestController extends Controller
 {
+    /** Summary JSON keys editable only via patchMarketplaceSummaryRow (never order schedule / wipe dates). */
+    private const MARKETPLACE_PK_SUMMARY_FIELDS = [
+        'pk_status',
+        'pk_date',
+        'asin',
+        'pk_team_notes',
+    ];
+
     public function __construct(
         private readonly CrmOrderIngestService $ingestService,
         private readonly OrderCertificateService $certificateService,
@@ -70,6 +79,132 @@ class OrderIngestController extends Controller
                 'source_order_id' => (string) ($order->source_order_id ?? ''),
                 'company_id' => (int) $order->company_id,
             ],
+        );
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $order->fresh()->load(['company', 'detailRows']),
+        ]);
+    }
+
+    /**
+     * Update marketplace-only PK columns on one summary row.
+     * Does not modify pickup/delivered dates, wipe calendar, marketplace_pushed_at, or order status tracks.
+     */
+    public function patchMarketplaceSummaryRow(Request $request, ErpOrder $order)
+    {
+        if ($order->marketplace_pushed_at === null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Order is not on Marketplace.',
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'serial_number' => ['nullable', 'string', 'max:150'],
+            'order_id' => ['nullable', 'string', 'max:100'],
+            'pk_status' => [
+                'nullable',
+                'string',
+                'max:100',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! MarketplacePkStatus::isAllowed(is_string($value) ? $value : null)) {
+                        $fail('The selected PK status is not valid.');
+                    }
+                },
+            ],
+            'pk_date' => ['nullable', 'string', 'max:50'],
+            'asin' => ['nullable', 'string', 'max:100'],
+            'pk_team_notes' => ['nullable', 'string', 'max:5000'],
+        ]);
+
+        $serial = strtolower(trim((string) ($data['serial_number'] ?? '')));
+        $orderId = strtolower(trim((string) ($data['order_id'] ?? '')));
+        if ($serial === '' && $orderId === '') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'serial_number or order_id is required to identify the row.',
+            ], 422);
+        }
+
+        $pkStatus = MarketplacePkStatus::normalize($data['pk_status'] ?? null);
+        $pkDate = trim((string) ($data['pk_date'] ?? ''));
+        $asin = trim((string) ($data['asin'] ?? ''));
+        $pkTeamNotes = trim((string) ($data['pk_team_notes'] ?? ''));
+
+        $payload = (array) ($order->crm_payload_json ?? []);
+        $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+        $devices = (array) ($inventoryDetail['devices'] ?? []);
+        $matchedIndex = null;
+
+        foreach ($devices as $index => $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $summary = (array) ($device['summary'] ?? []);
+            $summarySerial = strtolower(trim((string) ($summary['serial_number'] ?? '')));
+            $summaryOrderId = strtolower(trim((string) ($summary['order_id'] ?? '')));
+            if ($serial !== '' && $summarySerial === $serial) {
+                $matchedIndex = $index;
+                break;
+            }
+            if ($orderId !== '' && $summaryOrderId !== '' && (
+                $summaryOrderId === $orderId
+                || str_ends_with($summaryOrderId, $orderId)
+                || str_ends_with($orderId, $summaryOrderId)
+            )) {
+                $matchedIndex = $index;
+                break;
+            }
+        }
+
+        if ($matchedIndex === null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Could not find a matching summary row for this order.',
+            ], 404);
+        }
+
+        $summary = (array) ($devices[$matchedIndex]['summary'] ?? []);
+        $summary['pk_status'] = $pkStatus;
+        $summary['pk_date'] = $pkDate;
+        $summary['asin'] = $asin;
+        $summary['pk_team_notes'] = $pkTeamNotes;
+        $devices[$matchedIndex]['summary'] = $summary;
+        $inventoryDetail['devices'] = $devices;
+        $payload['inventory_detail'] = $inventoryDetail;
+        $order->crm_payload_json = $payload;
+        $order->save();
+
+        $detailQuery = ErpOrderDetail::query()->where('erp_order_id', $order->id);
+        if ($serial !== '') {
+            $detailQuery->whereRaw('LOWER(serial_number) = ?', [$serial]);
+        } elseif ($orderId !== '') {
+            $detailQuery->where(function ($query) use ($orderId) {
+                $query->whereRaw('LOWER(order_seq) = ?', [$orderId])
+                    ->orWhereRaw('LOWER(order_seq) LIKE ?', ['%'.$orderId]);
+            });
+        }
+        $detailRow = $detailQuery->first();
+        if ($detailRow) {
+            $detailRow->forceFill([
+                'pk_status' => $pkStatus !== '' ? $pkStatus : $detailRow->pk_status,
+                'asin' => $asin !== '' ? $asin : $detailRow->asin,
+                'notes' => $pkTeamNotes !== '' ? $pkTeamNotes : $detailRow->notes,
+            ])->save();
+        }
+
+        ActivityLogger::record(
+            'order.marketplace_summary_row_updated',
+            'erp_order',
+            (int) $order->id,
+            [
+                'source_order_id' => (string) ($order->source_order_id ?? ''),
+                'serial_number' => (string) ($summary['serial_number'] ?? ''),
+                'order_id' => (string) ($summary['order_id'] ?? ''),
+            ],
+            $request,
+            $request->user()?->id,
         );
 
         return response()->json([
@@ -366,6 +501,10 @@ class OrderIngestController extends Controller
                 'hdd_model',
                 'hdd_serial_number',
                 'next_step',
+                'pk_status',
+                'pk_date',
+                'asin',
+                'pk_team_notes',
             ];
             $existingSummaryLock = $this->normalizeSummaryTableLock((array) ($existingInventoryDetail['summary_table_lock'] ?? []));
             $existingSummaryLocked = trim((string) ($existingSummaryLock['locked_at'] ?? '')) !== '';
@@ -440,6 +579,10 @@ class OrderIngestController extends Controller
                 $summaryLayout = array_key_exists('summary_layout', $incomingInventoryDetail)
                     ? trim((string) ($incomingInventoryDetail['summary_layout'] ?? ''))
                     : trim((string) ($existingInventoryDetail['summary_layout'] ?? ''));
+                if ($order->marketplace_pushed_at !== null) {
+                    $normalizedSummary = $this->preserveMarketplacePkFieldsOnSummary($existingSummary, $normalizedSummary);
+                    $normalizedDevices = $this->preserveMarketplacePkFieldsOnDeviceSummaries($existingDevices, $normalizedDevices);
+                }
             }
 
             $summaryTableLock = $existingSummaryLock;
@@ -1755,6 +1898,65 @@ class OrderIngestController extends Controller
         return false;
     }
 
+    private function preserveMarketplacePkFieldsOnSummary(array $existingSummary, array $normalizedSummary): array
+    {
+        foreach (self::MARKETPLACE_PK_SUMMARY_FIELDS as $field) {
+            if (array_key_exists($field, $existingSummary)) {
+                $normalizedSummary[$field] = $existingSummary[$field];
+            }
+        }
+
+        return $normalizedSummary;
+    }
+
+    private function preserveMarketplacePkFieldsOnDeviceSummaries(array $existingDevices, array $normalizedDevices): array
+    {
+        $existingByKey = [];
+        foreach ($existingDevices as $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $summary = (array) ($device['summary'] ?? []);
+            $key = $this->marketplaceSummaryRowMatchKey($summary);
+            if ($key !== '') {
+                $existingByKey[$key] = $summary;
+            }
+        }
+
+        foreach ($normalizedDevices as $index => $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $summary = (array) ($device['summary'] ?? []);
+            $key = $this->marketplaceSummaryRowMatchKey($summary);
+            if ($key === '' || ! isset($existingByKey[$key])) {
+                continue;
+            }
+            foreach (self::MARKETPLACE_PK_SUMMARY_FIELDS as $field) {
+                if (array_key_exists($field, $existingByKey[$key])) {
+                    $summary[$field] = $existingByKey[$key][$field];
+                }
+            }
+            $normalizedDevices[$index]['summary'] = $summary;
+        }
+
+        return $normalizedDevices;
+    }
+
+    private function marketplaceSummaryRowMatchKey(array $summary): string
+    {
+        $serial = strtolower(trim((string) ($summary['serial_number'] ?? '')));
+        if ($serial !== '') {
+            return 'serial:'.$serial;
+        }
+        $orderId = strtolower(trim((string) ($summary['order_id'] ?? '')));
+        if ($orderId !== '') {
+            return 'order:'.$orderId;
+        }
+
+        return '';
+    }
+
     private function normalizeInventorySummary(array $existingSummary, array $incomingSummary, array $summaryFields): array
     {
         $normalizedSummary = [];
@@ -1763,6 +1965,7 @@ class OrderIngestController extends Controller
                 ? trim((string) ($incomingSummary[$field] ?? ''))
                 : trim((string) ($existingSummary[$field] ?? ''));
         }
+        // pk_date is a free-form marketplace label — never run through wipe/schedule date normalization.
         $normalizedSummary['data_wipe_enabled'] = array_key_exists('data_wipe_enabled', $incomingSummary)
             ? (bool) $incomingSummary['data_wipe_enabled']
             : (bool) ($existingSummary['data_wipe_enabled'] ?? false);

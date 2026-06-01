@@ -1,6 +1,6 @@
 import OrdersPage from './OrdersPage';
 
-/** Marketplace list + detail (laptop summary only). Routes use `#/marketplace` and `#/marketplace/{id}`. */
+/** Marketplace list + detail (read-only summary table). Routes use `#/marketplace` and `#/marketplace/{id}`. */
 export default function MarketplacePage() {
   return <OrdersPage marketplaceMode hashListRoute="marketplace" />;
 }

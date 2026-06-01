@@ -180,7 +180,7 @@ export const companies: Company[] = [
           },
           {
             order_seq: 'HB023293-02',
-            pk_status: 'SOLD Wholesale',
+            pk_status: 'Sold Wholesale',
             asin: 'no active listings',
             location: 'Wholesale Batch',
             make_model: 'HP Laptop',
@@ -193,7 +193,7 @@ export const companies: Company[] = [
           },
           {
             order_seq: 'HB023293-03',
-            pk_status: 'Other Markets - Listed',
+            pk_status: 'Other Markets - listed',
             asin: 'no active listings',
             location: 'Rack 2C Clean Box 1',
             make_model: 'Lenovo IdeaPad 3',

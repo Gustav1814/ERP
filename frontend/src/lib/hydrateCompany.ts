@@ -1,4 +1,4 @@
-import { type Company } from '@/src/data/companies';
+import { type Company, type OrderDetailRow } from '@/src/data/companies';
 import { normalizeErpOrderStatus, normalizeErpOrderStatuses } from '@/src/lib/erpOrderStatus';
 import {
   filterCurrentStatusesBySelectedServices,
@@ -71,7 +71,11 @@ export function hydrateCompany(company: any): Company {
       updated_at: order?.updated_at != null ? String(order.updated_at) : undefined,
       services: serviceLabels,
       attachments: order?.attachments_json ?? [],
-      detail_rows: Array.isArray(order?.detail_rows) ? order.detail_rows : [],
+      detail_rows: Array.isArray(order?.detail_rows)
+        ? order.detail_rows
+        : Array.isArray((order as { detailRows?: unknown })?.detailRows)
+          ? (order as { detailRows: OrderDetailRow[] }).detailRows
+          : [],
     };
       }),
     ),

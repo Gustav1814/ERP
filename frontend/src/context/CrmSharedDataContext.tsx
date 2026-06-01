@@ -26,6 +26,7 @@ export type CrmSharedDataContextValue = {
   industryTypeNames: string[];
   pickupByNames: string[];
   nextStepNames: string[];
+  marketplacePkStatusNames: string[];
   accountManagerNames: string[];
   refresh: () => Promise<void>;
 };
@@ -38,6 +39,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
   const [industryJson, setIndustryJson] = useState<unknown | null>(null);
   const [pickupJson, setPickupJson] = useState<unknown | null>(null);
   const [nextStepsJson, setNextStepsJson] = useState<unknown | null>(null);
+  const [marketplacePkStatusesJson, setMarketplacePkStatusesJson] = useState<unknown | null>(null);
   const [accountManagersJson, setAccountManagersJson] = useState<unknown | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -52,7 +54,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
     };
 
     try {
-      const [inv, svc, ind, pickup, nextSteps, accountManagers] = await Promise.all([
+      const [inv, svc, ind, pickup, nextSteps, marketplacePkStatuses, accountManagers] = await Promise.all([
         CRM_OPTIONAL_MODE
           ? safeFetch('/api/v1/crm/settings/inventory-types')
           : fetchJson('/api/v1/crm/settings/inventory-types'),
@@ -63,6 +65,9 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
         CRM_OPTIONAL_MODE ? safeFetch('/api/v1/crm/settings/pickup-by') : fetchJson('/api/v1/crm/settings/pickup-by'),
         CRM_OPTIONAL_MODE ? safeFetch('/api/v1/crm/settings/next-steps') : fetchJson('/api/v1/crm/settings/next-steps'),
         CRM_OPTIONAL_MODE
+          ? safeFetch('/api/v1/crm/settings/marketplace-pk-statuses')
+          : fetchJson('/api/v1/crm/settings/marketplace-pk-statuses'),
+        CRM_OPTIONAL_MODE
           ? safeFetch('/api/v1/crm/settings/account-managers')
           : fetchJson('/api/v1/crm/settings/account-managers'),
       ]);
@@ -71,6 +76,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
       setIndustryJson(ind ?? null);
       setPickupJson(pickup ?? null);
       setNextStepsJson(nextSteps ?? null);
+      setMarketplacePkStatusesJson(marketplacePkStatuses ?? null);
       setAccountManagersJson(accountManagers ?? null);
     } catch {
       setInventoryTypesJson(null);
@@ -78,6 +84,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
       setIndustryJson(null);
       setPickupJson(null);
       setNextStepsJson(null);
+      setMarketplacePkStatusesJson(null);
       setAccountManagersJson(null);
     } finally {
       setLoaded(true);
@@ -102,6 +109,10 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
   const industryTypeNames = useMemo(() => parseNameList(industryJson), [industryJson]);
   const pickupByNames = useMemo(() => parseNameList(pickupJson), [pickupJson]);
   const nextStepNames = useMemo(() => parseNameList(nextStepsJson), [nextStepsJson]);
+  const marketplacePkStatusNames = useMemo(
+    () => parseNameList(marketplacePkStatusesJson),
+    [marketplacePkStatusesJson],
+  );
   const accountManagerNames = useMemo(() => parseNameList(accountManagersJson), [accountManagersJson]);
 
   const value = useMemo(
@@ -115,6 +126,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
         industryTypeNames,
         pickupByNames,
         nextStepNames,
+        marketplacePkStatusNames,
         accountManagerNames,
         refresh,
       }) satisfies CrmSharedDataContextValue,
@@ -127,6 +139,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
       industryTypeNames,
       pickupByNames,
       nextStepNames,
+      marketplacePkStatusNames,
       accountManagerNames,
       refresh,
     ],

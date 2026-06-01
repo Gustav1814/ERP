@@ -19,7 +19,6 @@ import {
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
-import { isLaptopInventoryType } from '@/src/lib/isLaptopInventoryType';
 import {
   formatSummaryWipeDate,
   groupSummaryCsvRows,
@@ -73,6 +72,7 @@ import {
   ERP_NAV_PERMISSIONS,
   orderDetailAccess,
   readStoredPermissions,
+  MARKETPLACE_VIEW_PERMISSION,
 } from '@/src/lib/erpPermissions';
 import {
   addCustomSerializationService,
@@ -111,7 +111,21 @@ import {
   type InboundAssetProcessingStage,
 } from '@/src/lib/inboundAssetProcessingStatus';
 import { isSummaryTableLocked, parseSummaryTableAudit } from '@/src/lib/summaryTableAudit';
-import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
+import { useArrowKeyScrollContainer } from '@/src/lib/useArrowKeyScrollContainer';
+import { type Company, type CompanyAddress, type ErpOrder, type OrderDetailRow } from '@/src/data/companies';
+import {
+  findMarketplacePkRowsToPersist,
+  marketplacePkFingerprint,
+  marketplacePkValuesFromSummary,
+  formatMarketplacePkDateDisplay,
+  normalizeMarketplacePkDate,
+  stripMarketplacePkFromInventoryDetail,
+} from '@/src/lib/marketplacePkFields';
+import {
+  marketplacePkStatusSelectOptions,
+  normalizeMarketplacePkStatus,
+} from '@/src/lib/marketplacePkStatus';
+import { resolveMarketplaceSummaryCells } from '@/src/lib/marketplaceSummaryRow';
 import {
   ERP_ORDER_STATUSES,
   erpOrderStatusTone,
@@ -735,7 +749,7 @@ export function OrderInventoryDetailPanel({
   onBack: () => void;
   crossLinks?: ReactNode;
   embedded?: boolean;
-  /** `marketplace` shows laptop summary table only (read-only). */
+  /** `marketplace` shows full inventory summary table (read-only). */
   viewMode?: 'full' | 'marketplace';
   /** Pin order header (back, title, actions) while scrolling — legacy inline mode. */
   stickyHeader?: boolean;
@@ -758,6 +772,13 @@ export function OrderInventoryDetailPanel({
   const canEditServicesSection = sectionAccess.edit('services');
   const canEditRoughWeightSection = sectionAccess.edit('rough_weight');
   const canEditSummaryTableSection = sectionAccess.edit('summary_table');
+  const canEditMarketplacePkFields =
+    isMarketplaceView && storedPermissions.includes(MARKETPLACE_VIEW_PERMISSION);
+  /** Marketplace PK columns (incl. Date) only persist via marketplace-summary-row, not general inventory PATCH. */
+  const sanitizeInventoryDetailForSave = (detail: Record<string, unknown>) =>
+    isMarketplaceView && order.marketplace_pushed_at
+      ? stripMarketplacePkFromInventoryDetail(detail)
+      : detail;
   const canViewRoughWeightSection = sectionAccess.view('rough_weight');
   const canViewSummaryTableSection = sectionAccess.view('summary_table');
   const crm = useCrmSharedData();
@@ -816,6 +837,10 @@ export function OrderInventoryDetailPanel({
     hdd_model: string;
     hdd_serial_number: string;
     next_step: string;
+    pk_status?: string;
+    pk_date?: string;
+    asin?: string;
+    pk_team_notes?: string;
   };
   type InventoryDeviceEntry = {
     id: string;
@@ -874,6 +899,10 @@ export function OrderInventoryDetailPanel({
     hdd_model: String(summary.hdd_model ?? '').trim(),
     hdd_serial_number: String(summary.hdd_serial_number ?? '').trim(),
     next_step: String(summary.next_step ?? '').trim(),
+    pk_status: normalizeMarketplacePkStatus(summary.pk_status, crm.marketplacePkStatusNames),
+    pk_date: String(summary.pk_date ?? '').trim(),
+    asin: String(summary.asin ?? '').trim(),
+    pk_team_notes: String(summary.pk_team_notes ?? '').trim(),
   });
 
   /**
@@ -1155,11 +1184,16 @@ export function OrderInventoryDetailPanel({
     setIsEditingContact(false);
   };
   const [editingSummaryRowKey, setEditingSummaryRowKey] = useState<string | null>(null);
+  /** Marketplace summary row in inline PK edit mode (double-click); cleared after Save. */
+  const [editingMarketplacePkRowKey, setEditingMarketplacePkRowKey] = useState<string | null>(null);
   const [summaryRowModalTarget, setSummaryRowModalTarget] = useState<{
     deviceId: string;
     summaryIdx: number;
   } | null>(null);
   const [summaryRowModalDraft, setSummaryRowModalDraft] = useState<SummaryFormState | null>(null);
+  const [savingMarketplacePkRowKey, setSavingMarketplacePkRowKey] = useState<string | null>(null);
+  const [marketplacePkSaveError, setMarketplacePkSaveError] = useState('');
+  const [marketplacePkSavedFingerprint, setMarketplacePkSavedFingerprint] = useState('');
   const [isAddDataModalOpen, setIsAddDataModalOpen] = useState(false);
   const [addModalInventoryType, setAddModalInventoryType] = useState('');
   const [addModalInventoryCount, setAddModalInventoryCount] = useState('1');
@@ -1272,7 +1306,9 @@ export function OrderInventoryDetailPanel({
     }
   };
   const patchDeviceSummary = (deviceId: string, summaryIndex: number, patch: Partial<SummaryFormState>) => {
-    setSummaryTableDirty(true);
+    if (!isMarketplaceView) {
+      setSummaryTableDirty(true);
+    }
     setDeviceEntries((prev) =>
       prev.map((entry) =>
         entry.id === deviceId
@@ -1385,36 +1421,19 @@ export function OrderInventoryDetailPanel({
   const isSimpleInventoryView = simpleSummaryRows.length > 0;
   const summaryRows = useMemo(() => {
     if (isSimpleInventoryView) return [];
-    const entriesForSummary = isMarketplaceView
-      ? deviceEntries.filter((entry) => {
-          const type = resolveInventoryTypeForRow(
-            entry.inventory_type,
-            entry.summaries[0]?.device_type ?? '',
-          );
-          if (isLaptopInventoryType(type)) return true;
-          return entry.summaries.some((s) =>
-            isLaptopInventoryType(resolveInventoryTypeForRow(entry.inventory_type, s.device_type)),
-          );
-        })
-      : deviceEntries;
-    return entriesForSummary.flatMap((entry) => {
+    return deviceEntries.flatMap((entry) => {
       const m = Math.max(1, entry.summaries.length);
       const qtyPerRow = quantityPerSummaryRow(entry.inventory_number, m);
-      return entry.summaries
-        .map((summary, summaryIdx) => ({
-          key: `${entry.id}-${summaryIdx}`,
-          deviceId: entry.id,
-          summaryIdx,
-          inventoryType: resolveInventoryTypeForRow(entry.inventory_type, summary.device_type),
-          quantityForRow: qtyPerRow,
-          summary,
-        }))
-        .filter(
-          (row) =>
-            !isMarketplaceView || isLaptopInventoryType(row.inventoryType) || isLaptopInventoryType(row.summary.device_type),
-        );
+      return entry.summaries.map((summary, summaryIdx) => ({
+        key: `${entry.id}-${summaryIdx}`,
+        deviceId: entry.id,
+        summaryIdx,
+        inventoryType: resolveInventoryTypeForRow(entry.inventory_type, summary.device_type),
+        quantityForRow: qtyPerRow,
+        summary,
+      }));
     });
-  }, [deviceEntries, isSimpleInventoryView, isMarketplaceView]);
+  }, [deviceEntries, isSimpleInventoryView]);
 
   const [visibleSummaryColumns, setVisibleSummaryColumns] = useState<Set<SummaryColumnId>>(() =>
     new Set(loadVisibleSummaryColumns()),
@@ -1437,11 +1456,74 @@ export function OrderInventoryDetailPanel({
     [summaryRows, summarySortStack],
   );
 
+  const orderMarketplaceDetailRows = useMemo((): OrderDetailRow[] => {
+    const o = order as ErpOrder & { detail_rows?: OrderDetailRow[]; detailRows?: OrderDetailRow[] };
+    const raw = o.detail_rows ?? o.detailRows;
+    return Array.isArray(raw) ? raw : [];
+  }, [order]);
+
+  const summaryTableArrowScrollEnabled =
+    displayedSummaryRows.length > 0 || simpleSummaryRows.length > 0;
+  const summaryTableArrowScroll = useArrowKeyScrollContainer(
+    summaryTableWrapRef,
+    summaryTableArrowScrollEnabled,
+  );
+  const summaryTableArrowScrollClassName = summaryTableArrowScrollEnabled
+    ? summaryTableArrowScroll.scrollContainerClassName
+    : '';
+
+  const summaryRowModalMarketplaceCells = useMemo(() => {
+    if (!isMarketplaceView || !summaryRowModalTarget || !summaryRowModalDraft) return null;
+    const rowIndex = displayedSummaryRows.findIndex(
+      (row) =>
+        row.deviceId === summaryRowModalTarget.deviceId &&
+        row.summaryIdx === summaryRowModalTarget.summaryIdx,
+    );
+    return resolveMarketplaceSummaryCells(
+      orderMarketplaceDetailRows,
+      summaryRowModalDraft,
+      rowIndex >= 0 ? rowIndex : 0,
+      crm.marketplacePkStatusNames,
+    );
+  }, [
+    isMarketplaceView,
+    summaryRowModalTarget,
+    summaryRowModalDraft,
+    displayedSummaryRows,
+    orderMarketplaceDetailRows,
+    crm.marketplacePkStatusNames,
+  ]);
+
   const openSummaryRowModal = (deviceId: string, summaryIdx: number) => {
     const summary = deviceEntries.find((entry) => entry.id === deviceId)?.summaries[summaryIdx];
     if (!summary) return;
+    const rowIndex = displayedSummaryRows.findIndex(
+      (row) => row.deviceId === deviceId && row.summaryIdx === summaryIdx,
+    );
+    const marketplaceCells = isMarketplaceView
+      ? resolveMarketplaceSummaryCells(
+          orderMarketplaceDetailRows,
+          summary,
+          rowIndex >= 0 ? rowIndex : 0,
+        )
+      : null;
     setSummaryRowModalTarget({ deviceId, summaryIdx });
-    setSummaryRowModalDraft({ ...summary });
+    setSummaryRowModalDraft({
+      ...summary,
+      pk_status: normalizeMarketplacePkStatus(
+        String(summary.pk_status ?? '').trim() ||
+          (marketplaceCells && marketplaceCells.pkStatus !== '—' ? marketplaceCells.pkStatus : ''),
+        crm.marketplacePkStatusNames,
+      ),
+      pk_date: String(summary.pk_date ?? '').trim(),
+      asin:
+        String(summary.asin ?? '').trim() ||
+        (marketplaceCells && marketplaceCells.asin !== '—' ? marketplaceCells.asin : ''),
+      pk_team_notes:
+        String(summary.pk_team_notes ?? '').trim() ||
+        (marketplaceCells && marketplaceCells.pkTeamNotes !== '—' ? marketplaceCells.pkTeamNotes : ''),
+    });
+    setMarketplacePkSaveError('');
   };
 
   const closeSummaryRowModal = () => {
@@ -1453,11 +1535,173 @@ export function OrderInventoryDetailPanel({
     setSummaryRowModalDraft((draft) => (draft ? { ...draft, ...patch } : draft));
   };
 
+  const marketplacePkTableRows = useMemo(
+    () =>
+      deviceEntries.flatMap((entry) =>
+        entry.summaries.map((summary, summaryIdx) => ({
+          deviceId: entry.id,
+          summaryIdx,
+          summary,
+        })),
+      ),
+    [deviceEntries],
+  );
+
+  const marketplacePkRowsForPersist = useMemo(() => {
+    if (!summaryRowModalTarget || !summaryRowModalDraft) {
+      return marketplacePkTableRows;
+    }
+    return marketplacePkTableRows.map((row) =>
+      row.deviceId === summaryRowModalTarget.deviceId && row.summaryIdx === summaryRowModalTarget.summaryIdx
+        ? {
+            ...row,
+            summary: {
+              ...row.summary,
+              ...marketplacePkValuesFromSummary(summaryRowModalDraft),
+            },
+          }
+        : row,
+    );
+  }, [marketplacePkTableRows, summaryRowModalTarget, summaryRowModalDraft]);
+
+  const marketplacePkDirty = useMemo(() => {
+    if (!isMarketplaceView || !canEditMarketplacePkFields) return false;
+    return marketplacePkFingerprint(marketplacePkRowsForPersist) !== marketplacePkSavedFingerprint;
+  }, [
+    isMarketplaceView,
+    canEditMarketplacePkFields,
+    marketplacePkRowsForPersist,
+    marketplacePkSavedFingerprint,
+  ]);
+
+  const refreshMarketplacePkSavedFingerprint = (entries: InventoryDeviceEntry[]) => {
+    setMarketplacePkSavedFingerprint(
+      marketplacePkFingerprint(
+        entries.flatMap((entry) =>
+          entry.summaries.map((summary, summaryIdx) => ({
+            deviceId: entry.id,
+            summaryIdx,
+            summary,
+          })),
+        ),
+      ),
+    );
+  };
+
+  const applyMarketplaceRowModalToTable = () => {
+    if (!summaryRowModalTarget || !summaryRowModalDraft) return;
+    patchDeviceSummary(
+      summaryRowModalTarget.deviceId,
+      summaryRowModalTarget.summaryIdx,
+      marketplacePkValuesFromSummary(summaryRowModalDraft),
+    );
+    closeSummaryRowModal();
+  };
+
   const saveSummaryRowModal = () => {
     if (!summaryRowModalTarget || !summaryRowModalDraft) return;
+    if (isMarketplaceView && canEditMarketplacePkFields) {
+      applyMarketplaceRowModalToTable();
+      return;
+    }
     patchDeviceSummary(summaryRowModalTarget.deviceId, summaryRowModalTarget.summaryIdx, summaryRowModalDraft);
     setEditingSummaryRowKey(null);
     closeSummaryRowModal();
+  };
+
+  const saveMarketplacePkFields = async (
+    deviceId: string,
+    summaryIdx: number,
+    draft: SummaryFormState,
+    options?: {
+      closeModal?: boolean;
+      reloadFromResponse?: boolean;
+      refreshFingerprint?: boolean;
+      keepSavingState?: boolean;
+    },
+  ) => {
+    if (!canEditMarketplacePkFields) return;
+    const rowKey = `${deviceId}-${summaryIdx}`;
+    if (!options?.keepSavingState) {
+      setSavingMarketplacePkRowKey(rowKey);
+    }
+    setMarketplacePkSaveError('');
+    const pkPatch = marketplacePkValuesFromSummary(draft);
+    patchDeviceSummary(deviceId, summaryIdx, pkPatch);
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}/marketplace-summary-row`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          serial_number: draft.serial_number,
+          order_id: draft.order_id,
+          ...pkPatch,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to save marketplace fields.'));
+      }
+      const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json && options?.reloadFromResponse !== false) {
+        const savedDetail = (patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>;
+        const sid = String(order.source_order_id ?? '');
+        const entries = buildDeviceEntriesFromDetail(savedDetail, sid, simpleSummaryRows);
+        setDeviceEntries(entries);
+        if (options?.refreshFingerprint !== false) {
+          refreshMarketplacePkSavedFingerprint(entries);
+        }
+      } else if (options?.refreshFingerprint !== false) {
+        refreshMarketplacePkSavedFingerprint(deviceEntries);
+      }
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+      if (options?.closeModal !== false) {
+        closeSummaryRowModal();
+      }
+    } catch (err) {
+      setMarketplacePkSaveError(err instanceof Error ? err.message : 'Unable to save marketplace fields.');
+      throw err;
+    } finally {
+      if (!options?.keepSavingState) {
+        setSavingMarketplacePkRowKey(null);
+      }
+    }
+  };
+
+  const saveAllMarketplacePkChanges = async () => {
+    if (!canEditMarketplacePkFields) return;
+    const toSave = findMarketplacePkRowsToPersist(
+      marketplacePkRowsForPersist,
+      marketplacePkSavedFingerprint,
+    );
+    if (summaryRowModalTarget && summaryRowModalDraft) {
+      applyMarketplaceRowModalToTable();
+    }
+    if (toSave.length === 0) {
+      setEditingMarketplacePkRowKey(null);
+      return;
+    }
+    setSavingMarketplacePkRowKey('__batch__');
+    setMarketplacePkSaveError('');
+    try {
+      for (let i = 0; i < toSave.length; i += 1) {
+        const row = toSave[i]!;
+        const isLast = i === toSave.length - 1;
+        await saveMarketplacePkFields(row.deviceId, row.summaryIdx, row.summary, {
+          closeModal: false,
+          reloadFromResponse: isLast,
+          refreshFingerprint: isLast,
+          keepSavingState: true,
+        });
+      }
+      setEditingMarketplacePkRowKey(null);
+    } catch {
+      // saveMarketplacePkFields sets marketplacePkSaveError
+    } finally {
+      setSavingMarketplacePkRowKey(null);
+    }
   };
 
   const inventoryAnalysis = useMemo(
@@ -1749,11 +1993,27 @@ export function OrderInventoryDetailPanel({
     const sid = String(order.source_order_id ?? '');
     const simple = parseInitialSimpleRows(detail, sid);
     setSimpleSummaryRows(simple);
-    setDeviceEntries(buildDeviceEntriesFromDetail(detail, sid, simple));
+    const entries = buildDeviceEntriesFromDetail(detail, sid, simple);
+    setDeviceEntries(entries);
     setEditingSimpleRowId(null);
     setSimpleRowDraft(null);
     setEditingSummaryRowKey(null);
+    setEditingMarketplacePkRowKey(null);
     setSummaryTableDirty(false);
+    if (viewMode === 'marketplace') {
+      setMarketplacePkSavedFingerprint(
+        marketplacePkFingerprint(
+          entries.flatMap((entry) =>
+            entry.summaries.map((summary, summaryIdx) => ({
+              deviceId: entry.id,
+              summaryIdx,
+              summary,
+            })),
+          ),
+        ),
+      );
+      setMarketplacePkSaveError('');
+    }
     const certs = Array.isArray(detail.certificates) ? detail.certificates : [];
     setCertificates(normalizeCertificateItems(certs));
     const rawPickups = (order as ErpOrder & { pickup_photos_json?: unknown[] }).pickup_photos_json;
@@ -2938,7 +3198,7 @@ export function OrderInventoryDetailPanel({
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
-        inventory_detail: inventoryDetailBody,
+        inventory_detail: sanitizeInventoryDetailForSave(inventoryDetailBody),
         ...extraTopLevel,
       }),
     });
@@ -3406,7 +3666,7 @@ export function OrderInventoryDetailPanel({
             ...servicesSelectionPatchBody,
             pickup_date: pickupDate || null,
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
-            inventory_detail: {
+            inventory_detail: sanitizeInventoryDetailForSave({
               ...pickupInventoryDetailPatch(
                 pickupBy,
                 pickupByOptions,
@@ -3426,7 +3686,7 @@ export function OrderInventoryDetailPanel({
               })),
               rough_summary: roughSummaryPayload,
               certificates: certificatesPayload,
-            },
+            }),
           }),
         });
         const json = await res.json().catch(() => ({}));
@@ -3476,7 +3736,7 @@ export function OrderInventoryDetailPanel({
             ...servicesSelectionPatchBody,
             pickup_date: pickupDate || null,
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
-            inventory_detail: {
+            inventory_detail: sanitizeInventoryDetailForSave({
               ...pickupInventoryDetailPatch(
                 pickupBy,
                 pickupByOptions,
@@ -3486,12 +3746,12 @@ export function OrderInventoryDetailPanel({
                 trackingNumber,
               ),
               summary_layout: storedDetail.summary_layout ?? 'detailed',
-              summary: storedDetail.summary ?? {},
-              devices: storedDetail.devices ?? [],
+              summary: (storedDetail.summary ?? {}) as Record<string, unknown>,
+              devices: (storedDetail.devices ?? []) as Record<string, unknown>[],
               simple_summary: storedDetail.simple_summary ?? [],
               rough_summary: roughSummaryPayload,
               certificates: certificatesPayload,
-            },
+            }),
           }),
         });
         const json = await res.json().catch(() => ({}));
@@ -3577,7 +3837,7 @@ export function OrderInventoryDetailPanel({
           ...servicesSelectionPatchBody,
           pickup_date: pickupDate || null,
           pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
-          inventory_detail: {
+          inventory_detail: sanitizeInventoryDetailForSave({
             ...pickupInventoryDetailPatch(
               pickupBy,
               pickupByOptions,
@@ -3600,7 +3860,7 @@ export function OrderInventoryDetailPanel({
             simple_summary: [],
             rough_summary: roughSummaryPayload,
             certificates: certificatesPayload,
-          },
+          }),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -5359,11 +5619,23 @@ export function OrderInventoryDetailPanel({
       ) : null}
 
       {isMarketplaceView || (showSummaryTableSection && canViewSummaryTableSection) ? (
-      <div className="glass-card overflow-visible p-6">
+      <div className="glass-card glass-card--scrollable-table overflow-visible p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <p className="label-mono">{isMarketplaceView ? 'Laptop summary' : 'Summary Table'}</p>
-            {summaryTableLocked ? (
+            <p className="label-mono">Summary Table</p>
+            {summaryTableArrowScrollEnabled ? (
+              <p className="mt-1 text-[11px] text-muted">
+                {isMarketplaceView
+                  ? canEditMarketplacePkFields
+                    ? 'Double-click a row to edit PK fields, then click Save. Use the row button to view full details. Use ← → and ↑ ↓ to scroll.'
+                    : 'While this table is on screen, use ← → to scroll columns and ↑ ↓ to scroll rows (no click or selection needed).'
+                  : 'While this table is on screen, use ← → to scroll horizontally across columns (no click or selection needed).'}
+              </p>
+            ) : null}
+            {marketplacePkSaveError ? (
+              <p className="mt-2 text-[11px] font-medium text-rose">{marketplacePkSaveError}</p>
+            ) : null}
+            {summaryTableLocked && !isMarketplaceView ? (
               <ErpCardActivityLog
                 variant="milestone"
                 className="mt-3"
@@ -5372,7 +5644,7 @@ export function OrderInventoryDetailPanel({
                 detail={summaryTableLockedDetail}
               />
             ) : null}
-            {summaryLockError ? (
+            {summaryLockError && !isMarketplaceView ? (
               <ErpCardActivityLog
                 variant="error"
                 className="mt-3"
@@ -5381,6 +5653,7 @@ export function OrderInventoryDetailPanel({
               />
             ) : null}
             {summaryTableLocked &&
+            !isMarketplaceView &&
             !inboundIsSummaryOnly &&
             serializationCompleted &&
             !marketplaceWorkflowReady &&
@@ -5391,7 +5664,7 @@ export function OrderInventoryDetailPanel({
                 Completed in ITAD Processing Center before pushing to Marketplace.
               </p>
             ) : null}
-            {!isSimpleInventoryView && summaryRows.length > 0 && !summaryTableLocked ? (
+            {!isMarketplaceView && !isSimpleInventoryView && summaryRows.length > 0 && !summaryTableLocked ? (
               <p className="mt-1 text-[11px] text-muted">
                 Click column headers to sort. Hold Shift and click to sort by multiple columns.
               </p>
@@ -5455,6 +5728,19 @@ export function OrderInventoryDetailPanel({
                 </button>
               </>
             ) : null}
+            {isMarketplaceView &&
+            canEditMarketplacePkFields &&
+            (marketplacePkDirty || editingMarketplacePkRowKey != null) ? (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => void saveAllMarketplacePkChanges()}
+                disabled={savingMarketplacePkRowKey != null}
+                title="Save marketplace PK field changes and return to read-only view"
+              >
+                {savingMarketplacePkRowKey != null ? 'Saving…' : 'Save'}
+              </button>
+            ) : null}
             {!isSimpleInventoryView && summaryRows.length > 0 ? (
               <SummaryTableColumnMenu
                 visibleColumns={visibleSummaryColumns}
@@ -5475,7 +5761,7 @@ export function OrderInventoryDetailPanel({
         {summaryRows.length === 0 && simpleSummaryRows.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-divider bg-subtle/40 px-6 py-14 text-center">
             <p className="text-sm text-muted">
-              {isMarketplaceView ? 'No laptop devices in this order.' : 'No inventory summary yet.'}
+              No inventory summary yet.
             </p>
             {!isMarketplaceView ? (
             <p className="mt-1 text-xs text-muted">
@@ -5484,9 +5770,20 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
         ) : isSimpleInventoryView ? (
-          <div ref={summaryTableWrapRef} className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-sm">
-              <thead className="bg-subtle/60">
+          <div
+            ref={summaryTableWrapRef}
+            role="region"
+            aria-label="Summary table"
+            className={cn(
+              'erp-summary-table-scroll mt-4',
+              summaryTableArrowScrollClassName,
+              isMarketplaceView
+                ? 'max-h-[min(70vh,720px)] overflow-auto'
+                : 'overflow-x-auto overflow-y-visible',
+            )}
+          >
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
                 <tr>
                   <Th>Order #</Th>
                   <Th>Device type</Th>
@@ -5503,7 +5800,7 @@ export function OrderInventoryDetailPanel({
                     <tr
                       key={row.id}
                       data-simple-summary-row={isEditing ? row.id : undefined}
-                      className={cn('border-t border-divider hover:bg-subtle', !isEditing && 'cursor-pointer')}
+                      className={cn('hover:bg-subtle', !isEditing && 'cursor-pointer')}
                       onDoubleClick={() => {
                         if (!isEditing && !summaryTableLocked) startEditSimpleRow(row.id);
                       }}
@@ -5630,11 +5927,33 @@ export function OrderInventoryDetailPanel({
         ) : (
           <div
             ref={summaryTableWrapRef}
-            className="mt-4 overflow-x-auto rounded-xl border border-divider bg-card shadow-[inset_0_1px_0_var(--card-shine)]"
+            role="region"
+            aria-label="Summary table"
+            className={cn(
+              'erp-summary-table-scroll mt-4',
+              summaryTableArrowScrollClassName,
+              isMarketplaceView
+                ? 'max-h-[min(70vh,720px)] overflow-auto'
+                : 'overflow-x-auto overflow-y-visible',
+            )}
           >
-            <table className="w-full min-w-[2140px] border-collapse text-sm">
-              <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--divider)]">
+            <table
+              className={cn(
+                'w-full',
+                isMarketplaceView ? 'erp-marketplace-summary-table min-w-[2480px]' : 'min-w-[2140px] text-sm',
+              )}
+            >
+              <thead>
                 <tr>
+                  {isMarketplaceView ? <Th className="erp-mkt-action-col">{' '}</Th> : null}
+                  {isMarketplaceView ? (
+                    <>
+                      <Th className="erp-mkt-col-pk-status">PK STATUS</Th>
+                      <Th className="erp-mkt-col-date">Date</Th>
+                      <Th className="erp-mkt-col-asin">ASIN</Th>
+                      <Th className="min-w-[12rem] max-w-[16rem]">PK Team Notes</Th>
+                    </>
+                  ) : null}
                   {!isMarketplaceView && !summaryTableLocked ? <Th>{' '}</Th> : null}
                   {isSummaryColumnVisible('type') ? (
                     <SortableSummaryTh
@@ -5642,6 +5961,7 @@ export function OrderInventoryDetailPanel({
                       label="Type"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('order_id') ? (
@@ -5650,6 +5970,7 @@ export function OrderInventoryDetailPanel({
                       label="Order ID"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('location') ? (
@@ -5658,6 +5979,7 @@ export function OrderInventoryDetailPanel({
                       label="Location"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('part_number') ? (
@@ -5666,6 +5988,7 @@ export function OrderInventoryDetailPanel({
                       label="Part #"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('serial_number') ? (
@@ -5674,6 +5997,7 @@ export function OrderInventoryDetailPanel({
                       label="Serial"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('model_type') ? (
@@ -5682,6 +6006,7 @@ export function OrderInventoryDetailPanel({
                       label="Model"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('processor') ? (
@@ -5690,6 +6015,7 @@ export function OrderInventoryDetailPanel({
                       label="Processor"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('gpu') ? (
@@ -5698,6 +6024,7 @@ export function OrderInventoryDetailPanel({
                       label="GPU"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('ram') ? (
@@ -5706,6 +6033,7 @@ export function OrderInventoryDetailPanel({
                       label="RAM"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('storage') ? (
@@ -5714,6 +6042,7 @@ export function OrderInventoryDetailPanel({
                       label="Storage"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('os') ? (
@@ -5722,6 +6051,7 @@ export function OrderInventoryDetailPanel({
                       label="OS"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('battery_health') ? (
@@ -5730,6 +6060,7 @@ export function OrderInventoryDetailPanel({
                       label="Battery"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('display') ? (
@@ -5738,6 +6069,7 @@ export function OrderInventoryDetailPanel({
                       label="Display"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('touch') ? (
@@ -5746,6 +6078,7 @@ export function OrderInventoryDetailPanel({
                       label="Touch"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('cosmetic_condition_grade') ? (
@@ -5754,6 +6087,7 @@ export function OrderInventoryDetailPanel({
                       label="Grade"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('data_wipe_enabled') ? (
@@ -5762,6 +6096,7 @@ export function OrderInventoryDetailPanel({
                       label="Data Wipe"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('data_wipe_calendar') ? (
@@ -5770,6 +6105,7 @@ export function OrderInventoryDetailPanel({
                       label="Wipe Date"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('hdd_model') ? (
@@ -5778,6 +6114,7 @@ export function OrderInventoryDetailPanel({
                       label="HDD Model"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('hdd_serial_number') ? (
@@ -5786,6 +6123,7 @@ export function OrderInventoryDetailPanel({
                       label="HDD Serial"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('next_step') ? (
@@ -5794,6 +6132,7 @@ export function OrderInventoryDetailPanel({
                       label="Next Step"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {isSummaryColumnVisible('notes') ? (
@@ -5802,31 +6141,128 @@ export function OrderInventoryDetailPanel({
                       label="Notes"
                       sortStack={summarySortStack}
                       onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
                     />
                   ) : null}
                   {!isMarketplaceView && !summaryTableLocked ? <Th>Actions</Th> : null}
                 </tr>
               </thead>
               <tbody>
-                {displayedSummaryRows.map((row) => {
+                {displayedSummaryRows.map((row, rowIndex) => {
                   const isEditing = !isMarketplaceView && editingSummaryRowKey === row.key;
+                  const isEditingMarketplacePk =
+                    isMarketplaceView &&
+                    canEditMarketplacePkFields &&
+                    editingMarketplacePkRowKey === row.key;
                   const s = row.summary;
                   const rowUnknown = settingsInventoryResolved && inventoryAnalysis.unknownRowKeys.has(row.key);
                   const typeSelectValue = (s.device_type || row.inventoryType || '').trim();
+                  const marketplaceCells = isMarketplaceView
+                    ? resolveMarketplaceSummaryCells(
+                        orderMarketplaceDetailRows,
+                        s,
+                        rowIndex,
+                        crm.marketplacePkStatusNames,
+                      )
+                    : null;
                   return (
                     <tr
                       key={row.key}
                       data-summary-row-key={row.key}
                       className={cn(
-                        'border-t border-divider hover:bg-subtle',
+                        'hover:bg-subtle',
                         rowUnknown && 'bg-rose/[0.06] ring-1 ring-rose/30 ring-inset',
+                        isEditingMarketplacePk && 'erp-summary-row--pk-edit',
+                        isMarketplaceView && canEditMarketplacePkFields && 'cursor-pointer',
                       )}
                       onDoubleClick={
-                        isMarketplaceView || summaryTableLocked
-                          ? undefined
-                          : () => setEditingSummaryRowKey(row.key)
+                        isMarketplaceView
+                          ? canEditMarketplacePkFields
+                            ? () => setEditingMarketplacePkRowKey(row.key)
+                            : undefined
+                          : summaryTableLocked
+                            ? undefined
+                            : () => setEditingSummaryRowKey(row.key)
                       }
                     >
+                      {isMarketplaceView ? (
+                        <Td className="erp-mkt-action-col">
+                          <button
+                            type="button"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-divider/60 bg-card text-muted shadow-sm transition-colors hover:border-accent/40 hover:bg-accent/10 hover:text-accent"
+                            title="View row details"
+                            aria-label="View row details"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openSummaryRowModal(row.deviceId, row.summaryIdx);
+                            }}
+                          >
+                            <PencilLine size={14} aria-hidden />
+                          </button>
+                        </Td>
+                      ) : null}
+                      {isMarketplaceView ? (
+                        <>
+                          <MarketplacePkTableCell
+                            label="PK STATUS"
+                            variant="select"
+                            value={
+                              normalizeMarketplacePkStatus(s.pk_status, crm.marketplacePkStatusNames) ||
+                              (marketplaceCells?.pkStatus !== '—'
+                                ? normalizeMarketplacePkStatus(
+                                    marketplaceCells?.pkStatus,
+                                    crm.marketplacePkStatusNames,
+                                  )
+                                : '')
+                            }
+                            editable={isEditingMarketplacePk}
+                            selectOptions={marketplacePkStatusSelectOptions(
+                              crm.marketplacePkStatusNames,
+                              s.pk_status,
+                            )}
+                            onChange={(next) =>
+                              patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                pk_status: normalizeMarketplacePkStatus(next, crm.marketplacePkStatusNames),
+                              })
+                            }
+                          />
+                          <MarketplacePkTableCell
+                            label="Date"
+                            variant="date"
+                            value={String(s.pk_date ?? '').trim()}
+                            editable={isEditingMarketplacePk}
+                            onChange={(next) =>
+                              patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                pk_date: normalizeMarketplacePkDate(next),
+                              })
+                            }
+                          />
+                          <MarketplacePkTableCell
+                            label="ASIN"
+                            value={
+                              isEditingMarketplacePk
+                                ? String(s.asin ?? '').trim()
+                                : String(s.asin ?? '').trim() || marketplaceCells?.asin
+                            }
+                            editable={isEditingMarketplacePk}
+                            mono
+                            onChange={(next) => patchDeviceSummary(row.deviceId, row.summaryIdx, { asin: next })}
+                          />
+                          <MarketplacePkTableCell
+                            label="PK Team Notes"
+                            value={
+                              isEditingMarketplacePk
+                                ? String(s.pk_team_notes ?? '').trim()
+                                : String(s.pk_team_notes ?? '').trim() || marketplaceCells?.pkTeamNotes
+                            }
+                            editable={isEditingMarketplacePk}
+                            multiline
+                            onChange={(next) =>
+                              patchDeviceSummary(row.deviceId, row.summaryIdx, { pk_team_notes: next })
+                            }
+                          />
+                        </>
+                      ) : null}
                       {!isMarketplaceView && !summaryTableLocked ? (
                       <Td>
                         <button
@@ -5844,7 +6280,7 @@ export function OrderInventoryDetailPanel({
                       </Td>
                       ) : null}
                       {isSummaryColumnVisible('type') ? (
-                        <Td>
+                        <Td className={isMarketplaceView ? 'erp-mkt-col-type' : undefined}>
                           {isEditing ? (
                             deviceTypeOptions.length > 0 ? (
                               <select
@@ -5877,6 +6313,8 @@ export function OrderInventoryDetailPanel({
                                 }
                               />
                             )
+                          ) : isMarketplaceView ? (
+                            <MarketplaceSummaryCellText value={row.inventoryType} unknown={rowUnknown} />
                           ) : (
                             <>
                               <div className={cn('font-medium', rowUnknown && 'text-rose')}>
@@ -5892,7 +6330,7 @@ export function OrderInventoryDetailPanel({
                         </Td>
                       ) : null}
                       {isSummaryColumnVisible('order_id') ? (
-                        <Td>
+                        <Td className={isMarketplaceView ? 'erp-mkt-col-order_id' : undefined}>
                           {isEditing ? (
                             <SummaryOrderIdField
                               orderId={s.order_id}
@@ -5902,12 +6340,12 @@ export function OrderInventoryDetailPanel({
                               }
                             />
                           ) : (
-                            <span className="font-mono text-sm text-fg">{s.order_id || '—'}</span>
+                            <MarketplaceSummaryCellText value={s.order_id} mono />
                           )}
                         </Td>
                       ) : null}
                       {isSummaryColumnVisible('location') ? (
-                        <Td>
+                        <Td className={isMarketplaceView ? 'erp-mkt-col-location' : undefined}>
                           {isEditing ? (
                             <input
                               className="input-surface w-[140px]"
@@ -5917,12 +6355,12 @@ export function OrderInventoryDetailPanel({
                               }
                             />
                           ) : (
-                            s.location || '—'
+                            <MarketplaceSummaryCellText value={s.location} clamp />
                           )}
                         </Td>
                       ) : null}
                       {isSummaryColumnVisible('part_number') ? (
-                        <Td>
+                        <Td className={isMarketplaceView ? 'erp-mkt-col-part_number' : undefined}>
                           {isEditing ? (
                             <input
                               className="input-surface w-[140px]"
@@ -5932,12 +6370,12 @@ export function OrderInventoryDetailPanel({
                               }
                             />
                           ) : (
-                            s.part_number || '—'
+                            <MarketplaceSummaryCellText value={s.part_number} />
                           )}
                         </Td>
                       ) : null}
                       {isSummaryColumnVisible('serial_number') ? (
-                        <Td>
+                        <Td className={isMarketplaceView ? 'erp-mkt-col-serial' : undefined}>
                           {isEditing ? (
                             <input
                               className="input-surface w-[140px]"
@@ -5947,12 +6385,12 @@ export function OrderInventoryDetailPanel({
                               }
                             />
                           ) : (
-                            s.serial_number || '—'
+                            <MarketplaceSummaryCellText value={s.serial_number} mono />
                           )}
                         </Td>
                       ) : null}
                       {isSummaryColumnVisible('model_type') ? (
-                        <Td>
+                        <Td className={isMarketplaceView ? 'min-w-[10rem] max-w-[14rem]' : undefined}>
                           {isEditing ? (
                             <input
                               className="input-surface w-[140px]"
@@ -5961,6 +6399,8 @@ export function OrderInventoryDetailPanel({
                                 patchDeviceSummary(row.deviceId, row.summaryIdx, { model_type: e.target.value })
                               }
                             />
+                          ) : isMarketplaceView ? (
+                            <MarketplaceSummaryCellText value={s.model_type} clamp />
                           ) : (
                             s.model_type || '—'
                           )}
@@ -6270,7 +6710,13 @@ export function OrderInventoryDetailPanel({
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="label-mono">Edit Summary Row</p>
+              <p className="label-mono">
+                {isMarketplaceView
+                  ? canEditMarketplacePkFields
+                    ? 'Edit marketplace fields'
+                    : 'View Summary Row'
+                  : 'Edit Summary Row'}
+              </p>
               <h3 className="font-display mt-1 text-xl font-semibold text-fg">
                 {summaryRowModalDraft.device_type || 'Inventory row'}
               </h3>
@@ -6280,6 +6726,117 @@ export function OrderInventoryDetailPanel({
             </button>
           </div>
 
+          {isMarketplaceView && summaryRowModalDraft ? (
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {canEditMarketplacePkFields ? (
+                <>
+                  <label className="block">
+                    <span className="label-mono">PK STATUS</span>
+                    <select
+                      className="input-surface erp-marketplace-pk-select mt-1 w-full"
+                      value={normalizeMarketplacePkStatus(
+                        summaryRowModalDraft.pk_status,
+                        crm.marketplacePkStatusNames,
+                      )}
+                      onChange={(e) =>
+                        patchSummaryRowModalDraft({
+                          pk_status: normalizeMarketplacePkStatus(
+                            e.target.value,
+                            crm.marketplacePkStatusNames,
+                          ),
+                        })
+                      }
+                    >
+                      {marketplacePkStatusSelectOptions(
+                        crm.marketplacePkStatusNames,
+                        summaryRowModalDraft.pk_status,
+                      ).map((opt) => (
+                        <option key={opt || '__empty__'} value={opt}>
+                          {opt || '— Select status —'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="label-mono">Date</span>
+                    <MdyDatePicker
+                      className="erp-marketplace-pk-datepicker mt-1 w-full"
+                      value={normalizeMarketplacePkDate(summaryRowModalDraft.pk_date)}
+                      onChange={(iso) => patchSummaryRowModalDraft({ pk_date: iso })}
+                      size="compact"
+                      placeholder="Select date"
+                      aria-label="Marketplace PK date (not linked to order schedule or wipe dates)"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="label-mono">ASIN</span>
+                    <input
+                      className="input-surface mt-1 w-full font-mono"
+                      value={summaryRowModalDraft.asin ?? ''}
+                      onChange={(e) => patchSummaryRowModalDraft({ asin: e.target.value })}
+                    />
+                  </label>
+                  <label className="block sm:col-span-2 lg:col-span-3">
+                    <span className="label-mono">PK Team Notes</span>
+                    <textarea
+                      className="input-surface mt-1 min-h-20 w-full resize-y"
+                      value={summaryRowModalDraft.pk_team_notes ?? ''}
+                      onChange={(e) => patchSummaryRowModalDraft({ pk_team_notes: e.target.value })}
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <SummaryRowReadOnlyField label="PK STATUS" value={summaryRowModalMarketplaceCells?.pkStatus ?? '—'} />
+                  <SummaryRowReadOnlyField
+                    label="Date"
+                    value={formatMarketplacePkDateDisplay(summaryRowModalDraft.pk_date) || '—'}
+                  />
+                  <SummaryRowReadOnlyField label="ASIN" value={summaryRowModalMarketplaceCells?.asin ?? '—'} />
+                  <SummaryRowReadOnlyField
+                    label="PK Team Notes"
+                    value={summaryRowModalMarketplaceCells?.pkTeamNotes ?? '—'}
+                    className="sm:col-span-2 lg:col-span-3"
+                  />
+                </>
+              )}
+              <SummaryRowReadOnlyField
+                label="Type"
+                value={
+                  resolveInventoryTypeForRow(
+                    deviceEntries.find((e) => e.id === summaryRowModalTarget?.deviceId)?.inventory_type ?? '',
+                    summaryRowModalDraft.device_type,
+                  ) || '—'
+                }
+              />
+              <SummaryRowReadOnlyField label="Order ID" value={summaryRowModalDraft.order_id} />
+              <SummaryRowReadOnlyField label="Location" value={summaryRowModalDraft.location} />
+              <SummaryRowReadOnlyField label="Part #" value={summaryRowModalDraft.part_number} />
+              <SummaryRowReadOnlyField label="Serial" value={summaryRowModalDraft.serial_number} />
+              <SummaryRowReadOnlyField label="Model" value={summaryRowModalDraft.model_type} />
+              <SummaryRowReadOnlyField label="Processor" value={summaryRowModalDraft.processor} />
+              <SummaryRowReadOnlyField label="GPU" value={summaryRowModalDraft.gpu} />
+              <SummaryRowReadOnlyField label="RAM" value={summaryRowModalDraft.ram} />
+              <SummaryRowReadOnlyField label="Storage" value={summaryRowModalDraft.storage} />
+              <SummaryRowReadOnlyField label="OS" value={summaryRowModalDraft.os} />
+              <SummaryRowReadOnlyField label="Battery" value={summaryRowModalDraft.battery_health} />
+              <SummaryRowReadOnlyField label="Display" value={summaryRowModalDraft.display} />
+              <SummaryRowReadOnlyField label="Touch" value={summaryRowModalDraft.touch} />
+              <SummaryRowReadOnlyField label="Grade" value={summaryRowModalDraft.cosmetic_condition_grade} />
+              <SummaryRowReadOnlyField
+                label="Data Wipe"
+                value={summaryRowModalDraft.data_wipe_enabled ? 'Yes' : 'No'}
+              />
+              <SummaryRowReadOnlyField
+                label="Wipe Date"
+                value={formatSummaryWipeDate(summaryRowModalDraft.data_wipe_calendar) || '—'}
+              />
+              <SummaryRowReadOnlyField label="HDD Model" value={summaryRowModalDraft.hdd_model} />
+              <SummaryRowReadOnlyField label="HDD Serial" value={summaryRowModalDraft.hdd_serial_number} />
+              <SummaryRowReadOnlyField label="Next Step" value={summaryRowModalDraft.next_step} className="sm:col-span-2" />
+              <SummaryRowReadOnlyField label="Notes" value={summaryRowModalDraft.notes} className="sm:col-span-2 lg:col-span-3" />
+            </div>
+          ) : (
           <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="block">
               <span className="label-mono">Type</span>
@@ -6450,14 +7007,38 @@ export function OrderInventoryDetailPanel({
               />
             </label>
           </div>
+          )}
+
+          {marketplacePkSaveError && isMarketplaceView ? (
+            <p className="mt-4 text-sm text-rose">{marketplacePkSaveError}</p>
+          ) : null}
 
           <div className="mt-6 flex flex-wrap justify-end gap-2">
-            <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={closeSummaryRowModal}>
-              Cancel
-            </button>
-            <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={saveSummaryRowModal}>
-              Save Row
-            </button>
+            {isMarketplaceView ? (
+              canEditMarketplacePkFields ? (
+                <>
+                  <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={closeSummaryRowModal}>
+                    Cancel
+                  </button>
+                  <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={saveSummaryRowModal}>
+                    Done
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={closeSummaryRowModal}>
+                  Close
+                </button>
+              )
+            ) : (
+              <>
+                <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={closeSummaryRowModal}>
+                  Cancel
+                </button>
+                <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={saveSummaryRowModal}>
+                  Save Row
+                </button>
+              </>
+            )}
           </div>
         </ModalFrame>
       ) : null}
@@ -6802,19 +7383,189 @@ function SummaryOrderIdField({
   );
 }
 
+function MarketplaceSummaryCellText({
+  value,
+  mono = false,
+  clamp = false,
+  unknown = false,
+}: {
+  value?: string | null;
+  mono?: boolean;
+  clamp?: boolean;
+  unknown?: boolean;
+}) {
+  const raw = String(value ?? '').trim();
+  const empty = !raw || raw === '—';
+  return (
+    <span
+      className={cn(
+        'erp-summary-cell-text',
+        empty && 'erp-summary-cell-text--muted',
+        mono && 'erp-summary-cell-text--mono',
+        clamp && 'erp-summary-cell-text--clamp',
+        unknown && '!text-rose',
+      )}
+      title={!empty ? raw : undefined}
+    >
+      {empty ? '—' : raw}
+    </span>
+  );
+}
+
+function MarketplacePkTableCell({
+  label,
+  value,
+  editable,
+  onChange,
+  mono = false,
+  multiline = false,
+  variant = 'text',
+  selectOptions,
+}: {
+  label: string;
+  value: string | null | undefined;
+  editable: boolean;
+  onChange: (next: string) => void;
+  mono?: boolean;
+  multiline?: boolean;
+  variant?: 'text' | 'select' | 'date' | 'multiline';
+  selectOptions?: string[];
+}) {
+  const raw = String(value ?? '').trim();
+  const display = raw === '—' ? '' : raw;
+  const resolvedVariant = variant === 'multiline' || multiline ? 'multiline' : variant;
+  if (!editable) {
+    const readOnly =
+      resolvedVariant === 'date'
+        ? formatMarketplacePkDateDisplay(display)
+        : display || '—';
+    const empty = readOnly === '—';
+    return (
+      <Td
+        className={cn(
+          resolvedVariant === 'select' && 'erp-mkt-col-pk-status',
+          resolvedVariant === 'date' && 'erp-mkt-col-date',
+          resolvedVariant === 'multiline' && 'min-w-[12rem] max-w-[16rem]',
+          mono && resolvedVariant === 'text' && 'erp-mkt-col-asin',
+        )}
+      >
+        <span
+          className={cn(
+            'erp-summary-cell-text',
+            empty && 'erp-summary-cell-text--muted',
+            mono && 'erp-summary-cell-text--mono',
+            resolvedVariant === 'multiline' && 'erp-summary-cell-text--clamp',
+          )}
+          title={!empty ? readOnly : label}
+        >
+          {readOnly}
+        </span>
+      </Td>
+    );
+  }
+  if (resolvedVariant === 'date') {
+    return (
+      <Td
+        className="erp-mkt-col-date min-w-[6.5rem]"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <MdyDatePicker
+          value={normalizeMarketplacePkDate(display)}
+          onChange={onChange}
+          size="compact"
+          className="erp-marketplace-pk-datepicker inhouse-status-trigger w-full min-w-[140px]"
+          placeholder="Select date"
+          aria-label={label}
+        />
+      </Td>
+    );
+  }
+  if (resolvedVariant === 'select' || selectOptions) {
+    return (
+      <Td className="erp-mkt-col-pk-status">
+        <select
+          className="erp-marketplace-pk-select inhouse-status-trigger w-full min-w-0"
+          value={display}
+          aria-label={label}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          {selectOptions?.map((opt) => (
+            <option key={opt || '__empty__'} value={opt}>
+              {opt || '— Select status —'}
+            </option>
+          ))}
+        </select>
+      </Td>
+    );
+  }
+  if (multiline) {
+    return (
+      <Td className="min-w-[200px] max-w-[280px]">
+        <textarea
+          className="erp-marketplace-pk-field erp-marketplace-pk-field--multiline w-full"
+          value={display}
+          aria-label={label}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        />
+      </Td>
+    );
+  }
+  return (
+    <Td className="min-w-[120px]">
+      <input
+        className={cn('erp-marketplace-pk-field', mono && 'font-mono')}
+        value={display}
+        aria-label={label}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      />
+    </Td>
+  );
+}
+
+function SummaryRowReadOnlyField({
+  label,
+  value,
+  className,
+}: {
+  label: string;
+  value: string;
+  className?: string;
+}) {
+  const display = String(value ?? '').trim() || '—';
+  return (
+    <div className={cn('min-w-0 rounded-lg bg-subtle/35 px-3 py-2', className)}>
+      <p className="label-mono text-[10px] text-muted">{label}</p>
+      <p className="mt-0.5 whitespace-pre-wrap break-words text-sm font-medium text-fg">{display}</p>
+    </div>
+  );
+}
+
 function SortableSummaryTh({
   columnId,
   label,
   sortStack,
   onSort,
   className,
+  readOnly = false,
 }: {
   columnId: SummaryColumnId;
   label: string;
   sortStack: SummarySortEntry[];
   onSort: (columnId: SummaryColumnId, shiftKey: boolean) => void;
   className?: string;
+  readOnly?: boolean;
 }) {
+  if (readOnly) {
+    return <Th className={className}>{label}</Th>;
+  }
   const entry = sortStack.find((item) => item.id === columnId);
   const sortOrder = entry ? sortStack.findIndex((item) => item.id === columnId) + 1 : null;
   return (

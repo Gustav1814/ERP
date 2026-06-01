@@ -35,6 +35,12 @@ type NextStepItem = {
   sort_order: number;
 };
 
+type MarketplacePkStatusItem = {
+  id: number;
+  name: string;
+  sort_order: number;
+};
+
 type IndustryTypeItem = {
   id: number;
   name: string;
@@ -52,6 +58,7 @@ type DeleteTarget =
   | { kind: 'inventory'; id: number; name: string }
   | { kind: 'pickupBy'; id: number; name: string }
   | { kind: 'nextStep'; id: number; name: string }
+  | { kind: 'marketplacePkStatus'; id: number; name: string }
   | { kind: 'industryType'; id: number; name: string }
   | { kind: 'accountManager'; id: number; name: string };
 
@@ -94,6 +101,7 @@ export default function SettingsPage({
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
   const [pickupByOptions, setPickupByOptions] = useState<PickupByItem[]>([]);
   const [nextStepOptions, setNextStepOptions] = useState<NextStepItem[]>([]);
+  const [marketplacePkStatusOptions, setMarketplacePkStatusOptions] = useState<MarketplacePkStatusItem[]>([]);
   const [industryTypes, setIndustryTypes] = useState<IndustryTypeItem[]>([]);
   const [accountManagers, setAccountManagers] = useState<AccountManagerItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -115,6 +123,9 @@ export default function SettingsPage({
   const [nextStepModalOpen, setNextStepModalOpen] = useState(false);
   const [nextStepEditing, setNextStepEditing] = useState<NextStepItem | null>(null);
   const [nextStepName, setNextStepName] = useState('');
+  const [marketplacePkStatusModalOpen, setMarketplacePkStatusModalOpen] = useState(false);
+  const [marketplacePkStatusEditing, setMarketplacePkStatusEditing] = useState<MarketplacePkStatusItem | null>(null);
+  const [marketplacePkStatusName, setMarketplacePkStatusName] = useState('');
   const [industryModalOpen, setIndustryModalOpen] = useState(false);
   const [industryEditing, setIndustryEditing] = useState<IndustryTypeItem | null>(null);
   const [industryName, setIndustryName] = useState('');
@@ -124,7 +135,7 @@ export default function SettingsPage({
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [activeSection, setActiveSection] = useState<
-    'services' | 'inventory' | 'pickupBy' | 'nextSteps' | 'industry' | 'accountManagers'
+    'services' | 'inventory' | 'pickupBy' | 'nextSteps' | 'marketplacePkStatuses' | 'industry' | 'accountManagers'
   >('services');
 
   const sectionItems = useMemo(() => {
@@ -132,9 +143,19 @@ export default function SettingsPage({
     if (activeSection === 'inventory') return inventoryTypes;
     if (activeSection === 'pickupBy') return pickupByOptions;
     if (activeSection === 'nextSteps') return nextStepOptions;
+    if (activeSection === 'marketplacePkStatuses') return marketplacePkStatusOptions;
     if (activeSection === 'industry') return industryTypes;
     return accountManagers;
-  }, [activeSection, services, inventoryTypes, pickupByOptions, nextStepOptions, industryTypes, accountManagers]);
+  }, [
+    activeSection,
+    services,
+    inventoryTypes,
+    pickupByOptions,
+    nextStepOptions,
+    marketplacePkStatusOptions,
+    industryTypes,
+    accountManagers,
+  ]);
 
   const {
     page: sectionPage,
@@ -150,16 +171,21 @@ export default function SettingsPage({
     setError('');
     setCrmUnavailable(false);
     try {
-      const [servicesJson, inventoryJson, pickupByJson, nextStepsJson] = await Promise.all([
-        fetchJson('/api/v1/crm/settings/services'),
-        fetchJson('/api/v1/crm/settings/inventory-types'),
-        fetchJson('/api/v1/crm/settings/pickup-by'),
-        fetchJson('/api/v1/crm/settings/next-steps'),
-      ]);
+      const [servicesJson, inventoryJson, pickupByJson, nextStepsJson, marketplacePkStatusesJson] =
+        await Promise.all([
+          fetchJson('/api/v1/crm/settings/services'),
+          fetchJson('/api/v1/crm/settings/inventory-types'),
+          fetchJson('/api/v1/crm/settings/pickup-by'),
+          fetchJson('/api/v1/crm/settings/next-steps'),
+          fetchJson('/api/v1/crm/settings/marketplace-pk-statuses'),
+        ]);
       setServices(Array.isArray(servicesJson?.data) ? servicesJson.data : []);
       setInventoryTypes(Array.isArray(inventoryJson?.data) ? inventoryJson.data : []);
       setPickupByOptions(Array.isArray(pickupByJson?.data) ? pickupByJson.data : []);
       setNextStepOptions(Array.isArray(nextStepsJson?.data) ? nextStepsJson.data : []);
+      setMarketplacePkStatusOptions(
+        Array.isArray(marketplacePkStatusesJson?.data) ? marketplacePkStatusesJson.data : [],
+      );
       try {
         const [industryJson, accountManagersJson] = await Promise.all([
           fetchJson('/api/v1/crm/settings/industry-types'),
@@ -179,6 +205,7 @@ export default function SettingsPage({
         setInventoryTypes([]);
         setPickupByOptions([]);
         setNextStepOptions([]);
+        setMarketplacePkStatusOptions([]);
         setIndustryTypes([]);
         setAccountManagers([]);
       } else {
@@ -268,6 +295,10 @@ export default function SettingsPage({
   const nextStepModalTitle = useMemo(
     () => (nextStepEditing ? 'Edit Next Step' : 'Add Next Step'),
     [nextStepEditing],
+  );
+  const marketplacePkStatusModalTitle = useMemo(
+    () => (marketplacePkStatusEditing ? 'Edit PK Status' : 'Add PK Status'),
+    [marketplacePkStatusEditing],
   );
 
   const openServiceCreateModal = () => {
@@ -386,6 +417,24 @@ export default function SettingsPage({
     setNextStepName('');
   };
 
+  const openMarketplacePkStatusCreateModal = () => {
+    setMarketplacePkStatusEditing(null);
+    setMarketplacePkStatusName('');
+    setMarketplacePkStatusModalOpen(true);
+  };
+
+  const openMarketplacePkStatusEditModal = (item: MarketplacePkStatusItem) => {
+    setMarketplacePkStatusEditing(item);
+    setMarketplacePkStatusName(item.name);
+    setMarketplacePkStatusModalOpen(true);
+  };
+
+  const closeMarketplacePkStatusModal = () => {
+    setMarketplacePkStatusModalOpen(false);
+    setMarketplacePkStatusEditing(null);
+    setMarketplacePkStatusName('');
+  };
+
   const openIndustryCreateModal = () => {
     setIndustryEditing(null);
     setIndustryName('');
@@ -483,6 +532,41 @@ export default function SettingsPage({
       return;
     }
     closeNextStepModal();
+    await loadSettings();
+    await refreshSharedCrmData();
+    setSaving(false);
+  };
+
+  const submitMarketplacePkStatus = async () => {
+    const name = marketplacePkStatusName.trim();
+    if (!name) return;
+    setSaving(true);
+    setError('');
+    const res = await fetchWithFallback(
+      marketplacePkStatusEditing
+        ? `/api/v1/crm/settings/marketplace-pk-statuses/${marketplacePkStatusEditing.id}`
+        : '/api/v1/crm/settings/marketplace-pk-statuses',
+      {
+        method: marketplacePkStatusEditing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          sort_order: marketplacePkStatusEditing?.sort_order ?? marketplacePkStatusOptions.length,
+        }),
+      },
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setError(
+        json?.message ||
+          (marketplacePkStatusEditing
+            ? 'Unable to update PK status option.'
+            : 'Unable to create PK status option.'),
+      );
+      setSaving(false);
+      return;
+    }
+    closeMarketplacePkStatusModal();
     await loadSettings();
     await refreshSharedCrmData();
     setSaving(false);
@@ -640,6 +724,17 @@ export default function SettingsPage({
         setSaving(false);
         return;
       }
+    } else if (deleteTarget.kind === 'marketplacePkStatus') {
+      const res = await fetchWithFallback(
+        `/api/v1/crm/settings/marketplace-pk-statuses/${deleteTarget.id}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json?.message || 'Unable to delete PK status option.');
+        setSaving(false);
+        return;
+      }
     } else if (deleteTarget.kind === 'industryType') {
       const res = await fetchWithFallback(`/api/v1/crm/settings/industry-types/${deleteTarget.id}`, {
         method: 'DELETE',
@@ -745,6 +840,10 @@ export default function SettingsPage({
                 <span className="font-semibold text-fg">{nextStepOptions.length}</span>
               </div>
               <div className="flex items-center justify-between">
+                <span className="text-muted">Marketplace PK status</span>
+                <span className="font-semibold text-fg">{marketplacePkStatusOptions.length}</span>
+              </div>
+              <div className="flex items-center justify-between">
                 <span className="text-muted">Account managers</span>
                 <span className="font-semibold text-fg">{accountManagers.length}</span>
               </div>
@@ -817,6 +916,17 @@ export default function SettingsPage({
               </button>
               <button
                 type="button"
+                onClick={() => setActiveSection('marketplacePkStatuses')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  activeSection === 'marketplacePkStatuses'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                PK status
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveSection('industry')}
                 className={`rounded-full px-3 py-1 text-xs font-semibold ${
                   activeSection === 'industry'
@@ -874,6 +984,15 @@ export default function SettingsPage({
                 disabled={crmUnavailable}
               >
                 Add Next Step
+              </button>
+            ) : activeSection === 'marketplacePkStatuses' ? (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={openMarketplacePkStatusCreateModal}
+                disabled={crmUnavailable}
+              >
+                Add PK Status
               </button>
             ) : activeSection === 'industry' ? (
               <button
@@ -1058,6 +1177,48 @@ export default function SettingsPage({
                 </>
               ) : (
                 <Empty label="No next step options found." />
+              )
+            ) : activeSection === 'marketplacePkStatuses' ? (
+              sectionTotal > 0 ? (
+                <>
+                  <div className="rounded-xl border border-divider bg-subtle/40 px-3 py-2 text-xs text-muted">
+                    Used in <span className="font-semibold text-fg">Marketplace</span> orders → summary table →{' '}
+                    <span className="font-semibold text-fg">PK STATUS</span> dropdown.
+                    <a href="#/marketplace" className="ml-2 font-semibold text-accent hover:underline">
+                      Go to Marketplace
+                    </a>
+                  </div>
+                  {pagedSectionItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
+                    >
+                      <span className="text-sm text-fg">{item.name}</span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                          onClick={() => openMarketplacePkStatusEditModal(item)}
+                          disabled={crmUnavailable}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="text-xs text-rose hover:underline"
+                          onClick={() =>
+                            setDeleteTarget({ kind: 'marketplacePkStatus', id: item.id, name: item.name })
+                          }
+                          disabled={crmUnavailable}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <Empty label="No PK status options found." />
               )
             ) : activeSection === 'industry' ? (
               sectionTotal > 0 ? (
@@ -1269,6 +1430,47 @@ export default function SettingsPage({
                 disabled={saving}
               >
                 {saving ? 'Saving...' : pickupByEditing ? 'Update Pickup By' : 'Create Pickup By'}
+              </button>
+            </div>
+          </div>
+        </ModalShell>
+      ) : null}
+
+      {marketplacePkStatusModalOpen ? (
+        <ModalShell
+          title={marketplacePkStatusModalTitle}
+          subtitle="Manage PK STATUS options for the Marketplace summary table."
+          onClose={closeMarketplacePkStatusModal}
+        >
+          <div className="space-y-4">
+            <div>
+              <label className="label-mono">PK Status Name</label>
+              <input
+                value={marketplacePkStatusName}
+                onChange={(e) => setMarketplacePkStatusName(e.target.value)}
+                placeholder="e.g. FBA Listing Created"
+                className="input-surface mt-1 w-full"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={closeMarketplacePkStatusModal}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void submitMarketplacePkStatus()}
+                disabled={saving}
+              >
+                {saving
+                  ? 'Saving...'
+                  : marketplacePkStatusEditing
+                    ? 'Update PK Status'
+                    : 'Create PK Status'}
               </button>
             </div>
           </div>
