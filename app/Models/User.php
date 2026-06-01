@@ -35,6 +35,11 @@ class User extends Authenticatable
      *
      * @var array<int, string>
      */
+    public function isSuperAdmin(): bool
+    {
+        return $this->hasRole('Super Admin', 'sanctum') || $this->hasRole('Super Admin');
+    }
+
     protected $hidden = [
         'password',
         'remember_token',

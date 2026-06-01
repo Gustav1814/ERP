@@ -74,6 +74,7 @@ import {
   canUpdateStatus,
   ERP_NAV_PERMISSIONS,
   orderDetailAccess,
+  readStoredIsSuperAdmin,
   readStoredPermissions,
   MARKETPLACE_VIEW_PERMISSION,
 } from '@/src/lib/erpPermissions';
@@ -769,6 +770,7 @@ export function OrderInventoryDetailPanel({
 }) {
   const isMarketplaceView = viewMode === 'marketplace';
   const storedPermissions = readStoredPermissions();
+  const isSuperAdmin = readStoredIsSuperAdmin();
   const sectionAccess = orderDetailAccess(storedPermissions);
   const canEditFullOrder = storedPermissions.includes(ERP_NAV_PERMISSIONS.ordersEdit);
   const canEditServicesSection = sectionAccess.edit('services');
@@ -2328,22 +2330,23 @@ export function OrderInventoryDetailPanel({
   };
 
   const servicesSelectionLocked = isServicesSelectionLocked(servicesSelectionAudit);
+  const servicesLockedForEdit = servicesSelectionLocked && !isSuperAdmin;
 
   /** When services are locked, omit them from inventory PATCH so Save Changes can still update other fields. */
   const servicesSelectionPatchBody = useMemo((): Record<string, unknown> => {
-    if (servicesSelectionLocked) return {};
+    if (servicesLockedForEdit) return {};
     return {
       services: selectedServices,
       serialization_services: selectedSerializationServices,
     };
-  }, [servicesSelectionLocked, selectedServices, selectedSerializationServices]);
+  }, [servicesLockedForEdit, selectedServices, selectedSerializationServices]);
 
   const effectiveSerializationServices = useMemo(() => {
-    if (servicesSelectionLocked) {
+    if (servicesLockedForEdit) {
       return normalizeSerializationServices(payload);
     }
     return selectedSerializationServices;
-  }, [servicesSelectionLocked, payload, selectedSerializationServices]);
+  }, [servicesLockedForEdit, payload, selectedSerializationServices]);
 
   const inboundIsSummaryOnly = useMemo(
     () => inboundProcessingIsSummaryOnly(effectiveSerializationServices),
@@ -2375,10 +2378,10 @@ export function OrderInventoryDetailPanel({
   );
 
   const canLockServicesSelection = useMemo(() => {
-    if (servicesSelectionLocked || isMarketplaceView) return false;
+    if (servicesLockedForEdit || isMarketplaceView) return false;
     return selectedServices.length > 0 || selectedSerializationServices.length > 0;
   }, [
-    servicesSelectionLocked,
+    servicesLockedForEdit,
     isMarketplaceView,
     selectedServices.length,
     selectedSerializationServices.length,
@@ -2425,7 +2428,9 @@ export function OrderInventoryDetailPanel({
     () => isRoughSummaryLocked(inventoryDetail as Record<string, unknown>),
     [inventoryDetailSig],
   );
-  const roughWeightReadOnly = roughSummaryLocked || !canEditRoughWeightSection;
+  const roughLockedForEdit = roughSummaryLocked && !isSuperAdmin;
+  const summaryLockedForEdit = summaryTableLocked && !isSuperAdmin;
+  const roughWeightReadOnly = roughLockedForEdit || !canEditRoughWeightSection;
 
   const roughSummaryAudit = useMemo(
     () => parseRoughSummaryAudit(inventoryDetail as Record<string, unknown>),
@@ -2443,14 +2448,14 @@ export function OrderInventoryDetailPanel({
   );
 
   const roughCanLock = useMemo(() => {
-    if (roughSummaryLocked || isMarketplaceView || serializationCompleted) {
+    if (roughLockedForEdit || isMarketplaceView || serializationCompleted) {
       return false;
     }
     return roughSummaryLines.some((line) => roughLineIsComplete(line, inventoryProfiles));
-  }, [roughSummaryLocked, isMarketplaceView, serializationCompleted, roughSummaryLines, inventoryProfiles]);
+  }, [roughLockedForEdit, isMarketplaceView, serializationCompleted, roughSummaryLines, inventoryProfiles]);
 
   const summaryCanLock = useMemo(() => {
-    if (summaryTableLocked || isMarketplaceView) return false;
+    if (summaryLockedForEdit || isMarketplaceView) return false;
     if (isSimpleInventoryView) {
       return simpleSummaryRows.some((row) => {
         const deviceType = String(row.device_type ?? '').trim();
@@ -2460,7 +2465,7 @@ export function OrderInventoryDetailPanel({
       });
     }
     return summaryRows.length > 0;
-  }, [summaryTableLocked, isMarketplaceView, isSimpleInventoryView, simpleSummaryRows, summaryRows.length]);
+  }, [summaryLockedForEdit, isMarketplaceView, isSimpleInventoryView, simpleSummaryRows, summaryRows.length]);
 
   const marketplacePushed =
     order.marketplace_pushed_at != null && String(order.marketplace_pushed_at).trim() !== '';
@@ -2468,10 +2473,10 @@ export function OrderInventoryDetailPanel({
   const effectiveServiceLabelsForMarketplace = useMemo(
     () =>
       stripEquipmentOnlyServiceLabel(
-        servicesSelectionLocked ? normalizeManualServices(payload) : selectedServices,
+        servicesLockedForEdit ? normalizeManualServices(payload) : selectedServices,
         String(order.type_of_equipment ?? ''),
       ),
-    [servicesSelectionLocked, payload, selectedServices, order.type_of_equipment],
+    [servicesLockedForEdit, payload, selectedServices, order.type_of_equipment],
   );
 
   const marketplaceWorkflowReady = useMemo(
@@ -3630,12 +3635,12 @@ export function OrderInventoryDetailPanel({
     const roughSummaryPayload = buildRoughSummaryPayloadFromState();
 
     if (isSimpleInventoryView) {
-      const effectiveSimpleSummaryRows = summaryTableLocked
+      const effectiveSimpleSummaryRows = summaryLockedForEdit
         ? simpleSummaryRows
         : simpleSummaryRows.map((row) =>
             editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
           );
-      if (!summaryTableLocked) {
+      if (!summaryLockedForEdit) {
       for (const row of effectiveSimpleSummaryRows) {
         if (!String(row.device_type ?? '').trim()) {
           setInventorySaveError('Each summary row needs a device type.');
@@ -3733,7 +3738,7 @@ export function OrderInventoryDetailPanel({
       return;
     }
 
-    if (summaryTableLocked) {
+    if (summaryLockedForEdit) {
       const storedDetail = inventoryDetail as Record<string, unknown>;
       setIsSavingInventoryDetail(true);
       setInventorySaveError('');
@@ -4737,7 +4742,7 @@ export function OrderInventoryDetailPanel({
           )}
           {canEditServicesSection ? (
             <>
-          <div className={cn('mt-4 flex flex-wrap gap-2', servicesSelectionLocked && 'opacity-90')}>
+          <div className={cn('mt-4 flex flex-wrap gap-2', servicesLockedForEdit && 'opacity-90')}>
             {serviceOptions.map((service) => {
               const checked = selectedServices.includes(service);
               return (
@@ -4746,9 +4751,9 @@ export function OrderInventoryDetailPanel({
                   type="button"
                   role="checkbox"
                   aria-checked={checked}
-                  disabled={servicesSelectionLocked}
+                  disabled={servicesLockedForEdit}
                   onClick={() => {
-                    if (servicesSelectionLocked) return;
+                    if (servicesLockedForEdit) return;
                     setSelectedServices((prev) => {
                       if (prev.includes(service)) return prev.filter((item) => item !== service);
                       return [...prev, service];
@@ -4759,7 +4764,7 @@ export function OrderInventoryDetailPanel({
                     checked
                       ? 'border-accent/35 bg-accent/10 text-fg'
                       : 'border-divider bg-subtle text-muted hover:text-fg',
-                    servicesSelectionLocked && 'cursor-not-allowed',
+                    servicesLockedForEdit && 'cursor-not-allowed',
                   )}
                 >
                   <span
@@ -4779,7 +4784,7 @@ export function OrderInventoryDetailPanel({
 
           <div className="mt-6 border-t border-divider pt-6">
             <p className="label-mono">Inbound Asset Processing Services</p>
-            <div className={cn('mt-4 flex flex-wrap gap-2', servicesSelectionLocked && 'opacity-90')}>
+            <div className={cn('mt-4 flex flex-wrap gap-2', servicesLockedForEdit && 'opacity-90')}>
               {SERIALIZATION_SERVICE_OPTIONS.map((service) => {
                 const checked = selectedSerializationServices.includes(service);
                 const disabled = isSerializationServiceDisabled(selectedSerializationServices, service);
@@ -4790,9 +4795,9 @@ export function OrderInventoryDetailPanel({
                     role="checkbox"
                     aria-checked={checked}
                     aria-disabled={disabled}
-                    disabled={disabled || servicesSelectionLocked}
+                    disabled={disabled || servicesLockedForEdit}
                     onClick={() => {
-                      if (servicesSelectionLocked) return;
+                      if (servicesLockedForEdit) return;
                       setSelectedSerializationServices((prev) => toggleSerializationServiceSelection(prev, service));
                     }}
                     className={cn(
@@ -4826,9 +4831,9 @@ export function OrderInventoryDetailPanel({
                     role="checkbox"
                     aria-checked={checked}
                     aria-disabled={disabled}
-                    disabled={disabled || servicesSelectionLocked}
+                    disabled={disabled || servicesLockedForEdit}
                     onClick={() => {
-                      if (servicesSelectionLocked) return;
+                      if (servicesLockedForEdit) return;
                       setSelectedSerializationServices((prev) => toggleSerializationServiceSelection(prev, service));
                     }}
                     className={cn(
@@ -4865,7 +4870,7 @@ export function OrderInventoryDetailPanel({
                   }
                 }}
                 placeholder="Custom inbound asset processing service"
-                disabled={serializationCustomInputDisabled || servicesSelectionLocked}
+                disabled={serializationCustomInputDisabled || servicesLockedForEdit}
                 className="input-surface w-full disabled:cursor-not-allowed disabled:opacity-60"
               />
               <button
@@ -4873,7 +4878,7 @@ export function OrderInventoryDetailPanel({
                 className="btn-secondary inline-flex shrink-0 items-center justify-center gap-1.5 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={commitCustomSerializationService}
                 disabled={
-                  serializationCustomInputDisabled || servicesSelectionLocked || !customSerializationService.trim()
+                  serializationCustomInputDisabled || servicesLockedForEdit || !customSerializationService.trim()
                 }
               >
                 <Plus size={14} />
@@ -4951,7 +4956,7 @@ export function OrderInventoryDetailPanel({
               {servicesLockError ? <p className="mt-1 text-sm text-red-600">{servicesLockError}</p> : null}
               {servicesUpdateError ? <p className="mt-1 text-sm text-red-600">{servicesUpdateError}</p> : null}
             </div>
-            {canEditServicesSection && !servicesSelectionLocked ? (
+            {canEditServicesSection && !servicesLockedForEdit ? (
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
                   <button
                     type="button"
@@ -5112,7 +5117,7 @@ export function OrderInventoryDetailPanel({
             const options = INHOUSE_STATUS_SELECT_OPTIONS[row.key];
             const selectedValue = normalizeInhouseStatusForSelect(row.key, row.status);
             const selectedOption = options.find((option) => option.value === selectedValue) ?? null;
-            const serviceLocked = inhouseServiceStatusLocked(row.status);
+            const serviceLocked = !isSuperAdmin && inhouseServiceStatusLocked(row.status);
             const isDropdownOpen = inhouseMenuAnchor?.track === row.key;
             const canEditTrackStatus = canUpdateInhouseTrackStatus(storedPermissions, row.key);
             const isDisabled = savingInhouseStatusTrack !== null || serviceLocked || !canEditTrackStatus;
@@ -5273,7 +5278,7 @@ export function OrderInventoryDetailPanel({
             ) : null}
             {roughLockError ? <p className="mt-2 text-sm text-rose">{roughLockError}</p> : null}
           </div>
-          {!roughSummaryLocked && canEditRoughWeightSection ? (
+          {!roughLockedForEdit && canEditRoughWeightSection ? (
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
               {(inboundIsSummaryOnly || roughTableDirty) ? (
                 <button
@@ -5300,7 +5305,7 @@ export function OrderInventoryDetailPanel({
           ) : null}
         </div>
 
-        <div className={cn('mt-4 overflow-hidden rounded-xl border border-divider bg-subtle/20', roughSummaryLocked && 'opacity-90')}>
+        <div className={cn('mt-4 overflow-hidden rounded-xl border border-divider bg-subtle/20', roughLockedForEdit && 'opacity-90')}>
           <table className="w-full table-fixed border-collapse text-[13px]">
             <colgroup>
               <col />
@@ -5515,7 +5520,7 @@ export function OrderInventoryDetailPanel({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          {!roughSummaryLocked && canEditRoughWeightSection ? (
+          {!roughLockedForEdit && canEditRoughWeightSection ? (
           <button
             type="button"
             className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
@@ -5729,7 +5734,7 @@ export function OrderInventoryDetailPanel({
                 {isSavingSummaryLock ? 'Locking...' : 'Lock'}
               </button>
             ) : null}
-            {!isMarketplaceView && summaryTableDirty && !summaryTableLocked && canEditSummaryTableSection ? (
+            {!isMarketplaceView && summaryTableDirty && !summaryLockedForEdit && canEditSummaryTableSection ? (
               <button
                 type="button"
                 className="btn-primary px-3 py-1.5 text-xs"
@@ -5740,7 +5745,7 @@ export function OrderInventoryDetailPanel({
                 {isSavingInventoryDetail ? 'Saving...' : 'Save Table'}
               </button>
             ) : null}
-            {!isMarketplaceView && !summaryTableLocked && canEditSummaryTableSection ? (
+            {!isMarketplaceView && !summaryLockedForEdit && canEditSummaryTableSection ? (
               <>
                 <button
                   type="button"
@@ -5842,7 +5847,7 @@ export function OrderInventoryDetailPanel({
                       data-simple-summary-row={isEditing ? row.id : undefined}
                       className={cn('hover:bg-subtle', !isEditing && 'cursor-pointer')}
                       onDoubleClick={() => {
-                        if (!isEditing && !summaryTableLocked) startEditSimpleRow(row.id);
+                        if (!isEditing && !summaryLockedForEdit) startEditSimpleRow(row.id);
                       }}
                     >
                       <Td>
@@ -5989,7 +5994,7 @@ export function OrderInventoryDetailPanel({
                       <Th className="min-w-[12rem] max-w-[16rem]">PK Team Notes</Th>
                     </>
                   ) : null}
-                  {!isMarketplaceView && !summaryTableLocked ? <Th>{' '}</Th> : null}
+                  {!isMarketplaceView && !summaryLockedForEdit ? <Th>{' '}</Th> : null}
                   {isSummaryColumnVisible('type') ? (
                     <SortableSummaryTh
                       columnId="type"
@@ -6179,7 +6184,7 @@ export function OrderInventoryDetailPanel({
                       readOnly={isMarketplaceView}
                     />
                   ) : null}
-                  {!isMarketplaceView && !summaryTableLocked ? <Th>Actions</Th> : null}
+                  {!isMarketplaceView && !summaryLockedForEdit ? <Th>Actions</Th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -6215,7 +6220,7 @@ export function OrderInventoryDetailPanel({
                           ? canEditMarketplacePkFields
                             ? () => setEditingMarketplacePkRowKey(row.key)
                             : undefined
-                          : summaryTableLocked
+                          : summaryLockedForEdit
                             ? undefined
                             : () => setEditingSummaryRowKey(row.key)
                       }
@@ -6295,7 +6300,7 @@ export function OrderInventoryDetailPanel({
                           />
                         </>
                       ) : null}
-                      {!isMarketplaceView && !summaryTableLocked ? (
+                      {!isMarketplaceView && !summaryLockedForEdit ? (
                       <Td>
                         <button
                           type="button"
@@ -6689,7 +6694,7 @@ export function OrderInventoryDetailPanel({
                           )}
                         </Td>
                       ) : null}
-                      {!isMarketplaceView && !summaryTableLocked ? (
+                      {!isMarketplaceView && !summaryLockedForEdit ? (
                       <Td>
                         {isEditing ? (
                           <div className="flex gap-2">

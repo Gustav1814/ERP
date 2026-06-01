@@ -90,6 +90,27 @@ export function readStoredPermissions(): string[] {
   }
 }
 
+export function readStoredRoles(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(AUTH_ME_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { roles?: unknown };
+    return Array.isArray(parsed?.roles) ? parsed.roles.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isSuperAdminRole(roles: string[]): boolean {
+  return roles.some((role) => role.trim().toLowerCase() === 'super admin');
+}
+
+/** True when the signed-in user has the Super Admin role (may edit locked order-detail content). */
+export function readStoredIsSuperAdmin(): boolean {
+  return isSuperAdminRole(readStoredRoles());
+}
+
 function sectionDef(section: OrderDetailSectionId) {
   return ORDER_DETAIL_SECTIONS.find((s) => s.id === section)!;
 }

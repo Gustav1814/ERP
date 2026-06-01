@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Crm\IngestOrderRequest;
 use App\Models\Crm\ErpOrder;
 use App\Models\Crm\ErpOrderDetail;
+use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Crm\CompanyAccountManagerSyncService;
 use App\Services\Crm\CrmOrderIngestService;
@@ -378,18 +379,20 @@ class OrderIngestController extends Controller
             ], 422);
         }
         $shouldSyncAccountManager = array_key_exists('account_manager', $incomingInventoryDetail);
+        $actingUser = $request->user();
+        $isSuperAdmin = $actingUser instanceof User && $actingUser->isSuperAdmin();
         $lockServicesSelection = ! empty($data['lock_services_selection']);
         $existingManualForLock = (array) data_get($order->crm_payload_json, 'manual', []);
         $existingServicesSelectionLocked = $this->servicesSelectionIsLocked($existingManualForLock);
         // Inventory / pickup saves may still include services in the body; ignore them once locked.
-        if ($existingServicesSelectionLocked && ! $lockServicesSelection) {
+        if ($existingServicesSelectionLocked && ! $lockServicesSelection && ! $isSuperAdmin) {
             unset($data['services'], $data['serialization_services']);
         }
         $recordServicesSelectionUpdate = ! empty($data['record_services_selection_update'])
             || array_key_exists('services', $data)
             || array_key_exists('serialization_services', $data);
         if ($lockServicesSelection) {
-            if ($existingServicesSelectionLocked) {
+            if ($existingServicesSelectionLocked && ! $isSuperAdmin) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Services are already locked for this order.',
@@ -448,9 +451,7 @@ class OrderIngestController extends Controller
                 ], 422);
             }
         }
-        $actingUser = $request->user();
-
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockSummaryTable, $actingUser, $pickupBySync) {
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin) {
             if ($completeSerialization) {
                 $data['current_statuses'] = array_merge(
                     is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
@@ -509,7 +510,7 @@ class OrderIngestController extends Controller
             $existingSummaryLock = $this->normalizeSummaryTableLock((array) ($existingInventoryDetail['summary_table_lock'] ?? []));
             $existingSummaryLocked = trim((string) ($existingSummaryLock['locked_at'] ?? '')) !== '';
 
-            if ($existingSummaryLocked) {
+            if ($existingSummaryLocked && ! $isSuperAdmin) {
                 $normalizedSummary = (array) ($existingInventoryDetail['summary'] ?? []);
                 $normalizedDevices = (array) ($existingInventoryDetail['devices'] ?? []);
                 $normalizedSimpleSummary = (array) ($existingInventoryDetail['simple_summary'] ?? []);
@@ -591,7 +592,7 @@ class OrderIngestController extends Controller
             }
             $existingRoughNormalized = $this->normalizeRoughSummary((array) ($existingInventoryDetail['rough_summary'] ?? []));
             $existingRoughLocked = trim((string) ($existingRoughNormalized['locked_at'] ?? '')) !== '';
-            if ($existingRoughLocked) {
+            if ($existingRoughLocked && ! $isSuperAdmin) {
                 $normalizedRoughSummary = $existingRoughNormalized;
             } elseif (array_key_exists('rough_summary', $incomingInventoryDetail)) {
                 $incomingRoughNormalized = $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []));
