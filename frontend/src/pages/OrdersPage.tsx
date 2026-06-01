@@ -4,7 +4,11 @@ import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Se
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
-import { sortCompaniesNewestFirst, sortOrdersNewestFirst } from '@/src/lib/sortByRecency';
+import {
+  sortCompaniesNewestFirst,
+  sortOrdersByPickupDate,
+  sortOrdersNewestFirst,
+} from '@/src/lib/sortByRecency';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
@@ -351,7 +355,7 @@ export default function OrdersPage({
   const { companies, setCompanies, refreshCompanies, companiesLoaded } = useCompaniesSync();
   const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
   const rows = useMemo(() => {
-    return sortOrdersNewestFirst(
+    return sortOrdersByPickupDate(
       companies.flatMap((company: any) => {
         return (company.orders ?? []).map((order: any) => buildOrderRow(order, company));
       }),

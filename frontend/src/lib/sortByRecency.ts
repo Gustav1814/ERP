@@ -50,6 +50,32 @@ export function sortOrdersNewestFirst<T extends Parameters<typeof compareOrdersN
   return [...orders].sort(compareOrdersNewestFirst);
 }
 
+/** Parse pickup_date for list sorting; missing/invalid dates sort last. */
+export function pickupDateSortKey(pickup_date?: string | null): number {
+  const raw = String(pickup_date ?? '').trim();
+  if (!raw) return Number.POSITIVE_INFINITY;
+  const ms = new Date(raw).getTime();
+  return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+}
+
+/** Soonest pickup first; orders without a pickup date appear at the end. */
+export function compareOrdersByPickupDate<
+  T extends {
+    pickup_date?: string | null;
+    updated_at?: string | null;
+    created_at?: string | null;
+    id?: number | string | null;
+  },
+>(a: T, b: T): number {
+  const byPickup = pickupDateSortKey(a.pickup_date) - pickupDateSortKey(b.pickup_date);
+  if (byPickup !== 0) return byPickup;
+  return compareOrdersNewestFirst(a, b);
+}
+
+export function sortOrdersByPickupDate<T extends Parameters<typeof compareOrdersByPickupDate>[0]>(orders: T[]): T[] {
+  return [...orders].sort(compareOrdersByPickupDate);
+}
+
 export function sortCompaniesNewestFirst<T extends Parameters<typeof compareCompaniesNewestFirst>[0]>(
   companies: T[],
 ): T[] {
