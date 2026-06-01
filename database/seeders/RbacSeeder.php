@@ -73,6 +73,7 @@ class RbacSeeder extends Seeder
             'users.manage',
             'roles.manage',
             'auditlogs.view',
+            'pickup.access',
         ];
 
         foreach ($permissions as $name) {

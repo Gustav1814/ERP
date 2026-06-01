@@ -22,6 +22,7 @@ class ErpOrder extends Model
         'pickup_inbound_count',
         'pickup_total_weight_lbs',
         'pickup_photos_json',
+        'pickup_notes',
         'source_system',
         'source_lead_id',
         'source_order_id',
