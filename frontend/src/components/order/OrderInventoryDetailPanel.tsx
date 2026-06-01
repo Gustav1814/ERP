@@ -6,6 +6,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  FileText,
   ImagePlus,
   PencilLine,
   X,
@@ -1036,7 +1037,13 @@ export function OrderInventoryDetailPanel({
     pickup_inbound_count?: number | null;
     pickup_total_weight_lbs?: number | null;
     pickup_photos_json?: unknown[] | null;
+    pickup_notes?: string | null;
   };
+  const pickupNotesText = useMemo(() => {
+    const raw = extOrder.pickup_notes;
+    return typeof raw === 'string' ? raw.trim() : '';
+  }, [extOrder.pickup_notes]);
+  const [pickupNotesModalOpen, setPickupNotesModalOpen] = useState(false);
   const [pickupInboundSource, setPickupInboundSource] = useState<'pallets' | 'bins' | ''>(() => {
     const v = String(extOrder.pickup_inbound_source ?? '').trim();
     return v === 'pallets' || v === 'bins' ? v : '';
@@ -4518,30 +4525,43 @@ export function OrderInventoryDetailPanel({
             <div>
               <p className="label-mono">Pickup photos</p>
             </div>
-            {sectionAccess.edit('pickup') ? (
-            <>
-              <input
-                ref={pickupPhotoFileInputRef}
-                type="file"
-                multiple
-                accept="image/jpeg,image/png,image/webp,image/gif,.heic,.heif"
-                className="sr-only"
-                tabIndex={-1}
-                disabled={isUploadingPickupPhotos || removingPickupPhotoIndex !== null}
-                onChange={handlePickupPhotosUpload}
-              />
-              <button
-                type="button"
-                aria-label="Upload pickup photos"
-                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={isUploadingPickupPhotos || removingPickupPhotoIndex !== null}
-                onClick={() => pickupPhotoFileInputRef.current?.click()}
-              >
-                <ImagePlus size={14} />
-                {isUploadingPickupPhotos ? 'Uploading…' : 'Upload photos'}
-              </button>
-            </>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {pickupNotesText ? (
+                <button
+                  type="button"
+                  aria-label="View pickup notes"
+                  className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                  onClick={() => setPickupNotesModalOpen(true)}
+                >
+                  <FileText size={14} />
+                  Pickup notes
+                </button>
+              ) : null}
+              {sectionAccess.edit('pickup') ? (
+                <>
+                  <input
+                    ref={pickupPhotoFileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,image/gif,.heic,.heif"
+                    className="sr-only"
+                    tabIndex={-1}
+                    disabled={isUploadingPickupPhotos || removingPickupPhotoIndex !== null}
+                    onChange={handlePickupPhotosUpload}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Upload pickup photos"
+                    className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={isUploadingPickupPhotos || removingPickupPhotoIndex !== null}
+                    onClick={() => pickupPhotoFileInputRef.current?.click()}
+                  >
+                    <ImagePlus size={14} />
+                    {isUploadingPickupPhotos ? 'Uploading…' : 'Upload photos'}
+                  </button>
+                </>
+              ) : null}
+            </div>
           </div>
           {pickupPhotoError ? <p className="text-sm text-rose">{pickupPhotoError}</p> : null}
           {pickupPhotos.length === 0 ? (
@@ -4561,6 +4581,29 @@ export function OrderInventoryDetailPanel({
           )}
         </div>
       </div>
+      ) : null}
+
+      {pickupNotesModalOpen && pickupNotesText ? (
+        <ModalFrame onBackdropClick={() => setPickupNotesModalOpen(false)} panelClassName="max-w-lg p-0">
+          <div className="border-b border-divider px-6 py-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="font-display text-xl font-semibold text-fg">Pickup notes</h3>
+                <p className="mt-1 text-sm text-muted">Notes recorded for this pickup.</p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={() => setPickupNotesModalOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <div className="max-h-[min(60vh,24rem)] overflow-y-auto px-6 py-5">
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">{pickupNotesText}</p>
+          </div>
+        </ModalFrame>
       ) : null}
 
       {addressModalOpen ? (
