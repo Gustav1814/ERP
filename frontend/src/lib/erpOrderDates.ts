@@ -54,6 +54,19 @@ export function formatIsoAsMdy(iso: string): string {
   return iso;
 }
 
+/** Table/detail display: parse YYYY-MM-DD in local calendar (avoids UTC off-by-one on Safari/macOS). */
+export function formatOrderDisplayDate(input: string | null | undefined): string {
+  const raw = String(input ?? '').trim();
+  if (!raw) return '—';
+  if (isIsoDate(raw)) return formatIsoAsMdy(raw);
+  const dt = new Date(raw);
+  if (!Number.isFinite(dt.getTime())) return '—';
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return formatIsoAsMdy(`${yyyy}-${mm}-${dd}`);
+}
+
 export function isIsoWithinBounds(
   iso: string,
   minIso?: string | null,

@@ -57,6 +57,7 @@ import { PickupCalendar } from '@/src/components/dock/PickupCalendar';
 import type { OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
 import {
+  formatOrderDisplayDate,
   isIsoWithinBounds,
   MAX_DATE_DISPLAY,
   MAX_DATE_ISO,
@@ -246,13 +247,6 @@ function money(n: number) {
     currency: 'USD',
     maximumFractionDigits: 0,
   }).format(n);
-}
-
-function fmtDate(d: string) {
-  if (!d) return '—';
-  const date = new Date(d);
-  if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
 }
 
 /** Completed date is stored as `inventory_detail.delivered_date` on `crm_payload_json` (same as order detail "Completed date"). */
@@ -1321,7 +1315,7 @@ export default function OrdersPage({
                 </Td>
                 {marketplaceMode ? (
                   <Td className="w-[180px] align-middle text-[13px] font-medium text-fg">
-                    {fmtDate(String(r.marketplace_pushed_at ?? ''))}
+                    {formatOrderDisplayDate(String(r.marketplace_pushed_at ?? ''))}
                   </Td>
                 ) : (
                   <>
@@ -1360,7 +1354,7 @@ export default function OrdersPage({
                     <Td className="w-[140px] align-middle">
                       {r.marketplace_pushed_at ? (
                         <span className="text-[13px] font-medium text-emerald">
-                          {fmtDate(String(r.marketplace_pushed_at))}
+                          {formatOrderDisplayDate(String(r.marketplace_pushed_at))}
                         </span>
                       ) : (
                         <span className="text-[13px] text-muted">—</span>
@@ -1372,19 +1366,21 @@ export default function OrdersPage({
                   {volumeDisplay}
                 </Td>
                 {!marketplaceMode ? (
-                  <Td className="w-[170px] align-middle">
-                    <div className="grid grid-cols-[72px_1fr] items-center gap-x-2 text-[12px] text-muted">
+                  <Td className="w-[170px] align-top py-3.5">
+                    <div className="grid grid-cols-[72px_1fr] gap-x-2 gap-y-0.5 text-[12px] leading-normal text-muted">
                       <span className="font-medium">Pickup:</span>
-                      <span className="font-medium text-fg">{fmtDate(r.pickup_date)}</span>
+                      <span className="font-medium tabular-nums text-fg">{formatOrderDisplayDate(r.pickup_date)}</span>
                       <span className="font-medium">Completed:</span>
-                      <span className="font-medium text-fg">
-                        {fmtDate(completedDateFromPayload(r.crm_payload_json))}
+                      <span className="font-medium tabular-nums text-fg">
+                        {formatOrderDisplayDate(completedDateFromPayload(r.crm_payload_json))}
                       </span>
                       {serializationWorkflowKpiVariantFromNav(queueNavId ?? '') === 'serialization_pending' &&
                       r.picked_up_at ? (
                         <>
                           <span className="font-medium">Picked up:</span>
-                          <span className="font-medium text-fg">{fmtDate(String(r.picked_up_at))}</span>
+                          <span className="font-medium tabular-nums text-fg">
+                            {formatOrderDisplayDate(String(r.picked_up_at))}
+                          </span>
                         </>
                       ) : null}
                     </div>
