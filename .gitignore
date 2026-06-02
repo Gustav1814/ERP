@@ -27,3 +27,31 @@ debug-*.log
 
 # Local build archive
 build.zip
+
+CLAUDE.md
+settings.json
+.claude/
+.graphify_v
+.vscode/
+.cursor/
+.cursorrules
+.cursorrules.md
+.cursorrules.txt
+.cursorrules.yml
+.cursorrules.yaml
+.cursorrules.json
+.cursorrules.jsonc
+.cursorrules.json5
+.cursorrules.json5c
+.cursorrules.json5c.md
+.cursorrules.json5c.txt
+.cursorrules.json5c.yml
+.cursorrules.json5c.yaml
+.cursorrules.json5c.json
+.cursorrules.json5c.jsonc
+.cursorrules.json5c.json5
+.cursorrules.json5c.json5c
+.cursorrules.json5c.json5c.md
+.cursorrules.json5c.json5c.txt
+.cursorrules.json5c.json5c.yml
+.cursorrules.json5c.json5c.yaml
