@@ -89,7 +89,11 @@ class RbacSeeder extends Seeder
         $superAdmin->syncPermissions(Permission::query()->where('guard_name', 'sanctum')->get());
 
         $admin = Role::query()->firstOrCreate(['name' => 'Admin', 'guard_name' => 'sanctum']);
-        $admin->syncPermissions(Permission::query()->whereIn('name', $permissions)->get());
+        $adminPermissionNames = array_values(array_filter(
+            $permissions,
+            static fn (string $name) => $name !== 'pickup.access',
+        ));
+        $admin->syncPermissions(Permission::query()->whereIn('name', $adminPermissionNames)->get());
 
         $staff = Role::query()->firstOrCreate(['name' => 'Staff', 'guard_name' => 'sanctum']);
         $staff->syncPermissions(Permission::query()->whereIn('name', [

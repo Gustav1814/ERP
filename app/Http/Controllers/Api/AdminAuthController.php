@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\ErpLoginAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -27,12 +28,9 @@ class AdminAuthController extends Controller
             ], 401);
         }
 
-        $token = $user->createToken('erp-login')->plainTextToken;
-
         $roles = method_exists($user, 'getRoleNames') ? $user->getRoleNames()->values() : collect();
 
-        $isSuperAdmin = method_exists($user, 'hasRole')
-            && ($user->hasRole('Super Admin', 'sanctum') || $user->hasRole('Super Admin'));
+        $isSuperAdmin = ErpLoginAccess::isSuperAdmin($user);
 
         if ($isSuperAdmin) {
             $permissions = Permission::query()->where('guard_name', 'sanctum')->pluck('name')->values();
@@ -41,6 +39,14 @@ class AdminAuthController extends Controller
                 ? $user->getAllPermissions()->pluck('name')->values()
                 : collect();
         }
+
+        if (ErpLoginAccess::blocksErpLogin($user, $permissions)) {
+            return response()->json([
+                'message' => ErpLoginAccess::erpLoginDeniedMessage(),
+            ], 403);
+        }
+
+        $token = $user->createToken('erp-login')->plainTextToken;
 
         return response()->json([
             'token' => $token,

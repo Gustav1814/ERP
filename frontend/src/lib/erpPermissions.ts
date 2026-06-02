@@ -291,6 +291,7 @@ const PERMISSION_RESOURCE_LABELS: Record<string, string> = {
   companies: 'Companies',
   orders: 'Orders',
   marketplace: 'Marketplace',
+  pickup: 'Pickup',
   users: 'User Management',
   roles: 'Roles',
   auditlogs: 'Activity Logs',
