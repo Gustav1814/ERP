@@ -124,6 +124,37 @@ function sortableText(value: unknown): string {
   return String(value).trim().toLowerCase();
 }
 
+/** Numeric suffix after `-` in order IDs (e.g. HB047529-12 → 12). */
+export function orderIdSubSuffixNumber(orderId: string): number | null {
+  const raw = String(orderId ?? '').trim();
+  if (!raw) return null;
+  const dash = raw.lastIndexOf('-');
+  const suffix = dash >= 0 ? raw.slice(dash + 1) : raw;
+  const digits = suffix.replace(/\D/g, '');
+  if (!digits) return null;
+  const n = Number.parseInt(digits, 10);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function compareSummaryOrderIds(a: string, b: string): number {
+  const rawA = String(a ?? '').trim();
+  const rawB = String(b ?? '').trim();
+  if (!rawA && !rawB) return 0;
+  if (!rawA) return 1;
+  if (!rawB) return -1;
+
+  const na = orderIdSubSuffixNumber(rawA);
+  const nb = orderIdSubSuffixNumber(rawB);
+  if (na != null && nb != null && na !== nb) return na - nb;
+  if (na != null && nb == null) return -1;
+  if (na == null && nb != null) return 1;
+  return compareText(rawA, rawB);
+}
+
+export function sortSummariesBySubOrderId<T extends { order_id: string }>(summaries: T[]): T[] {
+  return [...summaries].sort((left, right) => compareSummaryOrderIds(left.order_id, right.order_id));
+}
+
 export function summaryCellSortValue(row: SummaryRowSortSource, columnId: SummaryColumnId): string {
   const s = row.summary;
   switch (columnId) {
@@ -179,13 +210,24 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
+function compareSummaryRowsForColumn(
+  left: SummaryRowSortSource,
+  right: SummaryRowSortSource,
+  columnId: SummaryColumnId,
+): number {
+  if (columnId === 'order_id') {
+    return compareSummaryOrderIds(left.summary.order_id, right.summary.order_id);
+  }
+  return compareText(summaryCellSortValue(left, columnId), summaryCellSortValue(right, columnId));
+}
+
 export function sortSummaryRows<T extends SummaryRowSortSource>(rows: T[], stack: SummarySortEntry[]): T[] {
-  if (stack.length === 0) return rows;
+  if (stack.length === 0) {
+    return [...rows].sort((left, right) => compareSummaryOrderIds(left.summary.order_id, right.summary.order_id));
+  }
   return [...rows].sort((left, right) => {
     for (const entry of stack) {
-      const a = summaryCellSortValue(left, entry.id);
-      const b = summaryCellSortValue(right, entry.id);
-      const cmp = compareText(a, b);
+      const cmp = compareSummaryRowsForColumn(left, right, entry.id);
       if (cmp !== 0) return entry.direction === 'asc' ? cmp : -cmp;
     }
     return 0;

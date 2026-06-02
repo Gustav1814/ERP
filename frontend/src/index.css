@@ -267,6 +267,43 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   border-collapse: separate;
   border-spacing: 0;
 }
+/* Themed single-select tiles (Add Data order serial number mode, etc.) */
+.erp-choice-toggle__option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 55%, transparent);
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--subtle) 50%, var(--bg-card));
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.erp-choice-toggle__option:hover {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--divider));
+  background: var(--bg-card);
+}
+.erp-choice-toggle__option:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--divider));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.erp-choice-toggle__option--active {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--divider));
+  background: color-mix(in srgb, var(--accent) 11%, var(--bg-card));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.erp-choice-toggle__label {
+  color: var(--fg);
+}
 /* Sticky header cells — never on `tr` (causes overlap with row 1) */
 .erp-summary-table-scroll-viewport thead th {
   position: sticky;

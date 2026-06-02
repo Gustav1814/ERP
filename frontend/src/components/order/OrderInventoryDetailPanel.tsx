@@ -37,6 +37,7 @@ import {
   loadVisibleSummaryColumns,
   nextSummarySortStack,
   saveVisibleSummaryColumns,
+  sortSummariesBySubOrderId,
   sortSummaryRows,
   type SummaryColumnId,
   type SummarySortEntry,
@@ -1211,6 +1212,7 @@ export function OrderInventoryDetailPanel({
   const [isAddDataModalOpen, setIsAddDataModalOpen] = useState(false);
   const [addModalInventoryType, setAddModalInventoryType] = useState('');
   const [addModalInventoryCount, setAddModalInventoryCount] = useState('1');
+  const [addModalSubOrderIdMode, setAddModalSubOrderIdMode] = useState<'auto' | 'manual'>('auto');
   const [editingSimpleRowId, setEditingSimpleRowId] = useState<string | null>(null);
   const [simpleRowDraft, setSimpleRowDraft] = useState<SimpleSummaryRow | null>(null);
   const summaryTableWrapRef = useRef<HTMLDivElement | null>(null);
@@ -1745,6 +1747,7 @@ export function OrderInventoryDetailPanel({
       '';
     setAddModalInventoryType(fallbackType);
     setAddModalInventoryCount('1');
+    setAddModalSubOrderIdMode('auto');
     setIsAddDataModalOpen(true);
   };
 
@@ -1880,6 +1883,20 @@ export function OrderInventoryDetailPanel({
     return { inventoryType, count };
   };
 
+  const nextAutoSubOrderSuffix = (entries: InventoryDeviceEntry[]): number => {
+    const src = String(order.source_order_id ?? '');
+    let maxSuffix = 0;
+    for (const entry of entries) {
+      for (const summary of entry.summaries) {
+        const { prefix, suffix } = splitSummaryOrderId(String(summary.order_id ?? ''), src);
+        if (!prefix || prefix.toLowerCase() !== src.toLowerCase()) continue;
+        const n = Number.parseInt(suffix, 10);
+        if (Number.isFinite(n) && n > maxSuffix) maxSuffix = n;
+      }
+    }
+    return maxSuffix + 1;
+  };
+
   const handleAddDetailedTableFromModal = () => {
     const parsed = readAddModalTypeAndCount();
     if (!parsed) return;
@@ -1893,16 +1910,28 @@ export function OrderInventoryDetailPanel({
       const idx = next.findIndex(
         (entry) => entry.inventory_type.toLowerCase() === inventoryType.toLowerCase(),
       );
-      const generated = Array.from({ length: count }).map(() =>
-        makeSummaryState(
-          { device_type: inventoryType },
-          String(order.source_order_id ?? ''),
+      const src = String(order.source_order_id ?? '');
+      const startSuffix =
+        addModalSubOrderIdMode === 'auto'
+          ? nextAutoSubOrderSuffix(next)
+          : null;
+      const generated = Array.from({ length: count }).map((_, i) => {
+        const autoOrderId =
+          addModalSubOrderIdMode === 'auto' && startSuffix != null
+            ? joinSummaryOrderId(src, String(startSuffix + i))
+            : undefined;
+        return makeSummaryState(
+          {
+            device_type: inventoryType,
+            ...(autoOrderId ? { order_id: autoOrderId } : {}),
+          },
+          src,
           inventoryType,
-        ),
-      );
+        );
+      });
       if (idx >= 0) {
         const entry = next[idx]!;
-        const merged = [...entry.summaries, ...generated];
+        const merged = sortSummariesBySubOrderId([...entry.summaries, ...generated]);
         next[idx] = {
           ...entry,
           summaries: merged,
@@ -1913,7 +1942,7 @@ export function OrderInventoryDetailPanel({
           id: `device-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           inventory_type: inventoryType,
           inventory_number: String(count),
-          summaries: generated,
+          summaries: sortSummariesBySubOrderId(generated),
         });
       }
       return next;
@@ -7346,6 +7375,44 @@ export function OrderInventoryDetailPanel({
                   onChange={(e) => setAddModalInventoryCount(e.target.value)}
                 />
               </label>
+              <div role="radiogroup" aria-label="Order serial number" className="block">
+                <span className="label-mono">Order serial number</span>
+                <div className="erp-choice-toggle mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={addModalSubOrderIdMode === 'auto'}
+                    className={cn(
+                      'erp-choice-toggle__option',
+                      addModalSubOrderIdMode === 'auto' && 'erp-choice-toggle__option--active',
+                    )}
+                    onClick={() => setAddModalSubOrderIdMode('auto')}
+                  >
+                    <span className="erp-choice-toggle__label">Auto-generate</span>
+                    {addModalSubOrderIdMode === 'auto' ? (
+                      <Check className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={addModalSubOrderIdMode === 'manual'}
+                    className={cn(
+                      'erp-choice-toggle__option',
+                      addModalSubOrderIdMode === 'manual' && 'erp-choice-toggle__option--active',
+                    )}
+                    onClick={() => setAddModalSubOrderIdMode('manual')}
+                  >
+                    <span className="erp-choice-toggle__label">Manual entry</span>
+                    {addModalSubOrderIdMode === 'manual' ? (
+                      <Check className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+                    ) : null}
+                  </button>
+                </div>
+                <p className="mt-1 text-[11px] text-muted">
+                  Auto generates {String(order.source_order_id ?? 'HBxxxx')}-1..N for each unit row. Manual leaves the serial number blank for typing.
+                </p>
+              </div>
             </div>
             <div className="mt-6 flex flex-col gap-2">
               <button
