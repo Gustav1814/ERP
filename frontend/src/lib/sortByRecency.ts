@@ -54,11 +54,34 @@ export function sortOrdersNewestFirst<T extends Parameters<typeof compareOrdersN
 export function pickupDateSortKey(pickup_date?: string | null): number {
   const raw = String(pickup_date ?? '').trim();
   if (!raw) return Number.POSITIVE_INFINITY;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (isoMatch) {
+    const y = Number.parseInt(isoMatch[1], 10);
+    const m = Number.parseInt(isoMatch[2], 10);
+    const d = Number.parseInt(isoMatch[3], 10);
+    const ms = Date.UTC(y, m - 1, d);
+    return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+  }
+
+  const slashMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+  if (slashMatch) {
+    const a = Number.parseInt(slashMatch[1], 10);
+    const b = Number.parseInt(slashMatch[2], 10);
+    const y = Number.parseInt(slashMatch[3], 10);
+    // Prefer DD/MM/YYYY for ambiguous values (e.g. 12/05/2026 => 12 May 2026).
+    const day = a;
+    const month = b;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const ms = Date.UTC(y, month - 1, day);
+      return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+    }
+  }
+
   const ms = new Date(raw).getTime();
   return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
 }
 
-/** Soonest pickup first; orders without a pickup date appear at the end. */
+/** Latest pickup first; orders without a pickup date appear at the end. */
 export function compareOrdersByPickupDate<
   T extends {
     pickup_date?: string | null;
@@ -67,7 +90,16 @@ export function compareOrdersByPickupDate<
     id?: number | string | null;
   },
 >(a: T, b: T): number {
-  const byPickup = pickupDateSortKey(a.pickup_date) - pickupDateSortKey(b.pickup_date);
+  const aKey = pickupDateSortKey(a.pickup_date);
+  const bKey = pickupDateSortKey(b.pickup_date);
+  const aMissing = !Number.isFinite(aKey) || aKey === Number.POSITIVE_INFINITY;
+  const bMissing = !Number.isFinite(bKey) || bKey === Number.POSITIVE_INFINITY;
+  if (aMissing && bMissing) {
+    return compareOrdersNewestFirst(a, b);
+  }
+  if (aMissing) return 1;
+  if (bMissing) return -1;
+  const byPickup = bKey - aKey;
   if (byPickup !== 0) return byPickup;
   return compareOrdersNewestFirst(a, b);
 }
