@@ -19,6 +19,7 @@ import {
   sortServiceLabelsByCatalogOrder,
   stripEquipmentOnlyServiceLabel,
 } from '@/src/lib/crmManualServices';
+import { normalizeSerializationServices } from '@/src/lib/serializationServices';
 import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
 import { erpOrderStatusTone, formatErpOrderStatus, normalizeErpOrderStatus, orderHasCompletedStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import {
@@ -1271,6 +1272,16 @@ export default function OrdersPage({
                   ? `${serviceLabels.slice(0, 2).join(' · ')} + ${serviceLabels.length - 2} more`
                   : serviceText;
               const statusLabels = r.statuses?.length ? r.statuses : [r.status];
+              const hasRecycleService = serviceLabels.some(
+                (service) => String(service ?? '').trim().toLowerCase() === 'recycle',
+              );
+              const hasSummaryOnlySerialization = normalizeSerializationServices(r.crm_payload_json).some(
+                (service) => String(service ?? '').trim().toLowerCase() === 'summary only',
+              );
+              const formatStatusLabel = (status: ErpOrderStatus) =>
+                status === 'serialization_completed' && hasRecycleService && hasSummaryOnlySerialization
+                  ? 'Order Completed'
+                  : formatErpOrderStatus(status);
 
               const fromInv = computeVolumeLbsFromOrderPayload(r.crm_payload_json ?? null, inventoryWeightByType);
               const q = Number(r.quantity);
@@ -1339,6 +1350,7 @@ export default function OrdersPage({
                     <Td className="w-[220px] align-middle">
                       <OrderStatusCell
                         statuses={statusLabels}
+                        formatStatusLabel={formatStatusLabel}
                         onClick={
                           inhouseQueue
                             ? () => {
@@ -1584,17 +1596,19 @@ export default function OrdersPage({
 
 function OrderStatusCell({
   statuses,
+  formatStatusLabel = formatErpOrderStatus,
   onClick,
   actionLabel = 'Update status',
 }: {
   statuses: ErpOrderStatus[];
+  formatStatusLabel?: (status: ErpOrderStatus) => string;
   onClick?: () => void;
   actionLabel?: string;
 }) {
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const labels = statuses.map((status) => formatErpOrderStatus(status));
+  const labels = statuses.map((status) => formatStatusLabel(status));
   const visibleStatuses = statuses.slice(0, 2);
   const hiddenCount = Math.max(0, statuses.length - visibleStatuses.length);
   const copyText = labels.join(' · ');
@@ -1626,9 +1640,11 @@ function OrderStatusCell({
   const chips = (
     <div className="flex flex-wrap items-center gap-1.5">
       {visibleStatuses.map((status) => (
-        <Pill key={status} tone={erpOrderStatusTone(status)} nowrap>
-          {formatErpOrderStatus(status)}
-        </Pill>
+        <span key={status}>
+          <Pill tone={erpOrderStatusTone(status)} nowrap>
+            {formatStatusLabel(status)}
+          </Pill>
+        </span>
       ))}
       {hiddenCount > 0 ? (
         <Pill tone="neutral" nowrap>
@@ -1717,9 +1733,11 @@ function OrderStatusCell({
                 <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
                   <div className="flex flex-wrap gap-2">
                     {statuses.map((status) => (
-                      <Pill key={status} tone={erpOrderStatusTone(status)}>
-                        {formatErpOrderStatus(status)}
-                      </Pill>
+                      <span key={status}>
+                        <Pill tone={erpOrderStatusTone(status)}>
+                          {formatStatusLabel(status)}
+                        </Pill>
+                      </span>
                     ))}
                   </div>
                 </div>
