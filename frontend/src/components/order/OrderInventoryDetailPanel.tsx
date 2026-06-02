@@ -76,7 +76,7 @@ import {
   orderDetailAccess,
   readStoredIsSuperAdmin,
   readStoredPermissions,
-  MARKETPLACE_VIEW_PERMISSION,
+  MARKETPLACE_EDIT_PERMISSION,
 } from '@/src/lib/erpPermissions';
 import {
   addCustomSerializationService,
@@ -777,7 +777,11 @@ export function OrderInventoryDetailPanel({
   const canEditRoughWeightSection = sectionAccess.edit('rough_weight');
   const canEditSummaryTableSection = sectionAccess.edit('summary_table');
   const canEditMarketplacePkFields =
-    isMarketplaceView && storedPermissions.includes(MARKETPLACE_VIEW_PERMISSION);
+    isMarketplaceView &&
+    (
+      canEditFullOrder ||
+      storedPermissions.includes(MARKETPLACE_EDIT_PERMISSION)
+    );
   /** Marketplace PK columns (incl. Date) only persist via marketplace-summary-row, not general inventory PATCH. */
   const sanitizeInventoryDetailForSave = (detail: Record<string, unknown>) =>
     isMarketplaceView && order.marketplace_pushed_at
@@ -6227,18 +6231,20 @@ export function OrderInventoryDetailPanel({
                     >
                       {isMarketplaceView ? (
                         <Td className="erp-mkt-action-col">
-                          <button
-                            type="button"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-divider/60 bg-card text-muted shadow-sm transition-colors hover:border-accent/40 hover:bg-accent/10 hover:text-accent"
-                            title="View row details"
-                            aria-label="View row details"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              openSummaryRowModal(row.deviceId, row.summaryIdx);
-                            }}
-                          >
-                            <PencilLine size={14} aria-hidden />
-                          </button>
+                          {canEditMarketplacePkFields ? (
+                            <button
+                              type="button"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-divider/60 bg-card text-muted shadow-sm transition-colors hover:border-accent/40 hover:bg-accent/10 hover:text-accent"
+                              title="Edit marketplace row"
+                              aria-label="Edit marketplace row"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openSummaryRowModal(row.deviceId, row.summaryIdx);
+                              }}
+                            >
+                              <PencilLine size={14} aria-hidden />
+                            </button>
+                          ) : null}
                         </Td>
                       ) : null}
                       {isMarketplaceView ? (

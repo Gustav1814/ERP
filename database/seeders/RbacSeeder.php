@@ -44,6 +44,7 @@ class RbacSeeder extends Seeder
             'orders.detail.rough_weight.edit',
             'orders.detail.summary_table.view',
             'orders.detail.summary_table.edit',
+            'orders.detail.marketplace.edit',
             'orders.detail.sorting.view',
             'orders.detail.sorting.edit',
             'orders.detail.summary.view',
@@ -112,6 +113,7 @@ class RbacSeeder extends Seeder
             'orders.detail.rough_weight.view',
             'orders.detail.summary_table.view',
             'orders.detail.summary_table.edit',
+            'orders.detail.marketplace.edit',
         ])->get());
 
         $seedEmail = strtolower((string) (env('ERP_SUPERADMIN_EMAIL') ?: 'shah@mobiwhiz.com'));

@@ -727,6 +727,11 @@ export default function UserManagementPage() {
                       formatPermissionLabel(p).toLowerCase().includes(q)
                     );
                   })
+                  .sort((a, b) => {
+                    const labelCmp = formatPermissionLabel(a).localeCompare(formatPermissionLabel(b));
+                    if (labelCmp !== 0) return labelCmp;
+                    return a.localeCompare(b);
+                  })
                   .map((p) => {
                     const checked = rolePermissions.includes(p);
                     return (

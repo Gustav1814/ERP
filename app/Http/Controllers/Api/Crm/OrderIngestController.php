@@ -94,6 +94,14 @@ class OrderIngestController extends Controller
      */
     public function patchMarketplaceSummaryRow(Request $request, ErpOrder $order)
     {
+        $user = $request->user();
+        if (! $user || (! $user->can('orders.edit') && ! $user->can('orders.detail.marketplace.edit'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'You do not have permission to edit marketplace fields.',
+            ], 403);
+        }
+
         if ($order->marketplace_pushed_at === null) {
             return response()->json([
                 'status' => 'error',

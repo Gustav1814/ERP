@@ -177,6 +177,7 @@ const ITAD_PAGE_NAV_IDS = new Set([
 ]);
 
 export const MARKETPLACE_VIEW_PERMISSION = 'marketplace.view';
+export const MARKETPLACE_EDIT_PERMISSION = 'orders.detail.marketplace.edit';
 
 function pageDef(navId: string): SidebarPageDef | undefined {
   return SIDEBAR_PAGES.find((p) => p.navId === navId);
@@ -306,6 +307,7 @@ const PERMISSION_RESOURCE_LABELS: Record<string, string> = {
   'orders.detail.itad': 'Order Detail · ITAD',
   'orders.detail.rough_weight': 'Order Detail · Rough Weight Estimate',
   'orders.detail.summary_table': 'Order Detail · Summary Table',
+  'orders.detail.marketplace': 'Marketplace',
   'orders.detail.sorting': 'Order Detail · Rough Weight Estimate',
   'orders.detail.summary': 'Order Detail · Summary Table',
   'inbound.dock_received': 'Inbound · Dock Received',
