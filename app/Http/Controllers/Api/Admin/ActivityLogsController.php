@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Crm\ErpOrder;
+use App\Services\ActivityLogActorDisplay;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -93,6 +94,7 @@ class ActivityLogsController extends Controller
                         'id' => $log->actor->id,
                         'name' => (string) $log->actor->name,
                         'email' => (string) $log->actor->email,
+                        'display_name' => ActivityLogActorDisplay::resolve($log->actor),
                     ] : null,
                     'created_at' => optional($log->created_at)->toISOString(),
                 ];

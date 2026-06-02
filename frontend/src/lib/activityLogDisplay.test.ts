@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatActivityLogActorLabel,
   getActivityLogChanges,
   getActivityLogOrderId,
   getActivityLogStatusSummary,
@@ -7,6 +8,13 @@ import {
 } from './activityLogDisplay';
 
 describe('activityLogDisplay', () => {
+  it('shows email when actor name is a role label', () => {
+    expect(
+      formatActivityLogActorLabel({ name: 'Super Admin', email: 'shah@mobiwhiz.com' }),
+    ).toBe('shah@mobiwhiz.com');
+    expect(formatActivityLogActorLabel({ name: 'Jane Smith', email: 'jane@example.com' })).toBe('Jane Smith');
+  });
+
   it('extracts order id from metadata', () => {
     expect(getActivityLogOrderId({ source_order_id: 'HB126448' })).toBe('HB126448');
   });

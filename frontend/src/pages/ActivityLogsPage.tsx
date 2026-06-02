@@ -3,6 +3,7 @@ import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '
 import { ActivityLogRequestInfo } from '@/src/components/activity/ActivityLogRequestInfo';
 import { ActivityLogValueDisplay } from '@/src/components/activity/ActivityLogValueDisplay';
 import {
+  activityLogActorLabel,
   formatActivityLogFieldName,
   getActivityLogChanges,
   getActivityLogContextItems,
@@ -13,7 +14,7 @@ import { DEFAULT_PAGE_SIZE, parsePaginationMeta, type PageSizeOption, type Pagin
 import { fetchJson } from '../lib/api';
 import { Eye, ChevronDown, ChevronUp } from 'lucide-react';
 
-type Actor = { id: number; name: string; email: string };
+type Actor = { id: number; name: string; email: string; display_name?: string };
 type AdminUser = { id: number; name: string; email: string };
 
 type ChangeSet = {
@@ -165,7 +166,7 @@ function getHumanReadableDescription(it: LogItem): string {
   // Use explicit description from metadata if available
   if (it.metadata?.description) return it.metadata.description;
   
-  const actorName = it.actor?.name || 'System';
+  const actorName = activityLogActorLabel(it.actor);
   const action = it.action.toLowerCase();
   const modelName = getHumanReadableModelName(it.entity_type);
   
@@ -422,7 +423,7 @@ export default function ActivityLogsPage() {
                       return (
                         <tr key={it.id} className="border-t border-divider/60 hover:bg-subtle/20 transition-colors">
                           <td className="px-3 sm:px-4 py-3">
-                            <div className="font-semibold text-fg">{it.actor?.name ?? 'System'}</div>
+                            <div className="font-semibold text-fg">{activityLogActorLabel(it.actor)}</div>
                           </td>
                           <td className="px-3 sm:px-4 py-3 text-fg font-medium text-xs sm:text-sm whitespace-nowrap">
                             {orderId ?? '—'}
@@ -548,10 +549,11 @@ function ActivityDetailModal({
         <div className="flex flex-wrap items-center gap-4 text-sm">
           <div className="flex items-center gap-2">
             <span className="text-muted">By:</span>
-            <span className="font-medium text-fg">{log.actor?.name || 'System'}</span>
-            {log.actor?.email && (
+            <span className="font-medium text-fg">{activityLogActorLabel(log.actor)}</span>
+            {log.actor?.email &&
+            activityLogActorLabel(log.actor) !== log.actor.email ? (
               <span className="text-muted">({log.actor.email})</span>
-            )}
+            ) : null}
           </div>
           <div className="flex items-center gap-2">
             <span className="text-muted">When:</span>

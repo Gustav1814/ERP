@@ -18,8 +18,35 @@ export type ActivityLogLike = {
   entity_type: string | null;
   entity_id: number | null;
   metadata?: Record<string, unknown> | null;
-  actor?: { name?: string } | null;
+  actor?: { name?: string; email?: string; display_name?: string } | null;
 };
+
+export function activityLogActorLabel(
+  actor: { name?: string; email?: string; display_name?: string } | null | undefined,
+): string {
+  const fromApi = String(actor?.display_name ?? '').trim();
+  if (fromApi) return fromApi;
+  return formatActivityLogActorLabel(actor);
+}
+
+const ROLE_LIKE_USER_LABELS = new Set(['super admin', 'admin', 'staff']);
+
+/** When account `name` is a role label, show email (or real name) instead. */
+export function isRoleLikeUserLabel(label: string): boolean {
+  return ROLE_LIKE_USER_LABELS.has(label.trim().toLowerCase());
+}
+
+export function formatActivityLogActorLabel(
+  actor: { name?: string; email?: string } | null | undefined,
+): string {
+  if (!actor) return 'System';
+  const name = String(actor.name ?? '').trim();
+  const email = String(actor.email ?? '').trim();
+  if (name && !isRoleLikeUserLabel(name)) {
+    return name;
+  }
+  return email || name || 'System';
+}
 
 const TRACK_LABELS: Record<string, string> = {
   scheduled: 'Scheduled',
