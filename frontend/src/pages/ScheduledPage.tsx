@@ -513,16 +513,16 @@ export default function ScheduledPage({
           </div>
         ) : (
           <>
-            <TableShell tableClassName="text-[13px] table-fixed font-medium">
+            <TableShell fitContent tableClassName="erp-orders-list-table text-[13px] font-medium">
               <thead>
                 <tr>
-                  <Th className="w-[160px]">Order</Th>
-                  <Th className="w-[240px]">Company</Th>
-                  <Th className="w-[260px]">Services</Th>
-                  <Th className="w-[220px]">Status</Th>
-                  <Th className="w-[90px]" align="right">Volume</Th>
-                  <Th className="w-[140px]">Pickup</Th>
-                  <Th className="w-10" align="right">{' '}</Th>
+                  <Th>Order</Th>
+                  <Th>Company</Th>
+                  <Th className="hidden xl:table-cell">Services</Th>
+                  <Th>Status</Th>
+                  <Th className="hidden md:table-cell" align="right">Volume</Th>
+                  <Th className="erp-orders-list-table__dates min-w-0">Pickup</Th>
+                  <Th align="right" className="erp-orders-list-table__action hidden md:table-cell">{' '}</Th>
                 </tr>
               </thead>
               <tbody>
@@ -560,7 +560,7 @@ export default function ScheduledPage({
                         navigateOrdersHash(row.id, listRoute);
                       }}
                     >
-                      <Td className="w-[160px] align-middle">
+                      <Td className="align-middle">
                         <a
                           href={`#/orders/${row.id}`}
                           onClick={(event) => event.stopPropagation()}
@@ -570,7 +570,7 @@ export default function ScheduledPage({
                           {row.source_order_id || '—'}
                         </a>
                       </Td>
-                      <Td className="w-[240px] align-middle">
+                      <Td className="align-middle min-w-0">
                         <TableCellPopover
                           value={row.company_name || ''}
                           emptyLabel="—"
@@ -579,8 +579,13 @@ export default function ScheduledPage({
                           minCharsForPopover={0}
                           popoverDisabled={embedded}
                         />
+                        {servicePreview ? (
+                          <p className="mt-0.5 truncate text-[11px] text-muted xl:hidden" title={serviceText}>
+                            {servicePreview}
+                          </p>
+                        ) : null}
                       </Td>
-                      <Td className="w-[260px] align-middle">
+                      <Td className="hidden xl:table-cell align-middle min-w-0">
                         <TableCellPopover
                           value={serviceText}
                           previewValue={servicePreview}
@@ -593,12 +598,14 @@ export default function ScheduledPage({
                           popoverDisabled={embedded}
                         />
                       </Td>
-                      <Td className="w-[220px] align-middle">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {statusLabels.slice(0, 2).map((status) => (
-                            <Pill key={status} tone={erpOrderStatusTone(status)} nowrap>
-                              {formatErpOrderStatus(status)}
-                            </Pill>
+                      <Td className="align-middle min-w-0">
+                        <div className="flex max-w-full flex-wrap items-center gap-1">
+                          {statusLabels.slice(0, 2).map((status, index) => (
+                            <span key={status} className={index > 0 ? 'hidden sm:inline-flex' : 'min-w-0'}>
+                              <Pill tone={erpOrderStatusTone(status)} nowrap>
+                                {formatErpOrderStatus(status)}
+                              </Pill>
+                            </span>
                           ))}
                           {statusLabels.length > 2 ? (
                             <Pill tone="neutral" nowrap>
@@ -607,13 +614,22 @@ export default function ScheduledPage({
                           ) : null}
                         </div>
                       </Td>
-                      <Td align="right" className="w-[90px] tabular-nums text-[13px] font-medium text-fg">
+                      <Td align="right" className="hidden md:table-cell tabular-nums text-[13px] font-medium text-fg">
                         {volumeDisplay}
                       </Td>
-                      <Td className="w-[140px] align-middle text-[12px] font-medium text-fg">
-                        {fmtDate(row.pickup_date)}
+                      <Td className="erp-orders-list-table__dates align-middle min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="min-w-0 truncate text-[11px] font-medium tabular-nums text-fg sm:text-[12px]">
+                            {fmtDate(row.pickup_date)}
+                          </span>
+                          <ChevronRight
+                            size={16}
+                            className="shrink-0 text-muted/60 transition-colors group-hover:text-accent md:hidden"
+                            aria-hidden
+                          />
+                        </div>
                       </Td>
-                      <Td align="right" className="pr-5">
+                      <Td align="right" className="erp-orders-list-table__action hidden md:table-cell">
                         <ChevronRight size={16} className="text-muted/60 transition-colors group-hover:text-accent" />
                       </Td>
                     </tr>

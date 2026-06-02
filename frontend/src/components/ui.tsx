@@ -398,15 +398,18 @@ export function TableShell({
   children,
   className = '',
   tableClassName = '',
+  /** When true, table stays within the card width (no horizontal scroll). */
+  fitContent = false,
 }: {
   children: ReactNode;
   className?: string;
   tableClassName?: string;
+  fitContent?: boolean;
 }) {
   return (
     <div className={`glass-card overflow-hidden ${className}`}>
-      <div className="overflow-x-auto">
-        <table className={`table-sticky-head min-w-full border-separate border-spacing-0 ${tableClassName}`}>{children}</table>
+      <div className={fitContent ? 'overflow-x-hidden' : 'overflow-x-auto'}>
+        <table className={`table-sticky-head w-full border-separate border-spacing-0 ${tableClassName}`}>{children}</table>
       </div>
     </div>
   );

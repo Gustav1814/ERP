@@ -1278,6 +1278,7 @@ export function OrderInventoryDetailPanel({
     setInventorySaveOk('');
     try {
       const text = await file.text();
+      // CSV always uses order_id from the file — never auto-generate / manual-entry mode from the modal.
       const { format, rows } = parseSummaryCsvImport(text, String(order.source_order_id ?? ''));
       const groups = groupSummaryCsvRows(rows);
       const nextEntries: InventoryDeviceEntry[] = groups.map((group, idx) => ({
@@ -7336,10 +7337,17 @@ export function OrderInventoryDetailPanel({
               </div>
             </div>
             <p className="mt-2 text-[11px] leading-relaxed text-muted">
-              Upload accepts the ERP CSV template or an Aiken report export (save the Excel file as CSV). Format is
-              detected automatically from column headers.
+              <span className="font-medium text-fg">Upload CSV</span> uses the{' '}
+              <span className="font-mono text-fg">order_id</span> column from your file (e.g. HB057966-2). It does not
+              use auto-generate or manual entry below.
             </p>
-            <div className="mt-5 space-y-4">
+            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              ERP template or Aiken export (save Excel as CSV); format is detected from headers.
+            </p>
+            <div className="mt-5 border-t border-divider pt-5">
+              <p className="label-mono text-muted">Add rows manually</p>
+            </div>
+            <div className="mt-4 space-y-4">
               <label className="block">
                 <span className="label-mono">Device / inventory type</span>
                 {deviceTypeOptions.length > 0 ? (
@@ -7410,7 +7418,9 @@ export function OrderInventoryDetailPanel({
                   </button>
                 </div>
                 <p className="mt-1 text-[11px] text-muted">
-                  Auto generates {String(order.source_order_id ?? 'HBxxxx')}-1..N for each unit row. Manual leaves the serial number blank for typing.
+                  Applies only to Short summary and Full per-unit table — not CSV upload. Auto generates{' '}
+                  {String(order.source_order_id ?? 'HBxxxx')}-1..N per row; manual leaves serial blank to type in the
+                  table.
                 </p>
               </div>
             </div>

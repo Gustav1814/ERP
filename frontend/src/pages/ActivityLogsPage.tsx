@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
+import { ActivityLogRequestInfo } from '@/src/components/activity/ActivityLogRequestInfo';
+import { ActivityLogValueDisplay } from '@/src/components/activity/ActivityLogValueDisplay';
+import {
+  formatActivityLogFieldName,
+  getActivityLogChanges,
+  getActivityLogContextItems,
+  getActivityLogOrderId,
+  getActivityLogStatusSummary,
+} from '@/src/lib/activityLogDisplay';
 import { DEFAULT_PAGE_SIZE, parsePaginationMeta, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
 import { fetchJson } from '../lib/api';
 import { Eye, ChevronDown, ChevronUp } from 'lucide-react';
@@ -96,6 +105,11 @@ function getHumanReadableAction(action: string): string {
     'tags.create': 'Tag Created',
     'tags.update': 'Tag Updated',
     'tags.delete': 'Tag Deleted',
+    'erp_order.status_updated': 'Order Status Updated',
+    'erp_order.summary_table_locked': 'Summary Table Locked',
+    'erp_order.rough_summary_completed': 'Rough Summary Completed',
+    'order.marketplace_pushed': 'Pushed to Marketplace',
+    'order.marketplace_summary_row_updated': 'Marketplace Row Updated',
   };
   
   // Check exact match first
@@ -198,11 +212,31 @@ function getHumanReadableDescription(it: LogItem): string {
     return `${actorName} ${action} company "${entityName || 'Unknown'}"`;
   }
   
-  // ERP CRM order status
-  if (it.action === 'erp_order.status_updated' || it.entity_type === 'erp_order') {
-    const soid = it.metadata?.source_order_id;
-    const oid = it.metadata?.erp_order_id ?? it.entity_id;
-    return `${actorName} updated order status${soid ? ` (${soid})` : oid ? ` (ERP #${oid})` : ''}`;
+  // ERP CRM order activities
+  if (it.entity_type === 'erp_order' || it.action.startsWith('erp_order.') || it.action.startsWith('order.')) {
+    const orderLabel = getActivityLogOrderId(it.metadata ?? undefined) ?? (it.entity_id ? `#${it.entity_id}` : 'order');
+    const statusSummary = getActivityLogStatusSummary(it);
+
+    if (it.action === 'erp_order.status_updated') {
+      return statusSummary
+        ? `${actorName} updated order ${orderLabel}: ${statusSummary}`
+        : `${actorName} updated order ${orderLabel} status`;
+    }
+    if (it.action === 'order.marketplace_pushed') {
+      return `${actorName} pushed order ${orderLabel} to Marketplace`;
+    }
+    if (it.action === 'order.marketplace_summary_row_updated') {
+      const sub = it.metadata?.order_id || it.metadata?.serial_number;
+      return `${actorName} updated marketplace row on ${orderLabel}${sub ? ` (${sub})` : ''}`;
+    }
+    if (it.action === 'erp_order.summary_table_locked') {
+      return `${actorName} locked the summary table for order ${orderLabel}`;
+    }
+    if (it.action === 'erp_order.rough_summary_completed') {
+      return `${actorName} completed rough summary for order ${orderLabel}`;
+    }
+
+    return `${actorName} updated order ${orderLabel}`;
   }
 
   // Generic description for other entities
@@ -226,8 +260,6 @@ export default function ActivityLogsPage() {
   const [q, setQ] = useState('');
   const [action, setAction] = useState('');
   const [userId, setUserId] = useState<string>('');
-  const [entityType, setEntityType] = useState('');
-  const [entityId, setEntityId] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
@@ -258,8 +290,6 @@ export default function ActivityLogsPage() {
       if (q.trim()) params.set('q', q.trim());
       if (action.trim()) params.set('action', action.trim());
       if (userId) params.set('user_id', userId);
-      if (entityType.trim()) params.set('entity_type', entityType.trim());
-      if (entityId.trim()) params.set('entity_id', entityId.trim());
       if (dateFrom.trim()) params.set('date_from', dateFrom.trim());
       if (dateTo.trim()) params.set('date_to', dateTo.trim());
       params.set('page', String(targetPage));
@@ -307,8 +337,15 @@ export default function ActivityLogsPage() {
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search action/entity…"
-              className="input-surface h-9 w-56 px-3 text-sm"
+              placeholder="Search order ID, action…"
+              className="input-surface h-9 w-64 px-3 text-sm"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  setPage(1);
+                  void load(1, pageSize);
+                }
+              }}
             />
             <select value={action} onChange={(e) => setAction(e.target.value)} className="input-surface h-9 w-56 px-3 text-sm">
               <option value="">All actions</option>
@@ -326,18 +363,6 @@ export default function ActivityLogsPage() {
                 </option>
               ))}
             </select>
-            <input
-              value={entityType}
-              onChange={(e) => setEntityType(e.target.value)}
-              placeholder="Entity type (optional)"
-              className="input-surface h-9 w-56 px-3 text-sm"
-            />
-            <input
-              value={entityId}
-              onChange={(e) => setEntityId(e.target.value)}
-              placeholder="Entity ID (optional)"
-              className="input-surface h-9 w-40 px-3 text-sm"
-            />
             <input value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} type="date" className="input-surface h-9 px-3 text-sm" />
             <input value={dateTo} onChange={(e) => setDateTo(e.target.value)} type="date" className="input-surface h-9 px-3 text-sm" />
           </div>
@@ -350,8 +375,6 @@ export default function ActivityLogsPage() {
                 setQ('');
                 setAction('');
                 setUserId('');
-                setEntityType('');
-                setEntityId('');
                 setDateFrom('');
                 setDateTo('');
                 setPage(1);
@@ -385,6 +408,7 @@ export default function ActivityLogsPage() {
                   <thead className="bg-subtle/40">
                     <tr>
                       <th className="px-3 sm:px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">User</th>
+                      <th className="px-3 sm:px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">Order ID</th>
                       <th className="px-3 sm:px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">Action</th>
                       <th className="px-3 sm:px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">Description</th>
                       <th className="px-3 sm:px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">Date & Time</th>
@@ -394,10 +418,14 @@ export default function ActivityLogsPage() {
                   <tbody>
                     {items.map((it) => {
                       const description = getHumanReadableDescription(it);
+                      const orderId = getActivityLogOrderId(it.metadata ?? undefined);
                       return (
                         <tr key={it.id} className="border-t border-divider/60 hover:bg-subtle/20 transition-colors">
                           <td className="px-3 sm:px-4 py-3">
                             <div className="font-semibold text-fg">{it.actor?.name ?? 'System'}</div>
+                          </td>
+                          <td className="px-3 sm:px-4 py-3 text-fg font-medium text-xs sm:text-sm whitespace-nowrap">
+                            {orderId ?? '—'}
                           </td>
                           <td className="px-3 sm:px-4 py-3">
                             <span className={cn(
@@ -492,74 +520,12 @@ function ActivityDetailModal({
     });
   };
 
-  // Convert before/after format to changes array
-  const getChangesFromMetadata = (): ChangeSet[] => {
-    if (log.metadata?.changes?.length > 0) {
-      return log.metadata.changes;
-    }
-    
-    const before = log.metadata?.before;
-    const after = log.metadata?.after;
-    
-    if (!before && !after) return [];
-    
-    const allKeys = new Set([
-      ...Object.keys(before || {}),
-      ...Object.keys(after || {}),
-    ]);
-    
-    return Array.from(allKeys)
-      .filter(key => key !== 'password' && !key.includes('password')) // Hide sensitive fields
-      .map(key => ({
-        field: key,
-        old_value: before?.[key] ?? null,
-        new_value: after?.[key] ?? null,
-      }))
-      .filter(change => {
-        // Properly compare values handling different types
-        const oldVal = change.old_value;
-        const newVal = change.new_value;
-        
-        // Both null/undefined/empty are considered equal
-        if (!oldVal && !newVal) return false;
-        
-        // String comparison
-        if (typeof oldVal === 'string' && typeof newVal === 'string') {
-          return oldVal !== newVal;
-        }
-        
-        // Number comparison (handle 0 vs empty)
-        if (typeof oldVal === 'number' && typeof newVal === 'number') {
-          return oldVal !== newVal;
-        }
-        
-        // Mixed types - convert to string for comparison
-        const oldStr = String(oldVal ?? '');
-        const newStr = String(newVal ?? '');
-        return oldStr !== newStr;
-      });
-  };
-  
-  const changes = getChangesFromMetadata();
+  const changes = getActivityLogChanges(log);
+  const contextItems = getActivityLogContextItems(log.metadata ?? undefined);
+  const orderId = getActivityLogOrderId(log.metadata ?? undefined);
+  const roughSummaryItem = contextItems.find((item) => item.type === 'rough_summary');
+  const otherContextItems = contextItems.filter((item) => item.type !== 'rough_summary');
   const relatedActivities = log.metadata?.related_activities || [];
-  
-  // Format field names for display
-  const formatFieldName = (field: string): string => {
-    return field
-      .replace(/_/g, ' ')
-      .replace(/([A-Z])/g, ' $1')
-      .trim()
-      .replace(/^\w/, c => c.toUpperCase());
-  };
-  
-  // Format values for display
-  const formatValue = (value: any): string => {
-    if (value === null || value === undefined) return '';
-    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-    if (Array.isArray(value)) return value.join(', ') || '—';
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
-  };
 
   return (
     <ModalFrame onBackdropClick={onClose} panelClassName="max-w-3xl p-0 max-h-[90vh] overflow-y-auto">
@@ -626,7 +592,8 @@ function ActivityDetailModal({
                   if (log.entity_type?.includes('Company')) {
                     return entityName || 'Company Details';
                   }
-                  if (log.entity_type?.includes('Order')) {
+                  if (log.entity_type === 'erp_order' || log.entity_type?.includes('Order')) {
+                    if (orderId) return `Order ${orderId}`;
                     return entityName ? `Order: ${entityName}` : `Order #${log.entity_id || 'Unknown'}`;
                   }
                   return entityName || `${modelType.charAt(0).toUpperCase() + modelType.slice(1)} Details`;
@@ -689,8 +656,14 @@ function ActivityDetailModal({
                 </div>
               )}
               
-              {/* Entity reference ID (small, secondary) */}
-              {log.entity_id && (
+              {orderId && (
+                <div>
+                  <span className="text-muted text-xs">Order ID</span>
+                  <div className="font-semibold text-fg">{orderId}</div>
+                </div>
+              )}
+
+              {log.entity_id && !orderId && (
                 <div>
                   <span className="text-muted text-xs">Reference ID</span>
                   <div className="font-medium text-fg text-muted">#{log.entity_id}</div>
@@ -710,7 +683,7 @@ function ActivityDetailModal({
             {changes.map((change, idx) => (
               <div key={idx} className="rounded-2xl border border-divider bg-card p-5">
                 <div className="flex items-center gap-2 mb-4">
-                  <h5 className="font-display text-base font-semibold text-fg">{formatFieldName(change.field)}</h5>
+                  <h5 className="font-display text-base font-semibold text-fg">{formatActivityLogFieldName(change.field)}</h5>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="rounded-xl border border-rose/25 bg-rose/[0.03] p-4">
@@ -719,7 +692,7 @@ function ActivityDetailModal({
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-rose">Before</span>
                     </div>
                     <div className="text-sm text-fg break-words font-medium">
-                      {formatValue(change.old_value) || <span className="text-muted italic">— Empty —</span>}
+                      <ActivityLogValueDisplay fieldKey={change.field} value={change.old_value} />
                     </div>
                   </div>
                   <div className="rounded-xl border border-emerald/25 bg-emerald/[0.03] p-4">
@@ -728,12 +701,54 @@ function ActivityDetailModal({
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald">After</span>
                     </div>
                     <div className="text-sm text-fg break-words font-medium">
-                      {formatValue(change.new_value) || <span className="text-muted italic">— Empty —</span>}
+                      <ActivityLogValueDisplay fieldKey={change.field} value={change.new_value} />
                     </div>
                   </div>
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {roughSummaryItem && (
+          <div className="space-y-3">
+            <h4 className="font-display text-base font-semibold text-fg flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-accent" />
+              {roughSummaryItem.label}
+            </h4>
+            <div className="rounded-2xl border border-divider bg-card p-5">
+              <ActivityLogValueDisplay fieldKey="rough_summary" value={roughSummaryItem.value} />
+            </div>
+          </div>
+        )}
+
+        {otherContextItems.length > 0 && (
+          <div className="space-y-3">
+            <h4 className="font-display text-base font-semibold text-fg flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-accent" />
+              Additional details
+            </h4>
+            <div className="rounded-2xl border border-divider bg-card p-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                {otherContextItems.map((item) => (
+                  <div
+                    key={item.label}
+                    className={item.type === 'rough_summary' ? 'sm:col-span-2' : undefined}
+                  >
+                    <span className="text-muted text-xs">{item.label}</span>
+                    <div className="mt-1 font-medium text-fg break-words">
+                      {item.type === 'text' ? (
+                        item.value
+                      ) : item.type === 'user' ? (
+                        <ActivityLogValueDisplay fieldKey="locked_by" value={item.value} />
+                      ) : (
+                        <ActivityLogValueDisplay fieldKey="rough_summary" value={item.value} />
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -784,28 +799,7 @@ function ActivityDetailModal({
           </div>
         )}
 
-        {/* Metadata */}
-        {(log.ip || log.user_agent) && (
-          <div className="rounded-2xl border border-divider bg-subtle/20 p-4">
-            <h4 className="text-[10px] font-semibold uppercase tracking-wider text-muted mb-3">Request Information</h4>
-            <div className="space-y-2 text-xs">
-              {log.ip && (
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-muted">IP Address</span>
-                  <span className="font-semibold text-fg">{log.ip}</span>
-                </div>
-              )}
-              {log.user_agent && (
-                <div className="space-y-1">
-                  <span className="text-muted">User Agent</span>
-                  <div className="rounded-lg border border-divider bg-subtle px-3 py-2 text-fg text-[11px] break-all">
-                    {log.user_agent}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+        <ActivityLogRequestInfo ip={log.ip} userAgent={log.user_agent} />
       </div>
     </ModalFrame>
   );

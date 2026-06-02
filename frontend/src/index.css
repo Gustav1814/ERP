@@ -1855,7 +1855,59 @@ table tbody tr:hover td {
   box-shadow: 0 1px 0 color-mix(in srgb, var(--divider) 80%, transparent);
 }
 
-/* (Orders table uses default table styling now) */
+/* Orders list — fluid columns, no horizontal scroll */
+.erp-orders-list-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.erp-orders-list-table th,
+.erp-orders-list-table td {
+  padding: 0.625rem 0.5rem !important;
+  overflow: hidden;
+  vertical-align: middle;
+}
+@media (min-width: 640px) {
+  .erp-orders-list-table th,
+  .erp-orders-list-table td {
+    padding: 0.75rem 0.625rem;
+  }
+}
+@media (min-width: 1024px) {
+  .erp-orders-list-table th,
+  .erp-orders-list-table td {
+    padding: 0.75rem 0.875rem;
+  }
+}
+.erp-orders-list-table th:first-child,
+.erp-orders-list-table td:first-child {
+  padding-left: 1rem;
+}
+.erp-orders-list-table th:last-child,
+.erp-orders-list-table td:last-child {
+  padding-right: 1rem;
+}
+
+.erp-orders-list-table th.erp-orders-list-table__action,
+.erp-orders-list-table td.erp-orders-list-table__action {
+  width: 2rem;
+  max-width: 2.25rem;
+  padding-left: 0.25rem !important;
+  padding-right: 0.5rem !important;
+}
+
+.erp-orders-list-table th.erp-orders-list-table__delete,
+.erp-orders-list-table td.erp-orders-list-table__delete {
+  width: 2rem;
+  max-width: 2.25rem;
+  padding-left: 0.25rem !important;
+  padding-right: 0.75rem !important;
+}
+
+@media (max-width: 767px) {
+  .erp-orders-list-table {
+    table-layout: auto;
+  }
+}
 
 /* ─── MODAL / POPOVER LAYER ─── */
 .modal-backdrop {

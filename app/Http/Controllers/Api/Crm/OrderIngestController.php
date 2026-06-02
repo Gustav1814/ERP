@@ -175,10 +175,22 @@ class OrderIngestController extends Controller
         }
 
         $summary = (array) ($devices[$matchedIndex]['summary'] ?? []);
+        $summaryBefore = [
+            'pk_status' => (string) ($summary['pk_status'] ?? ''),
+            'pk_date' => (string) ($summary['pk_date'] ?? ''),
+            'asin' => (string) ($summary['asin'] ?? ''),
+            'pk_team_notes' => (string) ($summary['pk_team_notes'] ?? ''),
+        ];
         $summary['pk_status'] = $pkStatus;
         $summary['pk_date'] = $pkDate;
         $summary['asin'] = $asin;
         $summary['pk_team_notes'] = $pkTeamNotes;
+        $summaryAfter = [
+            'pk_status' => $pkStatus,
+            'pk_date' => $pkDate,
+            'asin' => $asin,
+            'pk_team_notes' => $pkTeamNotes,
+        ];
         $devices[$matchedIndex]['summary'] = $summary;
         $inventoryDetail['devices'] = $devices;
         $payload['inventory_detail'] = $inventoryDetail;
@@ -211,6 +223,8 @@ class OrderIngestController extends Controller
                 'source_order_id' => (string) ($order->source_order_id ?? ''),
                 'serial_number' => (string) ($summary['serial_number'] ?? ''),
                 'order_id' => (string) ($summary['order_id'] ?? ''),
+                'before' => $summaryBefore,
+                'after' => $summaryAfter,
             ],
             $request,
             $request->user()?->id,

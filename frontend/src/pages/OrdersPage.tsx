@@ -1240,24 +1240,29 @@ export default function OrdersPage({
           </div>
         ) : (
           <>
-        <TableShell tableClassName="text-[13px] table-fixed font-medium">
+        <TableShell
+          fitContent
+          tableClassName="erp-orders-list-table text-[13px] font-medium"
+        >
           <thead>
             <tr>
-              <Th className="w-[160px]">Order</Th>
-              <Th className="w-[240px]">Company</Th>
+              <Th>Order</Th>
+              <Th>Company</Th>
               {marketplaceMode ? (
-                <Th className="w-[180px]">Marketplace pushed</Th>
+                <Th className="hidden md:table-cell">Marketplace pushed</Th>
               ) : (
                 <>
-                  <Th className="w-[260px]">Services</Th>
-                  <Th className="w-[220px]">Status</Th>
-                  <Th className="w-[140px]">Marketplace</Th>
+                  <Th className="hidden xl:table-cell">Services</Th>
+                  <Th>Status</Th>
+                  <Th className="hidden lg:table-cell">Marketplace</Th>
                 </>
               )}
-              <Th className="w-[90px]" align="right">Volume</Th>
-              {!marketplaceMode ? <Th className="w-[170px]">Dates</Th> : null}
-              <Th className="w-10" align="right">{' '}</Th>
-              {showDeleteColumn && <Th className="w-10" align="right">{' '}</Th>}
+              <Th className="hidden md:table-cell" align="right">Volume</Th>
+              {!marketplaceMode ? <Th className="erp-orders-list-table__dates min-w-0">Dates</Th> : null}
+              <Th align="right" className="erp-orders-list-table__action hidden md:table-cell">{' '}</Th>
+              {showDeleteColumn && (
+                <Th align="right" className="erp-orders-list-table__delete hidden md:table-cell">{' '}</Th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -1308,7 +1313,7 @@ export default function OrdersPage({
                   navigateOrdersHash(r.id, listRoute);
                 }}
               >
-                <Td className="w-[160px] align-middle">
+                <Td className="align-middle">
                   <a
                     href={marketplaceMode ? `#/marketplace/${r.id}` : `#/orders/${r.id}`}
                     onClick={(event) => event.stopPropagation()}
@@ -1318,23 +1323,37 @@ export default function OrdersPage({
                     {r.source_order_id || '—'}
                   </a>
                 </Td>
-                <Td className="w-[240px] align-middle">
-                  <TableCellPopover
-                    value={r.company_name || ''}
-                    emptyLabel="—"
-                    popoverTitle="Company"
-                    textClassName="font-display font-semibold"
-                    minCharsForPopover={0}
-                    popoverDisabled={isQueueWorkflowNav(queueNavId)}
-                  />
+                <Td className="align-middle min-w-0">
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <TableCellPopover
+                        value={r.company_name || ''}
+                        emptyLabel="—"
+                        popoverTitle="Company"
+                        textClassName="font-display font-semibold"
+                        minCharsForPopover={0}
+                        popoverDisabled={isQueueWorkflowNav(queueNavId)}
+                      />
+                      {!marketplaceMode && servicePreview ? (
+                        <p className="mt-0.5 truncate text-[11px] text-muted xl:hidden" title={serviceText}>
+                          {servicePreview}
+                        </p>
+                      ) : null}
+                    </div>
+                    {marketplaceMode ? (
+                      <span className="shrink-0 text-muted/60 md:hidden" aria-hidden>
+                        <ChevronRight size={16} className="transition-colors group-hover:text-accent" />
+                      </span>
+                    ) : null}
+                  </div>
                 </Td>
                 {marketplaceMode ? (
-                  <Td className="w-[180px] align-middle text-[13px] font-medium text-fg">
+                  <Td className="hidden md:table-cell align-middle text-[13px] font-medium text-fg">
                     {formatOrderDisplayDate(String(r.marketplace_pushed_at ?? ''))}
                   </Td>
                 ) : (
                   <>
-                    <Td className="w-[260px] align-middle">
+                    <Td className="hidden xl:table-cell align-middle min-w-0">
                       <TableCellPopover
                         value={serviceText}
                         previewValue={servicePreview}
@@ -1347,7 +1366,7 @@ export default function OrdersPage({
                         popoverDisabled={isQueueWorkflowNav(queueNavId)}
                       />
                     </Td>
-                    <Td className="w-[220px] align-middle">
+                    <Td className="align-middle min-w-0">
                       <OrderStatusCell
                         statuses={statusLabels}
                         formatStatusLabel={formatStatusLabel}
@@ -1367,9 +1386,9 @@ export default function OrdersPage({
                         actionLabel={effectiveSkipStatusDialog ? 'Open full order' : 'Update status'}
                       />
                     </Td>
-                    <Td className="w-[140px] align-middle">
+                    <Td className="hidden lg:table-cell align-middle">
                       {r.marketplace_pushed_at ? (
-                        <span className="text-[13px] font-medium text-emerald">
+                        <span className="block truncate text-[13px] font-medium text-emerald">
                           {formatOrderDisplayDate(String(r.marketplace_pushed_at))}
                         </span>
                       ) : (
@@ -1378,36 +1397,55 @@ export default function OrdersPage({
                     </Td>
                   </>
                 )}
-                <Td align="right" className="w-[90px] tabular-nums text-[13px] font-medium text-fg">
+                <Td align="right" className="hidden md:table-cell tabular-nums text-[13px] font-medium text-fg">
                   {volumeDisplay}
                 </Td>
                 {!marketplaceMode ? (
-                  <Td className="w-[170px] align-top py-3.5">
-                    <div className="grid grid-cols-[72px_1fr] gap-x-2 gap-y-0.5 text-[12px] leading-normal text-muted">
-                      <span className="font-medium">Pickup:</span>
-                      <span className="font-medium tabular-nums text-fg">{formatOrderDisplayDate(r.pickup_date)}</span>
-                      <span className="font-medium">Completed:</span>
-                      <span className="font-medium tabular-nums text-fg">
-                        {formatOrderDisplayDate(completedDateFromPayload(r.crm_payload_json))}
-                      </span>
-                      {serializationWorkflowKpiVariantFromNav(queueNavId ?? '') === 'serialization_pending' &&
-                      r.picked_up_at ? (
-                        <>
-                          <span className="font-medium">Picked up:</span>
-                          <span className="font-medium tabular-nums text-fg">
-                            {formatOrderDisplayDate(String(r.picked_up_at))}
+                  <Td className="erp-orders-list-table__dates align-middle min-w-0">
+                    <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="hidden lg:grid grid-cols-[4.5rem_1fr] gap-x-1.5 gap-y-0.5 text-[11px] leading-snug text-muted">
+                          <span className="font-medium">Pickup:</span>
+                          <span className="truncate font-medium tabular-nums text-fg">{formatOrderDisplayDate(r.pickup_date)}</span>
+                          <span className="font-medium">Done:</span>
+                          <span className="truncate font-medium tabular-nums text-fg">
+                            {formatOrderDisplayDate(completedDateFromPayload(r.crm_payload_json))}
                           </span>
-                        </>
-                      ) : null}
+                          {serializationWorkflowKpiVariantFromNav(queueNavId ?? '') === 'serialization_pending' &&
+                          r.picked_up_at ? (
+                            <>
+                              <span className="font-medium">Picked:</span>
+                              <span className="truncate font-medium tabular-nums text-fg">
+                                {formatOrderDisplayDate(String(r.picked_up_at))}
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
+                        <div className="lg:hidden space-y-0.5 text-[11px] leading-snug">
+                          <div className="truncate">
+                            <span className="text-muted">Pu </span>
+                            <span className="font-medium tabular-nums text-fg">{formatOrderDisplayDate(r.pickup_date)}</span>
+                          </div>
+                          <div className="truncate">
+                            <span className="text-muted">Co </span>
+                            <span className="font-medium tabular-nums text-fg">
+                              {formatOrderDisplayDate(completedDateFromPayload(r.crm_payload_json))}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-muted/60 md:hidden" aria-hidden>
+                        <ChevronRight size={16} className="transition-colors group-hover:text-accent" />
+                      </span>
                     </div>
                   </Td>
                 ) : null}
-                <Td align="right" className="pr-5">
+                <Td align="right" className="erp-orders-list-table__action hidden md:table-cell">
                   {skipStatusDialog ? (
                     <a
                       href={`#/orders/${r.id}`}
                       onClick={(event) => event.stopPropagation()}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted/60 transition-colors hover:bg-subtle hover:text-accent"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted/60 transition-colors hover:bg-subtle hover:text-accent"
                       title="Open inventory detail"
                     >
                       <ChevronRight size={16} />
@@ -1417,7 +1455,7 @@ export default function OrdersPage({
                   )}
                 </Td>
                 {showDeleteColumn && (
-                  <Td align="right" className="pr-3">
+                  <Td align="right" className="erp-orders-list-table__delete hidden md:table-cell">
                     <button
                       type="button"
                       disabled={deletingOrderId === r.id}
@@ -1638,10 +1676,10 @@ function OrderStatusCell({
   }, [open]);
 
   const chips = (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {visibleStatuses.map((status) => (
-        <span key={status}>
-          <Pill tone={erpOrderStatusTone(status)} nowrap>
+    <div className="flex max-w-full flex-wrap items-center gap-1">
+      {visibleStatuses.map((status, index) => (
+        <span key={status} className={cn('min-w-0 max-w-full', index > 0 && 'hidden sm:inline-flex')}>
+          <Pill tone={erpOrderStatusTone(status)} nowrap className="max-w-full truncate">
             {formatStatusLabel(status)}
           </Pill>
         </span>

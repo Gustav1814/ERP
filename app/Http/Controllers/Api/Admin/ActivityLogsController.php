@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\Crm\ErpOrder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -23,9 +24,30 @@ class ActivityLogsController extends Controller
         $query = ActivityLog::query()->with(['actor:id,name,email']);
 
         if ($q !== '') {
-            $query->where(function ($inner) use ($q) {
-                $inner->where('action', 'like', "%{$q}%")
-                    ->orWhere('entity_type', 'like', "%{$q}%");
+            $like = '%'.addcslashes($q, '%_\\').'%';
+            $query->where(function ($inner) use ($q, $like) {
+                $inner->where('action', 'like', $like)
+                    ->orWhere('entity_type', 'like', $like)
+                    ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.source_order_id')) LIKE ?", [$like])
+                    ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.order_id')) LIKE ?", [$like])
+                    ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.serial_number')) LIKE ?", [$like])
+                    ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.name')) LIKE ?", [$like])
+                    ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.email')) LIKE ?", [$like]);
+
+                if (ctype_digit($q)) {
+                    $inner->orWhere('entity_id', (int) $q);
+                }
+
+                $matchingOrderIds = ErpOrder::query()
+                    ->where('source_order_id', 'like', $like)
+                    ->pluck('id');
+
+                if ($matchingOrderIds->isNotEmpty()) {
+                    $inner->orWhere(function ($orderMatch) use ($matchingOrderIds) {
+                        $orderMatch->where('entity_type', 'erp_order')
+                            ->whereIn('entity_id', $matchingOrderIds);
+                    });
+                }
             });
         }
         if ($userId > 0) {

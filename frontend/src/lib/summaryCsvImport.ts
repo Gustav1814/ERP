@@ -234,7 +234,7 @@ export function detectSummaryCsvFormat(headerIndex: Map<string, number>): Summar
   if (has(['assettag', 'asset tag']) || (has(['producttype', 'product type']) && has(['serialnumber', 'serial number']))) {
     return 'aiken';
   }
-  if (has(['inventory_type', 'inventory type', 'type'])) {
+  if (has(['inventory_type', 'inventory type', 'type', 'device_type', 'device type', 'inventory'])) {
     return 'erp';
   }
   return null;
@@ -344,15 +344,25 @@ function mapErpRow(
     'type',
     'device_type',
     'device type',
+    'inventory',
   ]);
   if (!inventoryType) return null;
 
-  let orderId =
-    getCell(columns, headerIndex, ['order_id', 'order id', 'order #', 'order#', 'assettag', 'asset tag']) ||
-    fallbackOrderId;
+  const orderIdFromSheet = getCell(columns, headerIndex, [
+    'order_id',
+    'order id',
+    'order #',
+    'order#',
+    'assettag',
+    'asset tag',
+  ]);
+  let orderId = orderIdFromSheet;
   const invNumCol = getCell(columns, headerIndex, ['inventory_number', 'inventory number']);
-  if ((!orderId || orderId === fallbackOrderId) && invNumCol && !/^\d+$/.test(invNumCol)) {
+  if (!orderId && invNumCol && !/^\d+$/.test(invNumCol)) {
     orderId = invNumCol;
+  }
+  if (!orderId) {
+    orderId = fallbackOrderId;
   }
 
   return {
