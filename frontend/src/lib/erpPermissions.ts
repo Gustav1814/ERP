@@ -346,3 +346,85 @@ export function formatPermissionLabel(name: string): string {
 
   return `${resourceLabel} — ${actionLabel}`;
 }
+
+const PERMISSION_EDITOR_GROUP_ORDER = [
+  'dashboard',
+  'companies',
+  'orders',
+  'orders.detail',
+  'marketplace',
+  'inbound',
+  'itad',
+  'inhouse',
+  'serialization',
+  'users',
+  'roles',
+  'auditlogs',
+  'settings',
+] as const;
+
+const PERMISSION_EDITOR_GROUP_LABELS: Record<string, string> = {
+  dashboard: 'Dashboard',
+  companies: 'Companies',
+  orders: 'Orders',
+  'orders.detail': 'Order detail',
+  marketplace: 'Marketplace',
+  inbound: 'Inbound workflow',
+  itad: 'ITAD services',
+  inhouse: 'In-house services',
+  serialization: 'Serialization',
+  users: 'User management',
+  roles: 'Roles',
+  auditlogs: 'Activity logs',
+  settings: 'Settings',
+  other: 'Other',
+};
+
+export function permissionEditorGroupKey(permission: string): string {
+  if (permission.startsWith('orders.detail.marketplace.')) return 'marketplace';
+  if (permission.startsWith('orders.detail.')) return 'orders.detail';
+  if (permission.startsWith('inbound.')) return 'inbound';
+  if (permission.startsWith('itad.')) return 'itad';
+  if (permission.startsWith('inhouse.')) return 'inhouse';
+  if (permission.startsWith('serialization.')) return 'serialization';
+  if (permission.startsWith('orders.')) return 'orders';
+  return permission.split('.')[0] ?? 'other';
+}
+
+export type PermissionEditorGroup = {
+  id: string;
+  label: string;
+  permissions: string[];
+};
+
+export function groupPermissionsForEditor(permissions: string[]): PermissionEditorGroup[] {
+  const buckets = new Map<string, string[]>();
+
+  for (const permission of roleEditorPermissionCatalog(permissions)) {
+    const key = permissionEditorGroupKey(permission);
+    const list = buckets.get(key);
+    if (list) {
+      list.push(permission);
+    } else {
+      buckets.set(key, [permission]);
+    }
+  }
+
+  const sortPermissions = (a: string, b: string) => {
+    const labelCmp = formatPermissionLabel(a).localeCompare(formatPermissionLabel(b));
+    return labelCmp !== 0 ? labelCmp : a.localeCompare(b);
+  };
+
+  const orderedIds = [
+    ...PERMISSION_EDITOR_GROUP_ORDER.filter((id) => buckets.has(id)),
+    ...[...buckets.keys()].filter(
+      (id) => !PERMISSION_EDITOR_GROUP_ORDER.includes(id as (typeof PERMISSION_EDITOR_GROUP_ORDER)[number]),
+    ),
+  ];
+
+  return orderedIds.map((id) => ({
+    id,
+    label: PERMISSION_EDITOR_GROUP_LABELS[id] ?? titleCaseSegment(id),
+    permissions: (buckets.get(id) ?? []).sort(sortPermissions),
+  }));
+}

@@ -1,8 +1,9 @@
+import { ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
 import { DEFAULT_PAGE_SIZE, parsePaginationMeta, useClientPagination, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
 import { fetchJson, fetchWithFallback } from '../lib/api';
-import { formatPermissionLabel, normalizeRolePermissionsForEditor, roleEditorPermissionCatalog } from '@/src/lib/erpPermissions';
+import { formatPermissionLabel, groupPermissionsForEditor, normalizeRolePermissionsForEditor } from '@/src/lib/erpPermissions';
 
 type AdminUser = {
   id: number;
@@ -58,14 +59,16 @@ function PremiumModalShell({
   subtitle,
   onClose,
   children,
+  panelClassName = 'max-w-xl',
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: React.ReactNode;
+  panelClassName?: string;
 }) {
   return (
-    <ModalFrame onBackdropClick={onClose} panelClassName="max-w-xl p-0">
+    <ModalFrame onBackdropClick={onClose} panelClassName={cn(panelClassName, 'p-0')}>
       <div className="border-b border-divider px-6 py-5">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -107,6 +110,30 @@ export default function UserManagementPage() {
   const [roleName, setRoleName] = useState('');
   const [rolePermissions, setRolePermissions] = useState<string[]>([]);
   const [permSearch, setPermSearch] = useState('');
+  const [expandedPermGroupIds, setExpandedPermGroupIds] = useState<Set<string>>(() => new Set());
+  const filteredPermissionGroups = useMemo(() => {
+    const q = permSearch.trim().toLowerCase();
+    return groupPermissionsForEditor(rolesIndex.permissions)
+      .map((group) => ({
+        ...group,
+        permissions: group.permissions.filter((p) => {
+          if (!q) return true;
+          return (
+            p.toLowerCase().includes(q) ||
+            formatPermissionLabel(p).toLowerCase().includes(q) ||
+            group.label.toLowerCase().includes(q)
+          );
+        }),
+      }))
+      .filter((group) => group.permissions.length > 0);
+  }, [permSearch, rolesIndex.permissions]);
+
+  useEffect(() => {
+    if (!roleModalOpen) return;
+    const q = permSearch.trim();
+    if (!q) return;
+    setExpandedPermGroupIds(new Set(filteredPermissionGroups.map((group) => group.id)));
+  }, [roleModalOpen, permSearch, filteredPermissionGroups]);
 
   const [sessionAccess, setSessionAccess] = useState<{
     id: number | null;
@@ -312,6 +339,19 @@ export default function UserManagementPage() {
     setRoleName('');
     setRolePermissions([]);
     setPermSearch('');
+    setExpandedPermGroupIds(new Set());
+  };
+
+  const togglePermGroup = (groupId: string) => {
+    setExpandedPermGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) {
+        next.delete(groupId);
+      } else {
+        next.add(groupId);
+      }
+      return next;
+    });
   };
 
   const togglePerm = (p: string) => {
@@ -685,6 +725,7 @@ export default function UserManagementPage() {
           title={editingRoleId == null ? 'Create role' : 'Edit role'}
           subtitle="Choose permissions for what this role can access in the ERP."
           onClose={closeRoleModal}
+          panelClassName="max-w-2xl"
         >
           <div className="space-y-4">
             <div>
@@ -717,53 +758,84 @@ export default function UserManagementPage() {
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {roleEditorPermissionCatalog(rolesIndex.permissions)
-                  .filter((p) => {
-                    const q = permSearch.trim().toLowerCase();
-                    if (!q) return true;
+              {filteredPermissionGroups.length ? (
+                <div className="mt-4 max-h-[min(52vh,28rem)] space-y-2 overflow-y-auto pr-1">
+                  {filteredPermissionGroups.map((group) => {
+                    const selectedInGroup = group.permissions.filter((p) => rolePermissions.includes(p)).length;
+                    const expanded = expandedPermGroupIds.has(group.id);
                     return (
-                      p.toLowerCase().includes(q) ||
-                      formatPermissionLabel(p).toLowerCase().includes(q)
-                    );
-                  })
-                  .sort((a, b) => {
-                    const labelCmp = formatPermissionLabel(a).localeCompare(formatPermissionLabel(b));
-                    if (labelCmp !== 0) return labelCmp;
-                    return a.localeCompare(b);
-                  })
-                  .map((p) => {
-                    const checked = rolePermissions.includes(p);
-                    return (
-                      <label
-                        key={p}
-                        title={formatPermissionLabel(p)}
-                        className={cn(
-                          'flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors',
-                          checked ? 'border-accent/35 bg-accent/10' : 'border-divider bg-subtle hover:bg-subtle/70',
-                        )}
-                      >
-                        <div className="min-w-0">
-                          <div
-                            title={formatPermissionLabel(p)}
-                            className={cn('truncate text-sm font-semibold', checked ? 'text-fg' : 'text-fg')}
-                          >
-                            {formatPermissionLabel(p)}
+                      <div key={group.id} className="erp-perm-accordion overflow-hidden rounded-xl border border-divider">
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => togglePermGroup(group.id)}
+                          className={cn(
+                            'erp-perm-accordion__trigger flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors',
+                            expanded ? 'bg-card' : 'bg-subtle/40 hover:bg-subtle/70',
+                          )}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <ChevronDown
+                              className={cn(
+                                'h-4 w-4 shrink-0 text-muted transition-transform duration-200',
+                                expanded && 'rotate-180',
+                              )}
+                            />
+                            <span className="truncate text-sm font-semibold text-fg">{group.label}</span>
+                            <span className="shrink-0 text-xs text-muted">
+                              {group.permissions.length} {group.permissions.length === 1 ? 'permission' : 'permissions'}
+                            </span>
                           </div>
-                          <div title={p} className="truncate text-xs text-muted">
-                            {p}
+                          {selectedInGroup > 0 ? (
+                            <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-accent">
+                              {selectedInGroup} selected
+                            </span>
+                          ) : null}
+                        </button>
+
+                        {expanded ? (
+                          <div className="border-t border-divider bg-card p-3">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {group.permissions.map((p) => {
+                                const checked = rolePermissions.includes(p);
+                                return (
+                                  <label
+                                    key={p}
+                                    title={formatPermissionLabel(p)}
+                                    className={cn(
+                                      'erp-perm-tile flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors',
+                                      checked
+                                        ? 'erp-perm-tile--checked'
+                                        : 'border-divider bg-subtle hover:bg-subtle/70',
+                                    )}
+                                  >
+                                    <div className="min-w-0">
+                                      <div title={formatPermissionLabel(p)} className="truncate text-sm font-semibold text-fg">
+                                        {formatPermissionLabel(p)}
+                                      </div>
+                                      <div title={p} className="truncate text-xs text-muted">
+                                        {p}
+                                      </div>
+                                    </div>
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => togglePerm(p)}
+                                      className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                                    />
+                                  </label>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => togglePerm(p)}
-                          className="h-4 w-4 accent-[var(--accent)]"
-                        />
-                      </label>
+                        ) : null}
+                      </div>
                     );
                   })}
-              </div>
+                </div>
+              ) : (
+                <p className="mt-4 py-6 text-center text-sm text-muted">No permissions match your search.</p>
+              )}
             </div>
 
             <div className="flex justify-end gap-2">

@@ -304,6 +304,43 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
 .erp-choice-toggle__label {
   color: var(--fg);
 }
+
+.erp-perm-tile {
+  outline: none;
+  box-shadow: none;
+}
+.erp-perm-tile:focus,
+.erp-perm-tile:focus-within,
+.erp-perm-tile:focus-visible,
+.erp-perm-tile:has(:focus),
+.erp-perm-tile:has(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.erp-perm-tile input[type='checkbox'] {
+  outline: none;
+  box-shadow: none;
+}
+.erp-perm-tile input[type='checkbox']:focus,
+.erp-perm-tile input[type='checkbox']:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.erp-perm-tile--checked {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--divider)) !important;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.erp-perm-accordion__trigger {
+  outline: none;
+  box-shadow: none;
+}
+.erp-perm-accordion__trigger:focus,
+.erp-perm-accordion__trigger:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* Sticky header cells — never on `tr` (causes overlap with row 1) */
 .erp-summary-table-scroll-viewport thead th {
   position: sticky;
