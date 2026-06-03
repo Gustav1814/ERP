@@ -1301,6 +1301,11 @@ export default function OrdersPage({
                 )}
                 onClick={() => {
                   if (isQueueWorkflowNav(queueNavId)) {
+                    if (isSerializationInhouseQueue) {
+                      setSelectedOrderId(r.id);
+                      navigateOrdersHash(r.id, listRoute);
+                      return;
+                    }
                     if (effectiveSkipStatusDialog) {
                       window.location.hash = `#/orders/${r.id}`;
                       return;
@@ -1315,7 +1320,13 @@ export default function OrdersPage({
               >
                 <Td className="align-middle">
                   <a
-                    href={marketplaceMode ? `#/marketplace/${r.id}` : `#/orders/${r.id}`}
+                    href={
+                      marketplaceMode
+                        ? `#/marketplace/${r.id}`
+                        : isSerializationInhouseQueue
+                          ? `#/${listRoute}/${r.id}`
+                          : `#/orders/${r.id}`
+                    }
                     onClick={(event) => event.stopPropagation()}
                     className="block truncate text-[13px] font-semibold text-accent hover:underline"
                     title="Open inventory detail"
@@ -1443,7 +1454,11 @@ export default function OrdersPage({
                 <Td align="right" className="erp-orders-list-table__action hidden md:table-cell">
                   {skipStatusDialog ? (
                     <a
-                      href={`#/orders/${r.id}`}
+                      href={
+                        isSerializationInhouseQueue
+                          ? `#/${listRoute}/${r.id}`
+                          : `#/orders/${r.id}`
+                      }
                       onClick={(event) => event.stopPropagation()}
                       className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted/60 transition-colors hover:bg-subtle hover:text-accent"
                       title="Open inventory detail"
