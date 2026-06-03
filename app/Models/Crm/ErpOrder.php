@@ -23,6 +23,7 @@ class ErpOrder extends Model
         'pickup_total_weight_lbs',
         'pickup_photos_json',
         'pickup_notes',
+        'pickup_signature',
         'source_system',
         'source_lead_id',
         'source_order_id',

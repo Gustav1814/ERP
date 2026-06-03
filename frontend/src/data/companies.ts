@@ -56,6 +56,8 @@ export type ErpOrder = {
   pickup_photos_json?: Array<Record<string, unknown>> | null;
   /** Free-text pickup notes (ERP field). */
   pickup_notes?: string | null;
+  /** Customer signature PNG data URL (ERP field). */
+  pickup_signature?: string | null;
   /** Set when the order first enters serialization_pending (picked up). */
   serialization_pending_at?: string | null;
   /** Wall time when marked picked up / serialization pending. */

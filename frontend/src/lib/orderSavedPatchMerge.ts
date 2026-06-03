@@ -219,6 +219,9 @@ export function mergeOrderSavedPatch<T extends OrderLike>(order: T, patch: Order
   if (patch.pickup_notes !== undefined) {
     next = { ...next, pickup_notes: patch.pickup_notes } as T;
   }
+  if (patch.pickup_signature !== undefined) {
+    next = { ...next, pickup_signature: patch.pickup_signature } as T;
+  }
   if (patch.marketplace_pushed_at !== undefined) {
     next = { ...next, marketplace_pushed_at: patch.marketplace_pushed_at } as T;
   }

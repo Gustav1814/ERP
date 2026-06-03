@@ -68,6 +68,10 @@ export function hydrateCompany(company: any): Company {
         order?.pickup_notes != null && String(order.pickup_notes).trim() !== ''
           ? String(order.pickup_notes).trim()
           : null,
+      pickup_signature:
+        order?.pickup_signature != null && String(order.pickup_signature).trim() !== ''
+          ? String(order.pickup_signature).trim()
+          : null,
       serialization_pending_at: order?.serialization_pending_at != null ? String(order.serialization_pending_at) : undefined,
       picked_up_at: order?.picked_up_at != null ? String(order.picked_up_at) : undefined,
       marketplace_pushed_at:

@@ -8,6 +8,7 @@ import {
   ChevronDown,
   FileText,
   ImagePlus,
+  PenLine,
   PencilLine,
   X,
   Mail,
@@ -1046,12 +1047,18 @@ export function OrderInventoryDetailPanel({
     pickup_total_weight_lbs?: number | null;
     pickup_photos_json?: unknown[] | null;
     pickup_notes?: string | null;
+    pickup_signature?: string | null;
   };
   const pickupNotesText = useMemo(() => {
     const raw = extOrder.pickup_notes;
     return typeof raw === 'string' ? raw.trim() : '';
   }, [extOrder.pickup_notes]);
+  const pickupSignatureDataUrl = useMemo(() => {
+    const raw = extOrder.pickup_signature;
+    return typeof raw === 'string' ? raw.trim() : '';
+  }, [extOrder.pickup_signature]);
   const [pickupNotesModalOpen, setPickupNotesModalOpen] = useState(false);
+  const [pickupSignatureModalOpen, setPickupSignatureModalOpen] = useState(false);
   const [pickupInboundSource, setPickupInboundSource] = useState<'pallets' | 'bins' | ''>(() => {
     const v = String(extOrder.pickup_inbound_source ?? '').trim();
     return v === 'pallets' || v === 'bins' ? v : '';
@@ -4579,6 +4586,17 @@ export function OrderInventoryDetailPanel({
                   Pickup notes
                 </button>
               ) : null}
+              {pickupSignatureDataUrl ? (
+                <button
+                  type="button"
+                  aria-label="View pickup signature"
+                  className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                  onClick={() => setPickupSignatureModalOpen(true)}
+                >
+                  <PenLine size={14} />
+                  Pickup signature
+                </button>
+              ) : null}
               {sectionAccess.edit('pickup') ? (
                 <>
                   <input
@@ -4644,6 +4662,35 @@ export function OrderInventoryDetailPanel({
           </div>
           <div className="max-h-[min(60vh,24rem)] overflow-y-auto px-6 py-5">
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">{pickupNotesText}</p>
+          </div>
+        </ModalFrame>
+      ) : null}
+
+      {pickupSignatureModalOpen && pickupSignatureDataUrl ? (
+        <ModalFrame onBackdropClick={() => setPickupSignatureModalOpen(false)} panelClassName="max-w-lg p-0">
+          <div className="border-b border-divider px-6 py-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="font-display text-xl font-semibold text-fg">Pickup signature</h3>
+                <p className="mt-1 text-sm text-muted">Customer signature captured at pickup.</p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={() => setPickupSignatureModalOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <div className="px-6 py-5">
+            <div className="overflow-hidden rounded-xl border border-divider bg-white p-3">
+              <img
+                src={pickupSignatureDataUrl}
+                alt="Customer pickup signature"
+                className="mx-auto max-h-[min(50vh,20rem)] w-full object-contain"
+              />
+            </div>
           </div>
         </ModalFrame>
       ) : null}
