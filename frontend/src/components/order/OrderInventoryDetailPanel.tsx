@@ -17,6 +17,7 @@ import {
   Phone,
   Lock,
   Plus,
+  Printer,
   Store,
   User2,
 } from 'lucide-react';
@@ -117,6 +118,7 @@ import {
   type InboundAssetProcessingStage,
 } from '@/src/lib/inboundAssetProcessingStatus';
 import { isSummaryTableLocked, parseSummaryTableAudit } from '@/src/lib/summaryTableAudit';
+import { collectSummaryStickerOrderIds, printSummaryTableStickers } from '@/src/lib/printSummaryStickers';
 import { useArrowKeyScrollContainer } from '@/src/lib/useArrowKeyScrollContainer';
 import { type Company, type CompanyAddress, type ErpOrder, type OrderDetailRow } from '@/src/data/companies';
 import {
@@ -1149,6 +1151,7 @@ export function OrderInventoryDetailPanel({
   const [inventorySaveError, setInventorySaveError] = useState('');
   const [inventorySaveOk, setInventorySaveOk] = useState('');
   const [summaryTableDirty, setSummaryTableDirty] = useState(false);
+  const [printingSummaryStickers, setPrintingSummaryStickers] = useState(false);
   const [isUploadingCertificates, setIsUploadingCertificates] = useState(false);
 
   useEffect(() => {
@@ -1489,6 +1492,11 @@ export function OrderInventoryDetailPanel({
 
   const summaryTableArrowScrollEnabled =
     displayedSummaryRows.length > 0 || simpleSummaryRows.length > 0;
+  const summaryStickerOrderIds = useMemo(
+    () => collectSummaryStickerOrderIds(deviceEntries, simpleSummaryRows),
+    [deviceEntries, simpleSummaryRows],
+  );
+  const canPrintSummaryStickers = summaryStickerOrderIds.length > 0;
   const summaryTableArrowScroll = useArrowKeyScrollContainer(
     summaryTableWrapRef,
     summaryTableArrowScrollEnabled,
@@ -5803,6 +5811,23 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {!isMarketplaceView && canPrintSummaryStickers && canViewSummaryTableSection ? (
+              <button
+                type="button"
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => {
+                  setPrintingSummaryStickers(true);
+                  void printSummaryTableStickers(deviceEntries, simpleSummaryRows).finally(() => {
+                    setPrintingSummaryStickers(false);
+                  });
+                }}
+                disabled={printingSummaryStickers}
+                title={`Print ${summaryStickerOrderIds.length} sticker(s) at 48×25 mm (QR + order ID)`}
+              >
+                <Printer size={14} aria-hidden />
+                {printingSummaryStickers ? 'Preparing…' : 'Print Sticker'}
+              </button>
+            ) : null}
             {summaryCanLock && canEditSummaryTableSection ? (
               <button
                 type="button"
