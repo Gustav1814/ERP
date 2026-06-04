@@ -5864,7 +5864,7 @@ export function OrderInventoryDetailPanel({
                   });
                 }}
                 disabled={printingSummaryStickers}
-                title={`Print ${summaryStickerOrderIds.length} sticker(s) at 48×25 mm (QR + order ID)`}
+                title={`Print ${summaryStickerOrderIds.length} sticker(s) on one continuous strip (48×25 mm each). In the print dialog: pick your label printer (DP23/Netum), set paper height to match the strip, scale 100%, margins none.`}
               >
                 <Printer size={14} aria-hidden />
                 {printingSummaryStickers ? 'Preparing…' : 'Print Sticker'}

@@ -4,6 +4,17 @@ import QRCode from 'qrcode';
 export const SUMMARY_STICKER_WIDTH_MM = 48;
 export const SUMMARY_STICKER_HEIGHT_MM = 25;
 
+/** Typical thermal label resolution (58 mm / Netum-class printers). */
+const LABEL_DPI = 203;
+
+function mmToPx(mm: number): number {
+  return Math.round((mm / 25.4) * LABEL_DPI);
+}
+
+const STICKER_WIDTH_PX = mmToPx(SUMMARY_STICKER_WIDTH_MM);
+const STICKER_HEIGHT_PX = mmToPx(SUMMARY_STICKER_HEIGHT_MM);
+const QR_SIZE_PX = mmToPx(13.5);
+
 export function collectSummaryStickerOrderIds(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
   simpleSummaryRows: Array<{ order_number: string }>,
@@ -26,109 +37,78 @@ export function collectSummaryStickerOrderIds(
   return ids;
 }
 
-function stickerPrintStyles(): string {
-  const w = SUMMARY_STICKER_WIDTH_MM;
-  const h = SUMMARY_STICKER_HEIGHT_MM;
+function stickerStripPageCss(labelCount: number): string {
+  const pageHeightMm = SUMMARY_STICKER_HEIGHT_MM * labelCount;
+  const pageHeightPx = STICKER_HEIGHT_PX * labelCount;
+  const wIn = (SUMMARY_STICKER_WIDTH_MM / 25.4).toFixed(4);
+  const hIn = (pageHeightMm / 25.4).toFixed(4);
+  const wMm = SUMMARY_STICKER_WIDTH_MM;
   return `
     @page {
-      size: ${w}mm ${h}mm;
+      size: ${wIn}in ${hIn}in;
+      size: ${wMm}mm ${pageHeightMm}mm;
       margin: 0;
     }
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       margin: 0;
       padding: 0;
+      width: ${STICKER_WIDTH_PX}px;
+      height: ${pageHeightPx}px;
       background: #fff;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    .sticker {
-      width: ${w}mm;
-      height: ${h}mm;
+    .label-strip {
+      width: ${STICKER_WIDTH_PX}px;
+      height: ${pageHeightPx}px;
       overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-start;
-      padding: 1.2mm 1mm 0;
-      background: #fff;
-      page-break-after: always;
-      break-after: page;
     }
-    .sticker:last-child {
-      page-break-after: auto;
-      break-after: auto;
-    }
-    .sticker__qr {
-      width: 13.5mm;
-      height: 13.5mm;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .sticker__qr svg {
-      width: 13.5mm;
-      height: 13.5mm;
+    .label-strip img {
+      width: ${STICKER_WIDTH_PX}px;
+      height: ${STICKER_HEIGHT_PX}px;
       display: block;
-    }
-    .sticker__id {
-      margin: 0.6mm 0 0;
-      padding: 0 0.5mm;
-      font-family: Arial, Helvetica, sans-serif;
-      font-weight: 700;
-      font-size: 7.5pt;
-      line-height: 1.05;
-      text-align: center;
-      color: #000;
-      max-width: ${w - 2}mm;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
     }
     @media print {
       html, body {
-        width: ${w}mm;
+        width: ${STICKER_WIDTH_PX}px !important;
+        height: ${pageHeightPx}px !important;
         margin: 0;
         padding: 0;
       }
-      .sticker {
-        width: ${w}mm !important;
-        height: ${h}mm !important;
-        margin: 0;
-        box-shadow: none;
+      .label-strip {
+        width: ${STICKER_WIDTH_PX}px !important;
+        height: ${pageHeightPx}px !important;
+      }
+      .label-strip img {
+        width: ${STICKER_WIDTH_PX}px !important;
+        height: ${STICKER_HEIGHT_PX}px !important;
       }
     }
     @media screen {
-      body { padding: 8mm; }
-      .sticker {
-        margin-bottom: 4mm;
-        box-shadow: 0 0 0 0.2mm #ccc;
+      body { padding: 8mm; background: #eee; }
+      .label-strip {
+        box-shadow: 0 0 0 1px #ccc;
       }
     }
   `;
 }
 
-function stickerPrintDocument(stickers: Array<{ orderId: string; qrSvg: string }>): string {
-  const pages = stickers
-    .map(
-      ({ orderId, qrSvg }) => `
-    <section class="sticker" aria-label="Sticker ${escapeHtml(orderId)}">
-      <div class="sticker__qr">${qrSvg}</div>
-      <p class="sticker__id">${escapeHtml(orderId)}</p>
-    </section>`,
-    )
-    .join('\n');
+function stickerPrintDocument(stickerImages: string[]): string {
+  const imgs = stickerImages.map((src) => `<img src="${src}" alt="" />`).join('\n');
+  const labelCount = Math.max(stickerImages.length, 1);
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <title>Summary stickers</title>
-  <style>${stickerPrintStyles()}</style>
+  <style>${stickerStripPageCss(labelCount)}</style>
 </head>
 <body>
-${pages}
+  <div class="label-strip">${imgs}</div>
 </body>
 </html>`;
 }
@@ -162,83 +142,128 @@ function waitForNextPaint(): Promise<void> {
   });
 }
 
-function printStickerHtml(html: string, stickerCount: number): void {
-  const w = SUMMARY_STICKER_WIDTH_MM;
-  const h = SUMMARY_STICKER_HEIGHT_MM;
-  const iframe = document.createElement('iframe');
-  iframe.setAttribute('title', 'Summary stickers print');
-  iframe.setAttribute('aria-hidden', 'true');
-  // Non-zero size so the layout engine paints content before print (0×0 iframes often print blank).
-  Object.assign(iframe.style, {
-    position: 'fixed',
-    left: '-10000px',
-    top: '0',
-    width: `${w}mm`,
-    height: `${h * Math.max(stickerCount, 1)}mm`,
-    border: 'none',
-    overflow: 'hidden',
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('QR image failed to load'));
+    img.src = src;
   });
-  document.body.appendChild(iframe);
-
-  const win = iframe.contentWindow;
-  const doc = win?.document;
-  if (!win || !doc) {
-    iframe.remove();
-    window.alert('Could not open the print view. Try again.');
-    return;
-  }
-
-  doc.open();
-  doc.write(html);
-  doc.close();
-
-  const cleanup = () => {
-    window.clearTimeout(fallbackTimer);
-    iframe.remove();
-  };
-
-  win.addEventListener('afterprint', cleanup, { once: true });
-  const fallbackTimer = window.setTimeout(cleanup, 60_000);
-
-  const runPrint = async () => {
-    try {
-      if (doc.readyState !== 'complete') {
-        await new Promise<void>((resolve) => {
-          win.addEventListener('load', () => resolve(), { once: true });
-        });
-      }
-      await waitForDocumentImages(doc);
-      await waitForNextPaint();
-      win.focus();
-      win.print();
-    } catch {
-      iframe.remove();
-      window.alert('Could not prepare stickers for printing. Try again.');
-    }
-  };
-
-  void runPrint();
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-async function stickerQrSvg(orderId: string): Promise<string> {
-  const raw = await QRCode.toString(orderId, {
-    type: 'svg',
+/** Rasterize one sticker as PNG so thermal drivers (e.g. Netum G5) receive a single bitmap, not SVG/flex layout. */
+async function renderStickerBitmap(orderId: string): Promise<string> {
+  const qrDataUrl = await QRCode.toDataURL(orderId, {
     errorCorrectionLevel: 'M',
     margin: 0,
+    width: QR_SIZE_PX,
     color: { dark: '#000000', light: '#ffffff' },
   });
-  return raw.replace(/<\?xml[^?]*\?>\s*/i, '').trim();
+  const qrImg = await loadImage(qrDataUrl);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = STICKER_WIDTH_PX;
+  canvas.height = STICKER_HEIGHT_PX;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas is not available for sticker printing.');
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, STICKER_WIDTH_PX, STICKER_HEIGHT_PX);
+
+  const qrX = Math.round((STICKER_WIDTH_PX - QR_SIZE_PX) / 2);
+  const qrY = mmToPx(1.2);
+  ctx.drawImage(qrImg, qrX, qrY, QR_SIZE_PX, QR_SIZE_PX);
+
+  const textY = qrY + QR_SIZE_PX + mmToPx(0.8);
+  const maxTextWidth = STICKER_WIDTH_PX - mmToPx(2);
+  let fontSize = mmToPx(2.6);
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+
+  const setFont = (size: number) => {
+    ctx.font = `bold ${size}px Arial, Helvetica, sans-serif`;
+  };
+
+  setFont(fontSize);
+  while (fontSize > 8 && ctx.measureText(orderId).width > maxTextWidth) {
+    fontSize -= 1;
+    setFont(fontSize);
+  }
+
+  const textX = STICKER_WIDTH_PX / 2;
+  const textMaxY = STICKER_HEIGHT_PX - mmToPx(0.5);
+  if (textY < textMaxY) {
+    ctx.fillText(orderId, textX, textY, maxTextWidth);
+  }
+
+  return canvas.toDataURL('image/png');
 }
 
-/** Opens the browser print dialog with one 48×25 mm sticker per order ID (QR + label text). Uses a hidden iframe so pop-up blockers do not interfere. */
+function printStickerHtml(html: string, totalLabelCount: number): Promise<void> {
+  return new Promise((resolve) => {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('title', 'Summary stickers print');
+    iframe.setAttribute('aria-hidden', 'true');
+    Object.assign(iframe.style, {
+      position: 'fixed',
+      left: '-10000px',
+      top: '0',
+      width: `${STICKER_WIDTH_PX}px`,
+      height: `${STICKER_HEIGHT_PX * Math.max(totalLabelCount, 1)}px`,
+      border: 'none',
+      overflow: 'hidden',
+    });
+    document.body.appendChild(iframe);
+
+    const win = iframe.contentWindow;
+    const doc = win?.document;
+    if (!win || !doc) {
+      iframe.remove();
+      window.alert('Could not open the print view. Try again.');
+      resolve();
+      return;
+    }
+
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    const cleanup = () => {
+      window.clearTimeout(fallbackTimer);
+      iframe.remove();
+      resolve();
+    };
+
+    win.addEventListener('afterprint', cleanup, { once: true });
+    const fallbackTimer = window.setTimeout(cleanup, 120_000);
+
+    const runPrint = async () => {
+      try {
+        if (doc.readyState !== 'complete') {
+          await new Promise<void>((res) => {
+            win.addEventListener('load', () => res(), { once: true });
+          });
+        }
+        await waitForDocumentImages(doc);
+        await waitForNextPaint();
+        await new Promise((res) => window.setTimeout(res, 200));
+        win.focus();
+        win.print();
+      } catch {
+        iframe.remove();
+        window.alert('Could not prepare stickers for printing. Try again.');
+        resolve();
+      }
+    };
+
+    void runPrint();
+  });
+}
+
+/** Opens the browser print dialog with 48×25 mm stickers on one continuous strip (one sheet) for thermal printers. */
 export async function printSummaryTableStickers(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
   simpleSummaryRows: Array<{ order_number: string }>,
@@ -249,12 +274,7 @@ export async function printSummaryTableStickers(
     return;
   }
 
-  const stickers = await Promise.all(
-    ids.map(async (orderId) => ({
-      orderId,
-      qrSvg: await stickerQrSvg(orderId),
-    })),
-  );
+  const stickerImages = await Promise.all(ids.map((orderId) => renderStickerBitmap(orderId)));
 
-  printStickerHtml(stickerPrintDocument(stickers), stickers.length);
+  await printStickerHtml(stickerPrintDocument(stickerImages), stickerImages.length);
 }
