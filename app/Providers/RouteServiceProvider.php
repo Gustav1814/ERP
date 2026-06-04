@@ -30,7 +30,17 @@ class RouteServiceProvider extends ServiceProvider
                 $perMinute = 300;
             }
 
-            return Limit::perMinute($perMinute)->by($request->user()?->id ?: $request->ip());
+            $user = $request->user();
+            $accessToken = $user?->currentAccessToken();
+            $accessTokenId = $accessToken && method_exists($accessToken, 'getKey')
+                ? $accessToken->getKey()
+                : null;
+            $actorKey = $accessTokenId
+                ? 'token:'.$accessTokenId
+                : ($user ? 'user:'.$user->getAuthIdentifier() : 'ip:'.$request->ip());
+            $trafficType = $request->isMethodSafe() ? 'read' : 'write';
+
+            return Limit::perMinute($perMinute)->by($actorKey.':'.$trafficType);
         });
 
         $this->routes(function () {

@@ -249,7 +249,8 @@ export default function ScheduledPage({
         : rows.find((row) => orderIdsMatch(row.id, selectedOrderId)) ?? null,
     [rows, selectedOrderId],
   );
-  const activeOrder = selectedOrder ?? fetchedOrder;
+  const selectedOrderNeedsDetail = selectedOrder?.list_summary_only === true;
+  const activeOrder = fetchedOrder ?? (selectedOrderNeedsDetail ? null : selectedOrder);
 
   useEffect(() => {
     const syncFromHash = () => setSelectedOrderId(parseOrdersDetailIdFromHash(listRoute));
@@ -258,7 +259,7 @@ export default function ScheduledPage({
   }, [listRoute]);
 
   useEffect(() => {
-    if (selectedOrder != null) {
+    if (selectedOrder != null && !selectedOrderNeedsDetail) {
       setFetchedOrder(null);
       setOrderDetailError('');
       setLoadingOrderDetail(false);
@@ -297,7 +298,7 @@ export default function ScheduledPage({
     return () => {
       cancelled = true;
     };
-  }, [companiesLoaded, selectedOrder, selectedOrderId]);
+  }, [companiesLoaded, selectedOrder, selectedOrderId, selectedOrderNeedsDetail]);
 
   useEffect(() => {
     if (!statusDialogOrder) return;
@@ -773,4 +774,3 @@ export default function ScheduledPage({
     </div>
   );
 }
-

@@ -1,7 +1,16 @@
-import React, { forwardRef, useId, type ReactNode } from 'react';
+import React, {
+  Children,
+  forwardRef,
+  isValidElement,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { DiaTextReveal } from '@/src/components/ui/dia-text-reveal';
 import { MagicCard } from '@/src/components/ui/magic-card';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
+import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ThemeRingLoader } from '@/src/components/ui/theme-ring-loader';
 import {
   getPageRange,
@@ -229,6 +238,7 @@ export function KpiTile({
   tone = 'accent',
   icon,
 }: {
+  key?: string;
   label: string;
   value: string;
   delta?: string;
@@ -316,6 +326,7 @@ export function Th({
   align = 'left',
   className = '',
 }: {
+  key?: string;
   children: ReactNode;
   align?: 'left' | 'right' | 'center';
   className?: string;
@@ -334,6 +345,7 @@ export function Td({
   align = 'left',
   className = '',
 }: {
+  key?: string;
   children: ReactNode;
   align?: 'left' | 'right' | 'center';
   className?: string;
@@ -491,19 +503,21 @@ export function PaginationBar({
           >
             Rows per page
           </label>
-          <select
+          <ThemedSelect
             id={pageSizeId}
             value={pageSize}
             disabled={disabled}
+            ghost
+            wrapperClassName="w-auto shrink-0"
             onChange={(event) => onPageSizeChange(normalizePageSize(Number(event.target.value)))}
-            className="input-surface h-9 min-w-[4.75rem] shrink-0 border-0 bg-transparent px-1 pr-7 text-sm font-semibold leading-none shadow-none focus:shadow-none focus:ring-2 focus:ring-accent/20"
+            className="h-9 min-w-[4.75rem] shrink-0 px-1 pr-7 text-sm font-semibold leading-none"
           >
             {pageSizeOptions.map((size) => (
               <option key={size} value={size}>
                 {size}
               </option>
             ))}
-          </select>
+          </ThemedSelect>
         </div>
         <div className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-divider bg-subtle/70 p-1 shadow-[inset_0_1px_0_var(--card-shine)]">
           <button
@@ -534,6 +548,163 @@ export function PaginationBar({
     </nav>
   );
 }
+
+function cn(...parts: Array<string | false | null | undefined>) {
+  return parts.filter(Boolean).join(' ');
+}
+
+type ThemedSelectOption = {
+  value: string;
+  label: string;
+  disabled?: boolean;
+};
+
+function parseSelectChildren(children: ReactNode): ThemedSelectOption[] {
+  const options: ThemedSelectOption[] = [];
+  Children.forEach(children, (child) => {
+    if (!isValidElement(child) || child.type !== 'option') return;
+    const optionProps = child.props as {
+      value?: string | number;
+      children?: ReactNode;
+      disabled?: boolean;
+    };
+    options.push({
+      value: String(optionProps.value ?? ''),
+      label: String(optionProps.children ?? optionProps.value ?? ''),
+      disabled: !!optionProps.disabled,
+    });
+  });
+  return options;
+}
+
+/** Themed dropdown (portal menu) — matches ERP light/dark surfaces, not the OS select list. */
+export const ThemedSelect = forwardRef<
+  HTMLButtonElement,
+  Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'children'> & {
+    children: ReactNode;
+    wrapperClassName?: string;
+    /** Transparent trigger inside bordered field cells (order detail pickup, etc.). */
+    embedded?: boolean;
+    /** Borderless trigger inside pagination / compact toolbars. */
+    ghost?: boolean;
+    placeholder?: string;
+  }
+>(function ThemedSelect(
+  {
+    className = '',
+    wrapperClassName = '',
+    embedded = false,
+    ghost = false,
+    children,
+    value,
+    defaultValue,
+    onChange,
+    disabled,
+    id,
+    name,
+    'aria-label': ariaLabel,
+    placeholder = 'Select…',
+    ...rest
+  },
+  ref,
+) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const options = parseSelectChildren(children);
+  const controlledValue = value != null ? String(value) : undefined;
+  const [uncontrolledValue, setUncontrolledValue] = useState(
+    () => String(defaultValue ?? options.find((o) => o.value)?.value ?? ''),
+  );
+  const currentValue = controlledValue ?? uncontrolledValue;
+  const selected = options.find((o) => o.value === currentValue);
+  const displayLabel = selected?.label ?? (currentValue ? currentValue : placeholder);
+
+  const setValue = (next: string) => {
+    if (controlledValue === undefined) setUncontrolledValue(next);
+    onChange?.({
+      target: { value: next, name },
+      currentTarget: { value: next, name },
+    } as React.ChangeEvent<HTMLSelectElement>);
+    setOpen(false);
+  };
+
+  const mergeRef = (node: HTMLButtonElement | null) => {
+    triggerRef.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  };
+
+  return (
+    <div
+      className={cn(
+        'erp-select-wrap relative',
+        embedded && 'erp-select-wrap--embedded',
+        wrapperClassName,
+      )}
+    >
+      <button
+        {...rest}
+        ref={mergeRef}
+        id={id}
+        type="button"
+        disabled={disabled}
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        data-open={open ? 'true' : undefined}
+        className={cn(
+          'inhouse-status-trigger w-full min-w-0',
+          embedded && 'erp-select--embedded min-h-0 h-auto border-0 bg-transparent px-0 shadow-none',
+          ghost && 'erp-select--ghost min-h-9 border-0 bg-transparent shadow-none',
+          !embedded && !ghost && 'input-surface erp-select h-9 text-xs font-medium',
+          !selected && currentValue === '' && 'text-muted',
+          className,
+        )}
+        onClick={() => {
+          if (!disabled) setOpen((prev) => !prev);
+        }}
+      >
+        <span className="min-w-0 truncate text-left">{displayLabel}</span>
+        <ChevronDown
+          className={cn('inhouse-status-trigger__chevron', open && 'inhouse-status-trigger__chevron--open')}
+          aria-hidden
+        />
+      </button>
+
+      {name ? <input type="hidden" name={name} value={currentValue} readOnly /> : null}
+
+      <FloatingPortalMenu
+        open={open}
+        anchor={triggerRef.current}
+        estimatedHeight={Math.min(320, options.length * 44 + 16)}
+        minWidth={triggerRef.current?.offsetWidth ?? 160}
+        aria-label={ariaLabel ?? 'Select option'}
+        onClose={() => setOpen(false)}
+      >
+        {options.map((option) => {
+          const isSelected = option.value === currentValue;
+          return (
+            <button
+              key={`${option.value}-${option.label}`}
+              type="button"
+              role="option"
+              aria-selected={isSelected}
+              data-selected={isSelected ? 'true' : undefined}
+              disabled={option.disabled}
+              className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+              onClick={() => {
+                if (!option.disabled) setValue(option.value);
+              }}
+            >
+              <span className="min-w-0 truncate">{option.label}</span>
+              {isSelected ? <Check className="h-4 w-4 shrink-0 text-accent" aria-hidden /> : null}
+            </button>
+          );
+        })}
+      </FloatingPortalMenu>
+    </div>
+  );
+});
 
 export function Empty({ label }: { label: string }) {
   return (

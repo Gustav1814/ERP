@@ -17,13 +17,11 @@ import { sortCompaniesNewestFirst } from '@/src/lib/sortByRecency';
 
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
 
-/** Background refresh interval when the CRM tab is visible (ms). Override with VITE_ERP_COMPANIES_POLL_MS. */
-const POLL_MS_RAW = Number(import.meta.env.VITE_ERP_COMPANIES_POLL_MS ?? '');
-const POLL_MS = Number.isFinite(POLL_MS_RAW) && POLL_MS_RAW >= 30000 ? POLL_MS_RAW : 90000;
-
 type RefreshOpts = {
-  /** When true, no loading reset and errors do not clear the list (for polling). */
+  /** When true, no loading reset and errors do not clear the current list. */
   silent?: boolean;
+  /** Load complete order payloads for reporting; normal ERP pages use compact list summaries. */
+  full?: boolean;
 };
 
 type CompaniesSyncContextValue = {
@@ -38,26 +36,30 @@ const CompaniesSyncContext = createContext<CompaniesSyncContextValue | null>(nul
 export function CompaniesSyncProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companiesLoaded, setCompaniesLoaded] = useState(false);
+  const refreshRequestRef = useRef(0);
 
   const refreshCompanies = useCallback(async (opts?: RefreshOpts) => {
+    const requestId = ++refreshRequestRef.current;
     const silent = !!opts?.silent;
     if (!silent) {
       setCompaniesLoaded(false);
     }
     try {
-      const rawCompanies = await fetchAllPaginated<Record<string, unknown>>('/api/v1/crm/companies?all=1');
-      setCompanies(sortCompaniesNewestFirst(rawCompanies.map((row) => hydrateCompany(row))));
+      const path = opts?.full ? '/api/v1/crm/companies?all=1' : '/api/v1/crm/companies?all=1&summary=1';
+      const rawCompanies = await fetchAllPaginated<Record<string, unknown>>(path);
+      if (requestId === refreshRequestRef.current) {
+        setCompanies(sortCompaniesNewestFirst(rawCompanies.map((row) => hydrateCompany(row))));
+      }
     } catch {
-      if (!silent && !CRM_OPTIONAL_MODE) {
+      if (requestId === refreshRequestRef.current && !silent && !CRM_OPTIONAL_MODE) {
         setCompanies([]);
       }
     } finally {
-      setCompaniesLoaded(true);
+      if (requestId === refreshRequestRef.current) {
+        setCompaniesLoaded(true);
+      }
     }
   }, []);
-
-  const refreshRef = useRef(refreshCompanies);
-  refreshRef.current = refreshCompanies;
 
   useEffect(() => {
     if (!enabled) {
@@ -65,29 +67,6 @@ export function CompaniesSyncProvider({ children, enabled }: { children: ReactNo
     }
     void refreshCompanies({ silent: false });
   }, [enabled, refreshCompanies]);
-
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    const tick = () => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
-        return;
-      }
-      void refreshRef.current({ silent: true });
-    };
-    const id = window.setInterval(tick, POLL_MS);
-    const onVisibility = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void refreshRef.current({ silent: true });
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [enabled]);
 
   const value = useMemo(
     () => ({

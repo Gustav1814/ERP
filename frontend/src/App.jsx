@@ -33,7 +33,7 @@ import {
 
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
-import { PageLoader } from './components/ui';
+import { PageLoader, ThemedSelect } from './components/ui';
 import { DiaTextReveal } from './components/ui/dia-text-reveal';
 import {
   getTheme,
@@ -58,6 +58,7 @@ import LoginPage from './pages/LoginPage';
 import UserManagementPage from './pages/UserManagementPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
+import DynamicReportingPage from './pages/DynamicReportingPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
 import { compareOrdersNewestFirst } from '@/src/lib/sortByRecency';
@@ -80,6 +81,14 @@ import {
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 import { canViewPage, ERP_NAV_PERMISSIONS, MARKETPLACE_VIEW_PERMISSION, readStoredPermissions } from './lib/erpPermissions';
+import {
+  buildPipelineChartData,
+  currentYearMonth,
+  pipelineChartEmptyMessage,
+  pipelineChartSubtitle,
+  pipelineMonthOptions,
+  pipelineYearOptions,
+} from '@/src/lib/dashboardPipelineChart';
 
 const AUTH_FLAG_KEY = 'erp_auth_flag';
 const AUTH_EMAIL_KEY = 'erp_auth_email';
@@ -124,6 +133,7 @@ function resolveActiveNavFromRoute(route) {
     'dashboard',
     'companies',
     'orders',
+    'reporting',
     'marketplace',
     'serialization',
     'users',
@@ -172,6 +182,12 @@ function userCanAccessRoute(route, permissions) {
   }
   if (section === 'orders') {
     return permissions.includes('orders.view');
+  }
+  if (section === 'reporting') {
+    return (
+      permissions.includes(ERP_NAV_PERMISSIONS.reportingView) ||
+      permissions.includes(ERP_NAV_PERMISSIONS.reportingEdit)
+    );
   }
   if (section === 'marketplace') {
     return permissions.includes(MARKETPLACE_VIEW_PERMISSION);
@@ -692,6 +708,9 @@ export default function App() {
       if (Array.isArray(i.requireAnyPermission) && i.requireAnyPermission.length > 0) {
         return i.requireAnyPermission.some((p) => userPermissions.includes(p));
       }
+      if (Array.isArray(i.requireAllPermissions) && i.requireAllPermissions.length > 0) {
+        return i.requireAllPermissions.every((p) => userPermissions.includes(p));
+      }
       return true;
     });
     const ordersIdx = filtered.findIndex((i) => i.id === 'orders');
@@ -795,6 +814,8 @@ export default function App() {
       }
       case 'marketplace':
         return <MarketplacePage />;
+      case 'reporting':
+        return <DynamicReportingPage />;
       case 'users':
         return <UserManagementPage />;
       case 'activity':
@@ -944,6 +965,10 @@ export default function App() {
 function DashboardPage({ t, darkMode }) {
   const { companies, companiesLoaded, refreshCompanies } = useCompaniesSync();
   const canViewOrders = readStoredPermissions().includes(ERP_NAV_PERMISSIONS.ordersView);
+  const { year: defaultPipelineYear, month: defaultPipelineMonth } = currentYearMonth();
+  const [pipelineRange, setPipelineRange] = useState('weekly');
+  const [pipelineYear, setPipelineYear] = useState(defaultPipelineYear);
+  const [pipelineMonth, setPipelineMonth] = useState(defaultPipelineMonth);
   const [pendingIntakes, setPendingIntakes] = useState([]);
   const [intakeLoading, setIntakeLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -1102,22 +1127,42 @@ function DashboardPage({ t, darkMode }) {
         points: last7Days.map((d) => ({ y: d.crm })),
       },
     ];
-
     return {
       orders,
       inProgress,
       completed,
       newCompanies,
       newFromCrm24h,
-      importFlowData: last7Days.map(({ day, crm, validated, committed }) => ({ day, crm, validated, committed })),
       recentOrders,
       industryData,
       kpiCardsLive,
     };
   }, [companies, pendingIntakes, t.chartA, t.chartB, t.chartC, t.chartD]);
 
-  const latestImport = dashboardData.importFlowData[dashboardData.importFlowData.length - 1] ?? { committed: 0 };
-  const previousImport = dashboardData.importFlowData[dashboardData.importFlowData.length - 2] ?? { committed: 0 };
+  const pipelineYearChoices = useMemo(
+    () => pipelineYearOptions(dashboardData.orders),
+    [dashboardData.orders],
+  );
+
+  const pipelineChart = useMemo(() => {
+    const data = buildPipelineChartData(
+      pipelineRange,
+      pipelineYear,
+      pipelineMonth,
+      dashboardData.orders,
+    );
+    const hasActivity = data.some((row) => row.crm > 0 || row.validated > 0 || row.committed > 0);
+    return {
+      data,
+      hasActivity,
+      subtitle: pipelineChartSubtitle(pipelineRange, pipelineYear, pipelineMonth),
+      emptyMessage: pipelineChartEmptyMessage(pipelineRange, pipelineYear, pipelineMonth),
+      denseLabels: pipelineRange === 'month' && data.length > 20,
+    };
+  }, [dashboardData.orders, pipelineRange, pipelineYear, pipelineMonth]);
+
+  const latestImport = pipelineChart.data[pipelineChart.data.length - 1] ?? { committed: 0 };
+  const previousImport = pipelineChart.data[pipelineChart.data.length - 2] ?? { committed: 0 };
   const importDelta = latestImport.committed - previousImport.committed;
 
   if (loading) {
@@ -1162,15 +1207,58 @@ function DashboardPage({ t, darkMode }) {
       </div>
 
       {/* ── Charts Row ── */}
-      <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="mb-6 grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
         {/* Bar Chart */}
-        <GlassPanel className="lg:col-span-2 flex flex-col">
-          <div className="mb-4 flex items-center justify-between">
+        <GlassPanel className="lg:col-span-2 flex h-full min-h-[22rem] flex-col">
+          <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h3 className="text-[13px] font-bold" style={{ color: t.text }}>Order Pipeline</h3>
-              <p className="text-[11px]" style={{ color: t.textSecondary }}>Weekly intake flow</p>
+              <p className="text-[11px]" style={{ color: t.textSecondary }}>{pipelineChart.subtitle}</p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="flex flex-row flex-wrap items-center gap-2">
+                <ThemedSelect
+                  value={pipelineRange}
+                  onChange={(e) => setPipelineRange(e.target.value)}
+                  wrapperClassName="w-auto"
+                  className="h-9 min-w-[7.5rem] text-xs font-medium"
+                  aria-label="Chart range"
+                >
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="month">Select month</option>
+                </ThemedSelect>
+                {(pipelineRange === 'monthly' || pipelineRange === 'month') && (
+                  <ThemedSelect
+                    value={pipelineYear}
+                    onChange={(e) => setPipelineYear(Number(e.target.value))}
+                    wrapperClassName="w-auto"
+                    className="h-9 min-w-[5.5rem] text-xs font-medium"
+                    aria-label="Chart year"
+                  >
+                    {pipelineYearChoices.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </ThemedSelect>
+                )}
+                {pipelineRange === 'month' && (
+                  <ThemedSelect
+                    value={pipelineMonth}
+                    onChange={(e) => setPipelineMonth(Number(e.target.value))}
+                    wrapperClassName="w-auto"
+                    className="h-9 min-w-[8.5rem] text-xs font-medium"
+                    aria-label="Chart month"
+                  >
+                    {pipelineMonthOptions().map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </ThemedSelect>
+                )}
+              </div>
               {[
                 { label: 'Received', color: t.chartA },
                 { label: 'Validated', color: t.chartB },
@@ -1183,9 +1271,13 @@ function DashboardPage({ t, darkMode }) {
               ))}
             </div>
           </div>
-          <div className="flex-1 min-h-0">
+          <div className="relative min-h-[18rem] w-full flex-1">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dashboardData.importFlowData} barGap={3}>
+              <BarChart
+                data={pipelineChart.data}
+                barGap={3}
+                margin={{ top: 8, right: 12, left: 0, bottom: pipelineChart.denseLabels ? 4 : 0 }}
+              >
                 <defs>
                   <linearGradient id="crmGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor={t.chartA} stopOpacity={0.9} />
@@ -1201,19 +1293,41 @@ function DashboardPage({ t, darkMode }) {
                   </linearGradient>
                 </defs>
                 <CartesianGrid vertical={false} strokeDasharray="3 3" stroke={t.border} opacity={0.4} />
-                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: t.textSecondary }} />
-                <YAxis hide domain={[0, 'dataMax']} />
+                <XAxis
+                  dataKey="label"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 10, fill: t.textSecondary }}
+                  interval={pipelineChart.denseLabels ? 2 : 0}
+                  angle={pipelineChart.denseLabels ? -40 : 0}
+                  textAnchor={pipelineChart.denseLabels ? 'end' : 'middle'}
+                  height={pipelineChart.denseLabels ? 52 : 30}
+                />
+                <YAxis hide domain={[0, pipelineChart.hasActivity ? 'dataMax' : 1]} />
                 <Tooltip content={(props) => <ChartTooltip {...props} t={t} />} cursor={{ fill: t.accent + '12', rx: 6 }} />
                 <Bar dataKey="crm" fill="url(#crmGrad)" radius={[5, 5, 0, 0]} />
                 <Bar dataKey="validated" fill="url(#valGrad)" radius={[5, 5, 0, 0]} />
                 <Bar dataKey="committed" fill="url(#comGrad)" radius={[5, 5, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+            {!pipelineChart.hasActivity ? (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div
+                  className="rounded-xl border px-4 py-2 text-center shadow-sm"
+                  style={{ borderColor: t.border, backgroundColor: `${t.bgCard}E6` }}
+                >
+                  <p className="text-xs font-semibold" style={{ color: t.text }}>{pipelineChart.emptyMessage}</p>
+                  <p className="mt-0.5 text-[10px]" style={{ color: t.textSecondary }}>Try another range or when new orders arrive.</p>
+                </div>
+              </div>
+            ) : null}
           </div>
         </GlassPanel>
 
         {/* Industry */}
-        <IndustryTypesCard t={t} items={dashboardData.industryData} />
+        <div className="flex h-full min-h-[22rem] flex-col">
+          <IndustryTypesCard t={t} items={dashboardData.industryData} />
+        </div>
       </div>
 
       {canViewOrders ? (

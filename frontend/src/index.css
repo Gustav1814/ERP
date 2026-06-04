@@ -1002,7 +1002,11 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   color: var(--fg); font-size: 14px;
   transition: all 0.2s ease;
 }
-.input-surface option { background-color: var(--bg-card); color: var(--fg); }
+.input-surface option,
+select.erp-select option {
+  background-color: var(--bg-card);
+  color: var(--fg);
+}
 .input-surface:focus-within,
 .input-surface:focus,
 input:focus,
@@ -1011,14 +1015,89 @@ textarea:focus {
   outline: none; border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
-select.input-surface {
-  cursor: pointer; appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23638AFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  /* Full padding so fixed heights (e.g. h-9) are not fighting 12px top/bottom from .input-surface */
-  padding: 0.5rem 2.25rem 0.5rem 0.875rem;
+
+/* ─── Themed native selects (ERP variables, not browser-default chrome) ─── */
+[data-erp-theme="dark"] select.input-surface,
+[data-erp-theme="dark"] select.erp-select {
+  color-scheme: dark;
+}
+[data-erp-theme="light"] select.input-surface,
+[data-erp-theme="light"] select.erp-select {
+  color-scheme: light;
+}
+
+select.input-surface,
+select.erp-select {
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
   line-height: 1.5;
+  padding: 0.5rem 2.25rem 0.5rem 0.875rem;
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 0.75rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+  color-scheme: light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+[data-erp-theme="light"] select.input-surface,
+[data-erp-theme="light"] select.erp-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+[data-erp-theme="dark"] select.input-surface,
+[data-erp-theme="dark"] select.erp-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a8b4d4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+select.input-surface:hover:not(:disabled),
+select.erp-select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--divider));
+}
+
+select.input-surface:disabled,
+select.erp-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.erp-select-wrap {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  width: auto;
+}
+.erp-select-wrap.w-full {
+  width: 100%;
+}
+.erp-select-wrap .erp-select,
+.erp-select-wrap select.input-surface {
+  width: 100%;
+  background-image: none !important;
+}
+
+.erp-select--ghost {
+  border-color: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+.erp-select--ghost:focus {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent) !important;
+}
+
+.erp-select--embedded {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  padding-left: 0 !important;
+  padding-right: 1.75rem !important;
+}
+.erp-select-wrap--embedded .erp-select-chevron {
+  right: 0;
 }
 
 .order-status-stepper__inbound {
@@ -1314,17 +1393,29 @@ select.input-surface {
   max-width: 7.5rem;
   cursor: pointer;
   appearance: none;
+  -webkit-appearance: none;
   border-radius: 0.5rem;
   border: 1px solid color-mix(in srgb, var(--divider) 70%, transparent);
-  background: color-mix(in srgb, var(--subtle) 65%, var(--bg-card));
+  background-color: color-mix(in srgb, var(--subtle) 65%, var(--bg-card));
   padding: 0.35rem 1.75rem 0.35rem 0.5rem;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--fg);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.4rem center;
   background-size: 0.75rem;
+}
+[data-erp-theme="light"] .mdy-datepicker-select {
+  color-scheme: light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+[data-erp-theme="dark"] .mdy-datepicker-select {
+  color-scheme: dark;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a8b4d4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+.mdy-datepicker-select option {
+  background-color: var(--bg-card);
+  color: var(--fg);
 }
 
 .mdy-datepicker-select:focus {

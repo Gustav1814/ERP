@@ -68,6 +68,8 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     // Companies
     Route::middleware('permission:companies.view,sanctum')->group(function () {
         Route::get('/companies/search', [CompanyLookupController::class, 'search']);
+    });
+    Route::middleware('permission:companies.view|reporting.view|reporting.edit,sanctum')->group(function () {
         Route::get('/companies', [CompanyLookupController::class, 'index']);
     });
     Route::middleware('permission:companies.edit,sanctum')->group(function () {

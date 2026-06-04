@@ -506,10 +506,11 @@ export default function OrdersPage({
         : rows.find((row) => orderIdsMatch(row.id, selectedOrderId)) ?? null,
     [selectedOrderId, rows],
   );
-  const activeOrder = selectedOrder ?? fetchedOrder;
+  const selectedOrderNeedsDetail = selectedOrder?.list_summary_only === true;
+  const activeOrder = fetchedOrder ?? (selectedOrderNeedsDetail ? null : selectedOrder);
 
   useEffect(() => {
-    if (selectedOrder != null) {
+    if (selectedOrder != null && !selectedOrderNeedsDetail) {
       setFetchedOrder(null);
       setOrderDetailError('');
       setLoadingOrderDetail(false);
@@ -549,7 +550,7 @@ export default function OrdersPage({
     return () => {
       cancelled = true;
     };
-  }, [selectedOrderId, selectedOrder, companiesLoaded, setCompanies]);
+  }, [selectedOrderId, selectedOrder, selectedOrderNeedsDetail, companiesLoaded, setCompanies]);
 
   const inhouseStatusOptions = useMemo(() => {
     if (!inhouseQueue) return [];
@@ -1802,4 +1803,3 @@ function OrderStatusCell({
     </>
   );
 }
-

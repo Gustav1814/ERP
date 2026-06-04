@@ -7,6 +7,7 @@ import {
 
 const iconMap = {
   dashboard: LayoutDashboard,
+  reporting: BarChart3,
   companies: Building2,
   orders: ListOrdered,
   marketplace: Store,

@@ -269,7 +269,7 @@ function SelectInput({
     <select
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-xl border border-divider bg-subtle px-3 py-2 text-sm text-fg outline-none transition-colors focus:border-accent/50 focus:ring-1 focus:ring-accent/25"
+      className="erp-select input-surface w-full py-2 text-sm"
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>

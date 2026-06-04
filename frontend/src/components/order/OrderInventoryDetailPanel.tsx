@@ -52,7 +52,7 @@ import {
   pickupBySelectOptions,
   pickupInventoryDetailPatch,
 } from '@/src/lib/pickupBy';
-import { Empty, ModalFrame, ModalFrameSplit } from '@/src/components/ui';
+import { Empty, ModalFrame, ModalFrameSplit, ThemedSelect } from '@/src/components/ui';
 import { ErpCardActivityLog } from '@/src/components/ui/ErpCardActivityLog';
 import { cardActivityWhoWhenDetail } from '@/src/lib/cardActivityDetail';
 import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
@@ -4379,17 +4379,19 @@ export function OrderInventoryDetailPanel({
           {isEditingPickupDetails ? (
             <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Pickup By</p>
-              <select
+              <ThemedSelect
+                embedded
                 value={pickupBy}
                 onChange={(event) => setPickupBy(event.target.value)}
-                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
+                wrapperClassName="mt-1 w-full"
+                className="text-sm"
               >
                 {pickupBySelectOptions(pickupByOptions, String(inventoryDetail.pickup_by ?? pickupBy)).map((option) => (
                   <option key={option} value={option}>
                     {option}
                   </option>
                 ))}
-              </select>
+              </ThemedSelect>
             </label>
           ) : (
             <div className="min-w-0">
@@ -4419,10 +4421,12 @@ export function OrderInventoryDetailPanel({
           {isEditingPickupDetails ? (
             <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Account Manager</p>
-              <select
+              <ThemedSelect
+                embedded
                 value={accountManager}
                 onChange={(event) => setAccountManager(event.target.value)}
-                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
+                wrapperClassName="mt-1 w-full"
+                className="text-sm"
               >
                 <option value="">Select account manager</option>
                 {accountManager && !accountManagerOptions.includes(accountManager) ? (
@@ -4433,7 +4437,7 @@ export function OrderInventoryDetailPanel({
                     {option}
                   </option>
                 ))}
-              </select>
+              </ThemedSelect>
             </label>
           ) : (
             <div className="min-w-0">
@@ -4506,17 +4510,19 @@ export function OrderInventoryDetailPanel({
           {isEditingPickupDetails ? (
             <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
               <p className="label-mono">Inbound source (optional)</p>
-              <select
+              <ThemedSelect
+                embedded
                 value={pickupInboundSource}
                 onChange={(event) =>
                   setPickupInboundSource(event.target.value as 'pallets' | 'bins' | '')
                 }
-                className="mt-1 w-full min-w-0 bg-transparent text-sm text-fg outline-none"
+                wrapperClassName="mt-1 w-full"
+                className="text-sm"
               >
                 <option value="">—</option>
                 <option value="pallets">Pallets</option>
                 <option value="bins">Bins</option>
-              </select>
+              </ThemedSelect>
             </label>
           ) : (
             <div className="min-w-0">

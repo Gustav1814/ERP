@@ -59,6 +59,8 @@ export function roleEditorPermissionCatalog(permissions: string[]): string[] {
 }
 
 export const ERP_NAV_PERMISSIONS = {
+  reportingView: 'reporting.view',
+  reportingEdit: 'reporting.edit',
   serializationView: 'serialization.view',
   inboundView: 'inbound.view',
   inhouseView: 'inhouse.view',
@@ -349,6 +351,7 @@ export function formatPermissionLabel(name: string): string {
 
 const PERMISSION_EDITOR_GROUP_ORDER = [
   'dashboard',
+  'reporting',
   'companies',
   'orders',
   'orders.detail',
@@ -365,6 +368,7 @@ const PERMISSION_EDITOR_GROUP_ORDER = [
 
 const PERMISSION_EDITOR_GROUP_LABELS: Record<string, string> = {
   dashboard: 'Dashboard',
+  reporting: 'Dynamic reporting',
   companies: 'Companies',
   orders: 'Orders',
   'orders.detail': 'Order detail',

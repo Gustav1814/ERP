@@ -9,6 +9,7 @@ use App\Models\Crm\CompanyUser;
 use App\Services\ActivityLogger;
 use App\Services\Crm\CompanyAccountManagerSyncService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class CompanyLookupController extends Controller
 {
@@ -59,12 +60,16 @@ class CompanyLookupController extends Controller
 
     public function index(Request $request)
     {
+        $summaryOnly = $request->boolean('summary');
+        $relations = $summaryOnly
+            ? ['addresses', 'orders', 'users.pickupAddresses']
+            : ['addresses', 'orders.detailRows', 'users.pickupAddresses'];
         $query = Company::query()
-            ->with(['addresses', 'orders.detailRows', 'users.pickupAddresses'])
+            ->with($relations)
             ->latest('id');
 
         if ($request->boolean('all')) {
-            $companies = $query->get();
+            $companies = $this->prepareCompaniesForResponse($query->get(), $summaryOnly);
             $total = $companies->count();
 
             return response()->json([
@@ -82,9 +87,10 @@ class CompanyLookupController extends Controller
         $perPage = min(max((int) ($request->input('per_page', 10) ?? 10), 1), 500);
 
         $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+        $companies = $this->prepareCompaniesForResponse(collect($paginator->items()), $summaryOnly);
 
         return response()->json([
-            'data' => $paginator->items(),
+            'data' => $companies,
             'meta' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),
@@ -92,6 +98,62 @@ class CompanyLookupController extends Controller
                 'total' => $paginator->total(),
             ],
         ]);
+    }
+
+    private function prepareCompaniesForResponse(Collection $companies, bool $summaryOnly): Collection
+    {
+        if (! $summaryOnly) {
+            return $companies;
+        }
+
+        foreach ($companies as $company) {
+            foreach ($company->orders as $order) {
+                $payload = (array) ($order->crm_payload_json ?? []);
+                $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+                $devices = collect((array) ($inventoryDetail['devices'] ?? []))
+                    ->filter(fn ($device) => is_array($device))
+                    ->map(function (array $device) {
+                        $summary = (array) ($device['summary'] ?? []);
+
+                        return [
+                            'inventory_type' => $device['inventory_type'] ?? null,
+                            'inventory_number' => $device['inventory_number'] ?? null,
+                            'summary' => collect($summary)->only([
+                                'device_type',
+                                'order_id',
+                                'serial_number',
+                            ])->all(),
+                        ];
+                    })
+                    ->values()
+                    ->all();
+
+                $compactInventoryDetail = collect($inventoryDetail)->only([
+                    'delivered_date',
+                    'simple_summary',
+                    'summary_layout',
+                    'summary_table_lock',
+                ])->all();
+                $summary = (array) ($inventoryDetail['summary'] ?? []);
+                if (array_key_exists('device_type', $summary)) {
+                    $compactInventoryDetail['summary'] = [
+                        'device_type' => $summary['device_type'],
+                    ];
+                }
+                $compactInventoryDetail['devices'] = $devices;
+
+                $order->setAttribute('crm_payload_json', array_filter([
+                    'manual' => $payload['manual'] ?? null,
+                    'order' => $payload['order'] ?? null,
+                    'services' => $payload['services'] ?? null,
+                    'lead' => $payload['lead'] ?? null,
+                    'inventory_detail' => $compactInventoryDetail,
+                ], fn ($value) => $value !== null));
+                $order->setAttribute('list_summary_only', true);
+            }
+        }
+
+        return $companies;
     }
 
     public function destroy(Company $company)

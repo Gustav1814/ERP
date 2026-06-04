@@ -27,7 +27,10 @@ export type CompanyUser = {
 
 export type ErpOrder = {
   id: number;
+  /** List responses omit heavyweight order-detail payload fields until the order is opened. */
+  list_summary_only?: boolean;
   company_id: number;
+  company_user_id?: number | null;
   billing_address_id: number | null;
   pickup_address_id: number | null;
   source_system: string;
@@ -63,6 +66,7 @@ export type ErpOrder = {
   /** Wall time when marked picked up / serialization pending. */
   picked_up_at?: string | null;
   marketplace_pushed_at?: string | null;
+  crm_payload_json?: Record<string, unknown> | null;
   attachments: string[];
   created_at: string;
   updated_at?: string;

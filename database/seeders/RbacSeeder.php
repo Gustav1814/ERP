@@ -20,6 +20,8 @@ class RbacSeeder extends Seeder
 
         $permissions = [
             'dashboard.view',
+            'reporting.view',
+            'reporting.edit',
             'companies.view',
             'companies.edit',
             'orders.view',
@@ -98,6 +100,7 @@ class RbacSeeder extends Seeder
         $staff = Role::query()->firstOrCreate(['name' => 'Staff', 'guard_name' => 'sanctum']);
         $staff->syncPermissions(Permission::query()->whereIn('name', [
             'dashboard.view',
+            'reporting.view',
             'companies.view',
             'orders.view',
         ])->get());

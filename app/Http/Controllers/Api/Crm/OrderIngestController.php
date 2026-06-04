@@ -57,7 +57,7 @@ class OrderIngestController extends Controller
     {
         return response()->json([
             'status' => 'ok',
-            'data' => $order->load(['company', 'detailRows']),
+            'data' => $order->load(['company.addresses', 'company.users.pickupAddresses', 'detailRows']),
         ]);
     }
 

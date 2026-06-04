@@ -191,6 +191,9 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
         : null,
     [selected, selectedOrderId],
   );
+  const selectedOrderNeedsDetail = selectedOrder?.list_summary_only === true;
+  const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
+  const [orderDetailError, setOrderDetailError] = useState('');
 
   const handleCompanyUpdated = (updatedCompany: Company) => {
     const manager = String(updatedCompany.project_manager ?? '').trim();
@@ -213,8 +216,71 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
     }
   }, [companiesLoaded, selectedId, selected, selectedOrderId, selectedOrder]);
 
+  useEffect(() => {
+    if (!selected || selectedOrderId == null || !selectedOrderNeedsDetail) {
+      setLoadingOrderDetail(false);
+      setOrderDetailError('');
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingOrderDetail(true);
+    setOrderDetailError('');
+    void (async () => {
+      try {
+        const json = await fetchJson(`/api/v1/crm/orders/${selectedOrderId}`);
+        const data = json?.data;
+        if (!data || typeof data !== 'object') {
+          throw new Error('Order not found.');
+        }
+        const fullOrder = hydrateCompany({ ...selected, orders: [data] }).orders[0];
+        if (!fullOrder || cancelled) return;
+        setCompaniesData((prev) =>
+          prev.map((company) =>
+            company.id === selected.id
+              ? {
+                  ...company,
+                  orders: sortOrdersNewestFirst(
+                    company.orders.map((order) => (order.id === fullOrder.id ? fullOrder : order)),
+                  ),
+                }
+              : company,
+          ),
+        );
+      } catch (error) {
+        if (!cancelled) {
+          setOrderDetailError(error instanceof Error ? error.message : 'Unable to load order detail.');
+        }
+      } finally {
+        if (!cancelled) setLoadingOrderDetail(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, selectedOrderId, selectedOrderNeedsDetail, setCompaniesData]);
+
   if (!companiesLoaded) {
     return <PageLoader label="Loading companies…" layout="screen" />;
+  }
+
+  if (selected && selectedOrderNeedsDetail) {
+    if (loadingOrderDetail || !orderDetailError) {
+      return <PageLoader label="Loading order…" layout="screen" />;
+    }
+    return (
+      <div className="glass-card p-6">
+        <p className="text-sm text-muted">{orderDetailError || 'Unable to load order detail.'}</p>
+        <button
+          type="button"
+          onClick={() => navigateCompaniesRoute(selected.id, null)}
+          className="btn-secondary mt-3 text-sm"
+        >
+          Back
+        </button>
+      </div>
+    );
   }
 
   if (selected && selectedOrder) {
