@@ -91,7 +91,13 @@ import {
   SUMMARY_ONLY_SERIALIZATION_SERVICE,
   toggleSerializationServiceSelection,
 } from '@/src/lib/serializationServices';
-import { fetchWithFallback, postFormDataExpectJson, putBlobToPresignedUrl, type FormDataPostResult } from '@/src/lib/api';
+import {
+  extractApiErrorMessage,
+  fetchWithFallback,
+  postFormDataExpectJson,
+  putBlobToPresignedUrl,
+  type FormDataPostResult,
+} from '@/src/lib/api';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { applyAccountManagerToCompany } from '@/src/lib/companyAccountManager';
@@ -7915,18 +7921,3 @@ function normalizeCertificateItems(
   return Array.from(map.values());
 }
 
-function extractApiErrorMessage(errorData: any, fallback: string) {
-  const message = typeof errorData?.message === 'string' ? errorData.message : '';
-  const errors = errorData?.errors && typeof errorData.errors === 'object' ? errorData.errors : null;
-  if (!errors) {
-    return message || fallback;
-  }
-  const firstFieldErrors = Object.values(errors).find((value) => Array.isArray(value) && value.length > 0) as
-    | string[]
-    | undefined;
-  const firstDetail = firstFieldErrors?.[0];
-  if (typeof firstDetail === 'string' && firstDetail.trim()) {
-    return firstDetail;
-  }
-  return message || fallback;
-}

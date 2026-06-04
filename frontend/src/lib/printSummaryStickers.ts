@@ -26,25 +26,10 @@ export function collectSummaryStickerOrderIds(
   return ids;
 }
 
-function stickerPrintDocument(stickers: Array<{ orderId: string; qrDataUrl: string }>): string {
+function stickerPrintStyles(): string {
   const w = SUMMARY_STICKER_WIDTH_MM;
   const h = SUMMARY_STICKER_HEIGHT_MM;
-  const pages = stickers
-    .map(
-      ({ orderId, qrDataUrl }) => `
-    <section class="sticker" aria-label="Sticker ${escapeHtml(orderId)}">
-      <img class="sticker__qr" src="${qrDataUrl}" alt="" />
-      <p class="sticker__id">${escapeHtml(orderId)}</p>
-    </section>`,
-    )
-    .join('\n');
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>Summary stickers</title>
-  <style>
+  return `
     @page {
       size: ${w}mm ${h}mm;
       margin: 0;
@@ -54,6 +39,8 @@ function stickerPrintDocument(stickers: Array<{ orderId: string; qrDataUrl: stri
       margin: 0;
       padding: 0;
       background: #fff;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
     .sticker {
       width: ${w}mm;
@@ -75,7 +62,14 @@ function stickerPrintDocument(stickers: Array<{ orderId: string; qrDataUrl: stri
     .sticker__qr {
       width: 13.5mm;
       height: 13.5mm;
-      object-fit: contain;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sticker__qr svg {
+      width: 13.5mm;
+      height: 13.5mm;
       display: block;
     }
     .sticker__id {
@@ -92,6 +86,19 @@ function stickerPrintDocument(stickers: Array<{ orderId: string; qrDataUrl: stri
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    @media print {
+      html, body {
+        width: ${w}mm;
+        margin: 0;
+        padding: 0;
+      }
+      .sticker {
+        width: ${w}mm !important;
+        height: ${h}mm !important;
+        margin: 0;
+        box-shadow: none;
+      }
+    }
     @media screen {
       body { padding: 8mm; }
       .sticker {
@@ -99,7 +106,26 @@ function stickerPrintDocument(stickers: Array<{ orderId: string; qrDataUrl: stri
         box-shadow: 0 0 0 0.2mm #ccc;
       }
     }
-  </style>
+  `;
+}
+
+function stickerPrintDocument(stickers: Array<{ orderId: string; qrSvg: string }>): string {
+  const pages = stickers
+    .map(
+      ({ orderId, qrSvg }) => `
+    <section class="sticker" aria-label="Sticker ${escapeHtml(orderId)}">
+      <div class="sticker__qr">${qrSvg}</div>
+      <p class="sticker__id">${escapeHtml(orderId)}</p>
+    </section>`,
+    )
+    .join('\n');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Summary stickers</title>
+  <style>${stickerPrintStyles()}</style>
 </head>
 <body>
 ${pages}
@@ -107,17 +133,50 @@ ${pages}
 </html>`;
 }
 
-function printStickerHtml(html: string): void {
+function waitForDocumentImages(doc: Document): Promise<void> {
+  const images = Array.from(doc.images);
+  if (images.length === 0) {
+    return Promise.resolve();
+  }
+  return Promise.all(
+    images.map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          if (img.complete && img.naturalWidth > 0) {
+            resolve();
+            return;
+          }
+          const done = () => resolve();
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+        }),
+    ),
+  ).then(() => undefined);
+}
+
+function waitForNextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => resolve());
+    });
+  });
+}
+
+function printStickerHtml(html: string, stickerCount: number): void {
+  const w = SUMMARY_STICKER_WIDTH_MM;
+  const h = SUMMARY_STICKER_HEIGHT_MM;
   const iframe = document.createElement('iframe');
   iframe.setAttribute('title', 'Summary stickers print');
   iframe.setAttribute('aria-hidden', 'true');
+  // Non-zero size so the layout engine paints content before print (0×0 iframes often print blank).
   Object.assign(iframe.style, {
     position: 'fixed',
-    left: '-9999px',
+    left: '-10000px',
     top: '0',
-    width: '0',
-    height: '0',
+    width: `${w}mm`,
+    height: `${h * Math.max(stickerCount, 1)}mm`,
     border: 'none',
+    overflow: 'hidden',
   });
   document.body.appendChild(iframe);
 
@@ -141,16 +200,24 @@ function printStickerHtml(html: string): void {
   win.addEventListener('afterprint', cleanup, { once: true });
   const fallbackTimer = window.setTimeout(cleanup, 60_000);
 
-  const runPrint = () => {
-    win.focus();
-    win.print();
+  const runPrint = async () => {
+    try {
+      if (doc.readyState !== 'complete') {
+        await new Promise<void>((resolve) => {
+          win.addEventListener('load', () => resolve(), { once: true });
+        });
+      }
+      await waitForDocumentImages(doc);
+      await waitForNextPaint();
+      win.focus();
+      win.print();
+    } catch {
+      iframe.remove();
+      window.alert('Could not prepare stickers for printing. Try again.');
+    }
   };
 
-  if (doc.readyState === 'complete') {
-    window.setTimeout(runPrint, 120);
-  } else {
-    win.addEventListener('load', () => window.setTimeout(runPrint, 120), { once: true });
-  }
+  void runPrint();
 }
 
 function escapeHtml(value: string): string {
@@ -159,6 +226,16 @@ function escapeHtml(value: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+async function stickerQrSvg(orderId: string): Promise<string> {
+  const raw = await QRCode.toString(orderId, {
+    type: 'svg',
+    errorCorrectionLevel: 'M',
+    margin: 0,
+    color: { dark: '#000000', light: '#ffffff' },
+  });
+  return raw.replace(/<\?xml[^?]*\?>\s*/i, '').trim();
 }
 
 /** Opens the browser print dialog with one 48×25 mm sticker per order ID (QR + label text). Uses a hidden iframe so pop-up blockers do not interfere. */
@@ -175,14 +252,9 @@ export async function printSummaryTableStickers(
   const stickers = await Promise.all(
     ids.map(async (orderId) => ({
       orderId,
-      qrDataUrl: await QRCode.toDataURL(orderId, {
-        errorCorrectionLevel: 'M',
-        margin: 0,
-        width: 280,
-        color: { dark: '#000000', light: '#ffffff' },
-      }),
+      qrSvg: await stickerQrSvg(orderId),
     })),
   );
 
-  printStickerHtml(stickerPrintDocument(stickers));
+  printStickerHtml(stickerPrintDocument(stickers), stickers.length);
 }

@@ -19,7 +19,7 @@ const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true'
 
 /** Background refresh interval when the CRM tab is visible (ms). Override with VITE_ERP_COMPANIES_POLL_MS. */
 const POLL_MS_RAW = Number(import.meta.env.VITE_ERP_COMPANIES_POLL_MS ?? '');
-const POLL_MS = Number.isFinite(POLL_MS_RAW) && POLL_MS_RAW >= 15000 ? POLL_MS_RAW : 45000;
+const POLL_MS = Number.isFinite(POLL_MS_RAW) && POLL_MS_RAW >= 30000 ? POLL_MS_RAW : 90000;
 
 type RefreshOpts = {
   /** When true, no loading reset and errors do not clear the list (for polling). */

@@ -245,6 +245,34 @@ export async function putBlobToPresignedUrl(
   }
 }
 
+/** Laravel validation / throttle message from a JSON error body. */
+export function extractApiErrorMessage(errorData: unknown, fallback: string): string {
+  const payload =
+    errorData && typeof errorData === 'object' ? (errorData as Record<string, unknown>) : null;
+  const message = typeof payload?.message === 'string' ? payload.message : '';
+  const errors =
+    payload?.errors && typeof payload.errors === 'object'
+      ? (payload.errors as Record<string, unknown>)
+      : null;
+  if (!errors) {
+    if (/too many attempts/i.test(message)) {
+      return 'Too many requests. Wait about a minute, then try Save or Lock again.';
+    }
+    return message || fallback;
+  }
+  const firstFieldErrors = Object.values(errors).find(
+    (value) => Array.isArray(value) && value.length > 0,
+  ) as string[] | undefined;
+  const firstDetail = firstFieldErrors?.[0];
+  if (typeof firstDetail === 'string' && firstDetail.trim()) {
+    return firstDetail;
+  }
+  if (/too many attempts/i.test(message)) {
+    return 'Too many requests. Wait about a minute, then try Save or Lock again.';
+  }
+  return message || fallback;
+}
+
 function withAuthHeader(init?: RequestInit): RequestInit {
   const headers: Record<string, string> = {};
 
