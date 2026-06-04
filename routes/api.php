@@ -86,6 +86,8 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/orders/{order}/certificates/{certificateIndex}/link', [OrderIngestController::class, 'certificateLink']);
         Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
         Route::get('/orders/{order}/pickup-photos/{photoIndex}/link', [OrderIngestController::class, 'pickupPhotoLink']);
+        Route::get('/orders/{order}/summary-row-photos/{photoIndex}/link', [OrderIngestController::class, 'summaryRowPhotoLink'])
+            ->whereNumber('photoIndex');
     });
     Route::middleware('permission:orders.create|orders.edit,sanctum')->group(function () {
         Route::post('/orders', [OrderIngestController::class, 'store']);
@@ -105,6 +107,11 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::post('/orders/{order}/pickup-photos/register', [OrderIngestController::class, 'registerPickupPhotos']);
         Route::post('/orders/{order}/pickup-photos', [OrderIngestController::class, 'uploadPickupPhotos']);
         Route::delete('/orders/{order}/pickup-photos/{photoIndex}', [OrderIngestController::class, 'deletePickupPhoto'])
+            ->whereNumber('photoIndex');
+        Route::post('/orders/{order}/summary-row-photos/presign', [OrderIngestController::class, 'presignSummaryRowPhotoUploads']);
+        Route::post('/orders/{order}/summary-row-photos/register', [OrderIngestController::class, 'registerSummaryRowPhotos']);
+        Route::post('/orders/{order}/summary-row-photos', [OrderIngestController::class, 'uploadSummaryRowPhotos']);
+        Route::delete('/orders/{order}/summary-row-photos/{photoIndex}', [OrderIngestController::class, 'deleteSummaryRowPhoto'])
             ->whereNumber('photoIndex');
     });
 

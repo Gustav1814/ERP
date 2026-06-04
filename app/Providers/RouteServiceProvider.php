@@ -25,22 +25,20 @@ class RouteServiceProvider extends ServiceProvider
     public function boot(): void
     {
         RateLimiter::for('api', function (Request $request) {
-            $perMinute = (int) env('ERP_API_RATE_LIMIT_PER_MINUTE', 300);
+            $user = $request->user();
+            $perMinute = (int) env(
+                'ERP_API_RATE_LIMIT_PER_MINUTE',
+                $user ? 1200 : 120,
+            );
             if ($perMinute < 1) {
-                $perMinute = 300;
+                $perMinute = $user ? 1200 : 120;
             }
 
-            $user = $request->user();
-            $accessToken = $user?->currentAccessToken();
-            $accessTokenId = $accessToken && method_exists($accessToken, 'getKey')
-                ? $accessToken->getKey()
-                : null;
-            $actorKey = $accessTokenId
-                ? 'token:'.$accessTokenId
-                : ($user ? 'user:'.$user->getAuthIdentifier() : 'ip:'.$request->ip());
-            $trafficType = $request->isMethodSafe() ? 'read' : 'write';
+            $actorKey = $user
+                ? 'user:'.$user->getAuthIdentifier()
+                : 'ip:'.$request->ip();
 
-            return Limit::perMinute($perMinute)->by($actorKey.':'.$trafficType);
+            return Limit::perMinute($perMinute)->by($actorKey);
         });
 
         $this->routes(function () {

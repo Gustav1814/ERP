@@ -8,6 +8,7 @@ import {
   ChevronDown,
   FileText,
   ImagePlus,
+  Images,
   PenLine,
   PencilLine,
   X,
@@ -44,6 +45,10 @@ import {
   type SummaryColumnId,
   type SummarySortEntry,
 } from '@/src/lib/summaryTableColumns';
+import {
+  normalizeSummaryRowPhotos,
+  type SummaryRowPhotoItem,
+} from '@/src/lib/summaryRowPictures';
 import { SummaryTableColumnMenu } from '@/src/components/order/SummaryTableColumnMenu';
 import { SummaryTableScrollShell } from '@/src/components/order/SummaryTableScrollShell';
 import {
@@ -69,6 +74,7 @@ import {
   minDateIso,
 } from '@/src/lib/erpOrderDates';
 import { PickupPhotosInteractiveStrip } from '@/src/components/order/PickupPhotosInteractiveStrip';
+import { SummaryRowPicturesModal } from '@/src/components/order/SummaryRowPicturesModal';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
   canUpdateAnyInboundProcessingStatus,
@@ -805,6 +811,9 @@ export function OrderInventoryDetailPanel({
     'A+',
     'A',
     'A-',
+    'B',
+    'C',
+    'D',
   ];
   const csvTemplateHeaders = [
     'inventory_type',
@@ -859,6 +868,7 @@ export function OrderInventoryDetailPanel({
     pk_date?: string;
     asin?: string;
     pk_team_notes?: string;
+    pictures?: SummaryRowPhotoItem[];
   };
   type InventoryDeviceEntry = {
     id: string;
@@ -921,6 +931,7 @@ export function OrderInventoryDetailPanel({
     pk_date: String(summary.pk_date ?? '').trim(),
     asin: String(summary.asin ?? '').trim(),
     pk_team_notes: String(summary.pk_team_notes ?? '').trim(),
+    pictures: normalizeSummaryRowPhotos(summary.pictures),
   });
 
   /**
@@ -1240,6 +1251,15 @@ export function OrderInventoryDetailPanel({
     parseRoughSummaryLines(inventoryDetail as Record<string, unknown>),
   );
   const [summaryLockConfirmOpen, setSummaryLockConfirmOpen] = useState(false);
+  const [summaryPicturesModal, setSummaryPicturesModal] = useState<{
+    deviceId: string;
+    summaryIdx: number;
+  } | null>(null);
+  const [summaryDeleteConfirm, setSummaryDeleteConfirm] = useState<
+    | { kind: 'detailed'; deviceId: string; summaryIdx: number }
+    | { kind: 'simple'; rowId: string }
+    | null
+  >(null);
   const [isSavingSummaryLock, setIsSavingSummaryLock] = useState(false);
   const [roughLockConfirmOpen, setRoughLockConfirmOpen] = useState(false);
   const [inboundCompleteConfirmOpen, setInboundCompleteConfirmOpen] = useState(false);
@@ -1376,6 +1396,16 @@ export function OrderInventoryDetailPanel({
         })
         .filter((entry) => entry.summaries.length > 0),
     );
+  };
+
+  const confirmRemoveSummaryRow = () => {
+    if (!summaryDeleteConfirm) return;
+    if (summaryDeleteConfirm.kind === 'detailed') {
+      removeSummaryRow(summaryDeleteConfirm.deviceId, summaryDeleteConfirm.summaryIdx);
+    } else {
+      removeSimpleSummaryRow(summaryDeleteConfirm.rowId);
+    }
+    setSummaryDeleteConfirm(null);
   };
 
   /** Appends one blank line to the last device group (full table). */
@@ -6057,7 +6087,7 @@ export function OrderInventoryDetailPanel({
                             <button
                               type="button"
                               className="text-xs font-semibold text-rose hover:underline"
-                              onClick={() => removeSimpleSummaryRow(row.id)}
+                              onClick={() => setSummaryDeleteConfirm({ kind: 'simple', rowId: row.id })}
                             >
                               Remove
                             </button>
@@ -6074,7 +6104,7 @@ export function OrderInventoryDetailPanel({
                             <button
                               type="button"
                               className="text-xs font-semibold text-rose hover:underline"
-                              onClick={() => removeSimpleSummaryRow(row.id)}
+                              onClick={() => setSummaryDeleteConfirm({ kind: 'simple', rowId: row.id })}
                             >
                               Remove
                             </button>
@@ -6302,6 +6332,7 @@ export function OrderInventoryDetailPanel({
                       readOnly={isMarketplaceView}
                     />
                   ) : null}
+                  {!isMarketplaceView ? <Th className="text-center">Pictures</Th> : null}
                   {!isMarketplaceView && !summaryLockedForEdit ? <Th>Actions</Th> : null}
                 </tr>
               </thead>
@@ -6814,6 +6845,45 @@ export function OrderInventoryDetailPanel({
                           )}
                         </Td>
                       ) : null}
+                      {!isMarketplaceView ? (
+                        <Td className="text-center">
+                          {(() => {
+                            const pics = normalizeSummaryRowPhotos(s.pictures);
+                            const hasPics = pics.length > 0;
+                            return (
+                              <button
+                                type="button"
+                                className={cn(
+                                  'inline-flex h-8 w-8 items-center justify-center rounded-lg border shadow-sm transition-colors',
+                                  hasPics
+                                    ? 'border-accent/40 bg-accent/10 text-accent hover:bg-accent/15'
+                                    : 'border-divider/60 bg-card text-muted hover:border-accent/30 hover:text-accent',
+                                )}
+                                title={hasPics ? `View ${pics.length} photo(s)` : 'Add or view pictures'}
+                                aria-label={hasPics ? `View ${pics.length} pictures` : 'Pictures — none uploaded'}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setSummaryPicturesModal({
+                                    deviceId: row.deviceId,
+                                    summaryIdx: row.summaryIdx,
+                                  });
+                                }}
+                              >
+                                {hasPics ? (
+                                  <span className="relative inline-flex">
+                                    <Images size={15} aria-hidden />
+                                    <span className="absolute -right-1.5 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[9px] font-bold leading-none text-white">
+                                      {pics.length > 9 ? '9+' : pics.length}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <ImagePlus size={15} aria-hidden />
+                                )}
+                              </button>
+                            );
+                          })()}
+                        </Td>
+                      ) : null}
                       {!isMarketplaceView && !summaryLockedForEdit ? (
                       <Td>
                         {isEditing ? (
@@ -6825,7 +6895,13 @@ export function OrderInventoryDetailPanel({
                           <button
                             type="button"
                             className="text-xs font-semibold text-rose hover:underline"
-                            onClick={() => removeSummaryRow(row.deviceId, row.summaryIdx)}
+                            onClick={() =>
+                              setSummaryDeleteConfirm({
+                                kind: 'detailed',
+                                deviceId: row.deviceId,
+                                summaryIdx: row.summaryIdx,
+                              })
+                            }
                           >
                             Delete
                           </button>
@@ -7267,6 +7343,69 @@ export function OrderInventoryDetailPanel({
                 disabled={isSavingRoughLock}
               >
                 {isSavingRoughLock ? 'Locking...' : 'Yes, lock'}
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
+
+      {summaryPicturesModal ? (() => {
+        const entry = deviceEntries.find((e) => e.id === summaryPicturesModal.deviceId);
+        const summary = entry?.summaries[summaryPicturesModal.summaryIdx];
+        if (!summary) return null;
+        const label =
+          [summary.serial_number, summary.device_type || entry?.inventory_type]
+            .map((v) => String(v ?? '').trim())
+            .filter(Boolean)
+            .join(' · ') || 'Device';
+        return (
+          <SummaryRowPicturesModal
+            open
+            onClose={() => setSummaryPicturesModal(null)}
+            orderId={order.id}
+            rowLabel={label}
+            serialNumber={summary.serial_number}
+            orderIdRef={summary.order_id}
+            pictures={normalizeSummaryRowPhotos(summary.pictures)}
+            canEdit={canEditSummaryTableSection && !summaryLockedForEdit && !isMarketplaceView}
+            onPicturesSaved={(nextPictures, patch) => {
+              patchDeviceSummary(summaryPicturesModal.deviceId, summaryPicturesModal.summaryIdx, {
+                pictures: nextPictures,
+              });
+              if (patch && onInventoryDetailSaved && Object.keys(patch).length > 0) {
+                onInventoryDetailSaved(order.id, patch);
+              }
+            }}
+          />
+        );
+      })() : null}
+      {summaryDeleteConfirm ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="summary-delete-confirm-title">
+            <p id="summary-delete-confirm-title" className="text-base font-semibold text-primary">
+              Delete this row?
+            </p>
+            <p className="mt-2 text-sm text-secondary">
+              Are you sure you want to delete this summary row? Save the table to apply the change on the server.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => setSummaryDeleteConfirm(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary bg-rose px-4 py-2 text-sm hover:brightness-110"
+                onClick={confirmRemoveSummaryRow}
+              >
+                Delete
               </button>
             </div>
           </div>

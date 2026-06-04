@@ -2,7 +2,7 @@ export const navItems = [
   { id: 'dashboard', label: 'Dashboard', requireAnyPermission: ['dashboard.view'] },
   { id: 'companies', label: 'Companies', requireAnyPermission: ['companies.view'] },
   { id: 'orders', label: 'Orders', requireAnyPermission: ['orders.view'] },
-  { id: 'reporting', label: 'Dynamic Reporting', requireAnyPermission: ['reporting.view', 'reporting.edit'] },
+  // { id: 'reporting', label: 'Dynamic Reporting', requireAnyPermission: ['reporting.view', 'reporting.edit'] },
   { id: 'marketplace', label: 'Marketplace' },
   { id: 'users', label: 'User Management', requireAnyPermission: ['users.manage', 'roles.manage'] },
   { id: 'activity', label: 'Activity Logs', requireAnyPermission: ['auditlogs.view'] },

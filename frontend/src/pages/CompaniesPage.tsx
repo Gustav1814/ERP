@@ -194,6 +194,7 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
   const selectedOrderNeedsDetail = selectedOrder?.list_summary_only === true;
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
   const [orderDetailError, setOrderDetailError] = useState('');
+  const orderDetailFetchRef = useRef<number | null>(null);
 
   const handleCompanyUpdated = (updatedCompany: Company) => {
     const manager = String(updatedCompany.project_manager ?? '').trim();
@@ -218,12 +219,17 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
 
   useEffect(() => {
     if (!selected || selectedOrderId == null || !selectedOrderNeedsDetail) {
+      orderDetailFetchRef.current = null;
       setLoadingOrderDetail(false);
       setOrderDetailError('');
       return;
     }
+    if (orderDetailFetchRef.current === selectedOrderId) {
+      return;
+    }
 
     let cancelled = false;
+    orderDetailFetchRef.current = selectedOrderId;
     setLoadingOrderDetail(true);
     setOrderDetailError('');
     void (async () => {
@@ -233,7 +239,10 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
         if (!data || typeof data !== 'object') {
           throw new Error('Order not found.');
         }
-        const fullOrder = hydrateCompany({ ...selected, orders: [data] }).orders[0];
+        const fullOrder = {
+          ...hydrateCompany({ ...selected, orders: [data] }).orders[0],
+          list_summary_only: false,
+        };
         if (!fullOrder || cancelled) return;
         setCompaniesData((prev) =>
           prev.map((company) =>
@@ -249,6 +258,7 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
         );
       } catch (error) {
         if (!cancelled) {
+          orderDetailFetchRef.current = null;
           setOrderDetailError(error instanceof Error ? error.message : 'Unable to load order detail.');
         }
       } finally {

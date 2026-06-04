@@ -26,18 +26,16 @@ function buildCandidateUrlList(path: string): string[] {
     ordered.push(u);
   };
 
-  if (origin) {
+  if (ENV_BASE) {
+    push(`${ENV_BASE}${normalizedPath}`);
+    push(`${ENV_BASE}/index.php${normalizedPath}`);
+  } else if (origin) {
     if (basePath) {
       push(`${origin}${basePath}${normalizedPath}`);
       push(`${origin}${basePath}/index.php${normalizedPath}`);
     }
     push(`${origin}${normalizedPath}`);
     push(`${origin}/index.php${normalizedPath}`);
-  }
-
-  if (ENV_BASE) {
-    push(`${ENV_BASE}${normalizedPath}`);
-    push(`${ENV_BASE}/index.php${normalizedPath}`);
   }
 
   return ordered;
@@ -96,6 +94,28 @@ function looksLikeLaravelApiJson(payload: unknown): boolean {
   );
 }
 
+function shouldStopCandidateProbe(status: number): boolean {
+  return status === 401 || status === 403 || status === 419 || status === 429 || status >= 500;
+}
+
+async function readJsonBody(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+function httpStatusErrorMessage(status: number, body: unknown, path: string): string {
+  const payload = body && typeof body === 'object' ? (body as Record<string, unknown>) : null;
+  const message = typeof payload?.message === 'string' ? payload.message : '';
+  if (status === 429 || /too many attempts/i.test(message)) {
+    return 'Too many requests. Wait about a minute, then refresh the page and try again.';
+  }
+  if (message.trim()) return message;
+  return `Request failed: ${status} (${path})`;
+}
+
 export async function fetchJson(path: string, init?: RequestInit) {
   const raw = buildCandidateUrlList(path);
   const urls = prioritizeCandidateUrls(raw);
@@ -112,10 +132,17 @@ export async function fetchJson(path: string, init?: RequestInit) {
         rememberCandidateIndexFromUrl(raw, url);
         return await res.json();
       }
+      const body = await readJsonBody(res);
       if (res.status === 404) continue;
-      throw new Error(`Request failed: ${res.status}`);
+      if (shouldStopCandidateProbe(res.status)) {
+        throw new Error(httpStatusErrorMessage(res.status, body, path));
+      }
+      throw new Error(httpStatusErrorMessage(res.status, body, path));
     } catch (error) {
       lastError = error instanceof Error ? error : new Error('Network error');
+      if (lastError.message.includes('Too many requests')) {
+        throw lastError;
+      }
     }
   }
 

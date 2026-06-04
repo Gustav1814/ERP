@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
 import { type Company, type ErpOrder } from '@/src/data/companies';
 import {
@@ -19,6 +19,7 @@ import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
+import { mergeOrderIntoCompanies } from '@/src/lib/mergeOrderIntoCompanies';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import {
   normalizeManualServices,
@@ -63,41 +64,6 @@ function orderIdsMatch(left: unknown, right: unknown): boolean {
   const a = Number(left);
   const b = Number(right);
   return Number.isFinite(a) && Number.isFinite(b) && a > 0 && a === b;
-}
-
-function mergeOrderIntoCompanies(companies: Company[], orderData: any, companyData: any): Company[] {
-  const companyId = Number(orderData?.company_id ?? companyData?.id ?? 0);
-  if (!Number.isFinite(companyId) || companyId <= 0) return companies;
-
-  const hydratedCompany = hydrateCompany({
-    ...companyData,
-    id: companyId,
-    orders: [orderData],
-  });
-  const hydratedOrder = hydratedCompany.orders[0];
-  if (!hydratedOrder) return companies;
-
-  const companyIndex = companies.findIndex((company) => company.id === companyId);
-  if (companyIndex < 0) {
-    return sortCompaniesNewestFirst([...companies, { ...hydratedCompany, orders: sortOrdersNewestFirst(hydratedCompany.orders) }]);
-  }
-
-  const existingCompany = companies[companyIndex];
-  const orderIndex = existingCompany.orders.findIndex((order) => orderIdsMatch(order.id, hydratedOrder.id));
-  const nextOrders =
-    orderIndex < 0
-      ? [...existingCompany.orders, hydratedOrder]
-      : existingCompany.orders.map((order, index) =>
-          index === orderIndex ? { ...order, ...hydratedOrder } : order,
-        );
-
-  return sortCompaniesNewestFirst(
-    companies.map((company, index) =>
-      index === companyIndex
-        ? { ...company, ...hydratedCompany, orders: sortOrdersNewestFirst(nextOrders) }
-        : company,
-    ),
-  );
 }
 
 function toPanelCompany(raw: any): Company {
@@ -200,6 +166,7 @@ export default function ScheduledPage({
   const [fetchedOrder, setFetchedOrder] = useState<OrderRow | null>(null);
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
   const [orderDetailError, setOrderDetailError] = useState('');
+  const orderDetailFetchRef = useRef<number | null>(null);
   const [statusDialogOrder, setStatusDialogOrder] = useState<OrderRow | null>(null);
   const [statusPatchSaving, setStatusPatchSaving] = useState(false);
   const [statusPatchError, setStatusPatchError] = useState('');
@@ -259,20 +226,26 @@ export default function ScheduledPage({
   }, [listRoute]);
 
   useEffect(() => {
-    if (selectedOrder != null && !selectedOrderNeedsDetail) {
+    if (selectedOrderId == null || !companiesLoaded) {
+      orderDetailFetchRef.current = null;
       setFetchedOrder(null);
       setOrderDetailError('');
       setLoadingOrderDetail(false);
       return;
     }
-    if (selectedOrderId == null || !companiesLoaded) {
+    if (!selectedOrderNeedsDetail) {
+      orderDetailFetchRef.current = null;
       setFetchedOrder(null);
       setOrderDetailError('');
       setLoadingOrderDetail(false);
+      return;
+    }
+    if (orderDetailFetchRef.current === selectedOrderId) {
       return;
     }
 
     let cancelled = false;
+    orderDetailFetchRef.current = selectedOrderId;
     setLoadingOrderDetail(true);
     setOrderDetailError('');
     void (async () => {
@@ -286,8 +259,16 @@ export default function ScheduledPage({
         const row = buildOrderRow(data, companyData);
         if (cancelled) return;
         setFetchedOrder(row);
+        setCompanies((prev) =>
+          mergeOrderIntoCompanies(
+            prev,
+            data as Record<string, unknown>,
+            (companyData ?? {}) as Record<string, unknown>,
+          ),
+        );
       } catch (error) {
         if (cancelled) return;
+        orderDetailFetchRef.current = null;
         setFetchedOrder(null);
         setOrderDetailError(error instanceof Error ? error.message : 'Unable to load order detail.');
       } finally {
@@ -298,7 +279,7 @@ export default function ScheduledPage({
     return () => {
       cancelled = true;
     };
-  }, [companiesLoaded, selectedOrder, selectedOrderId, selectedOrderNeedsDetail]);
+  }, [companiesLoaded, selectedOrderId, selectedOrderNeedsDetail, setCompanies]);
 
   useEffect(() => {
     if (!statusDialogOrder) return;

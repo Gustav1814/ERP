@@ -16,6 +16,7 @@ use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\ErpOrderStatusService;
 use App\Services\Crm\OrderCertificateService;
 use App\Services\Crm\OrderPickupPhotoService;
+use App\Services\Crm\OrderSummaryPhotoService;
 use App\Services\Crm\PickupBySyncService;
 use App\Support\MarketplacePkStatus;
 use Illuminate\Http\Request;
@@ -37,6 +38,7 @@ class OrderIngestController extends Controller
         private readonly CrmOrderIngestService $ingestService,
         private readonly OrderCertificateService $certificateService,
         private readonly OrderPickupPhotoService $pickupPhotoService,
+        private readonly OrderSummaryPhotoService $summaryPhotoService,
         private readonly CompanyAccountManagerSyncService $accountManagerSync,
         private readonly ErpOrderStatusService $orderStatusService,
     ) {}
@@ -1415,6 +1417,386 @@ class OrderIngestController extends Controller
         return 'Pickup photo file is missing.';
     }
 
+    public function uploadSummaryRowPhotos(Request $request, ErpOrder $order)
+    {
+        $files = $this->summaryPhotoService->collectUploadedFiles($request);
+
+        $validator = Validator::make(
+            [
+                'serial_number' => $request->input('serial_number'),
+                'order_id' => $request->input('order_id'),
+                'summary_photos' => $files,
+            ],
+            [
+                'serial_number' => ['nullable', 'string', 'max:150'],
+                'order_id' => ['nullable', 'string', 'max:100'],
+                'summary_photos' => ['required', 'array', 'min:1', 'max:25'],
+                'summary_photos.*' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif,heic,heif', 'max:20480'],
+            ],
+            [
+                'summary_photos.required' => 'No image files were received.',
+                'summary_photos.min' => 'Upload at least one image.',
+                'summary_photos.max' => 'Upload at most 25 images per request.',
+                'summary_photos.*.mimes' => 'Photos must be images (JPEG, PNG, WebP, GIF, HEIC).',
+                'summary_photos.*.max' => 'Each image must be 20 MB or smaller.',
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $data = $validator->validated();
+        $rowError = $this->summaryRowIdentityError($data);
+        if ($rowError !== null) {
+            return response()->json(['status' => 'error', 'message' => $rowError], 422);
+        }
+
+        try {
+            $this->summaryPhotoService->resolveSummaryRow(
+                $order,
+                (string) ($data['serial_number'] ?? ''),
+                (string) ($data['order_id'] ?? ''),
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 404);
+        }
+
+        $newRows = $this->summaryPhotoService->storeUploadedFiles($order, $data['summary_photos']);
+
+        try {
+            $result = $this->summaryPhotoService->appendPhotosToRow(
+                $order,
+                (string) ($data['serial_number'] ?? ''),
+                (string) ($data['order_id'] ?? ''),
+                $newRows,
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 404);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to save summary photos.',
+            ], 500);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $result['order'],
+        ], 201);
+    }
+
+    public function presignSummaryRowPhotoUploads(Request $request, ErpOrder $order)
+    {
+        if (! $this->summaryPhotoService->supportsDirectUpload()) {
+            return response()->json([
+                'status' => 'error',
+                'code' => 'direct_upload_unavailable',
+                'message' => 'Photo storage is not configured for direct S3 upload.',
+            ], 409);
+        }
+
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'serial_number' => ['nullable', 'string', 'max:150'],
+                'order_id' => ['nullable', 'string', 'max:100'],
+                'files' => ['required', 'array', 'min:1', 'max:25'],
+                'files.*.name' => ['required', 'string', 'max:255'],
+                'files.*.size' => ['required', 'integer', 'min:1', 'max:20971520'],
+            ],
+            [
+                'files.max' => 'Upload at most 25 images per request.',
+                'files.*.size.max' => 'Each image must be 20 MB or smaller.',
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $data = $validator->validated();
+        $rowError = $this->summaryRowIdentityError($data);
+        if ($rowError !== null) {
+            return response()->json(['status' => 'error', 'message' => $rowError], 422);
+        }
+
+        try {
+            $this->summaryPhotoService->resolveSummaryRow(
+                $order,
+                (string) ($data['serial_number'] ?? ''),
+                (string) ($data['order_id'] ?? ''),
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 404);
+        }
+
+        $filesMeta = $data['files'];
+        $allowed = '/\.(jpe?g|png|webp|gif|heic|heif)$/i';
+        foreach ($filesMeta as $row) {
+            $name = (string) ($row['name'] ?? '');
+            if ($name === '' || ! preg_match($allowed, $name)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Photo filenames must end with .jpg, .jpeg, .png, .webp, .gif, .heic, or .heif.',
+                ], 422);
+            }
+        }
+
+        try {
+            $uploads = $this->summaryPhotoService->presignPhotoUploads($order, $filesMeta);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to create upload URLs.',
+            ], 500);
+        }
+
+        if ($uploads === []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'No upload URLs were generated.',
+            ], 422);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => ['uploads' => $uploads],
+        ]);
+    }
+
+    public function registerSummaryRowPhotos(Request $request, ErpOrder $order)
+    {
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'serial_number' => ['nullable', 'string', 'max:150'],
+                'order_id' => ['nullable', 'string', 'max:100'],
+                'rows' => ['required', 'array', 'min:1', 'max:25'],
+                'rows.*.path' => ['required', 'string', 'max:512'],
+                'rows.*.name' => ['required', 'string', 'max:255'],
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $data = $validator->validated();
+        $rowError = $this->summaryRowIdentityError($data);
+        if ($rowError !== null) {
+            return response()->json(['status' => 'error', 'message' => $rowError], 422);
+        }
+
+        $rowsIn = $data['rows'];
+        $prefix = 'orders/'.$order->id.'/';
+        $newRows = [];
+        foreach ($rowsIn as $row) {
+            $path = $this->certificateService->normalizeCertificateObjectPath((string) $row['path']);
+            if ($path === '' || ! str_starts_with($path, $prefix) || ! str_contains($path, '-summary-')) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Invalid summary photo path for this order.',
+                ], 422);
+            }
+            if (! $this->summaryPhotoService->photoExists($path)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Upload did not arrive in storage yet (check S3 CORS or retry).',
+                ], 422);
+            }
+            $newRows[] = [
+                'name' => (string) $row['name'],
+                'path' => $path,
+                'url' => null,
+            ];
+        }
+
+        try {
+            $result = $this->summaryPhotoService->appendPhotosToRow(
+                $order,
+                (string) ($data['serial_number'] ?? ''),
+                (string) ($data['order_id'] ?? ''),
+                $newRows,
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 404);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to register summary photos.',
+            ], 500);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $result['order'],
+        ], 201);
+    }
+
+    public function deleteSummaryRowPhoto(Request $request, ErpOrder $order, int $photoIndex)
+    {
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'serial_number' => ['nullable', 'string', 'max:150'],
+                'order_id' => ['nullable', 'string', 'max:100'],
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        $data = $validator->validated();
+        $rowError = $this->summaryRowIdentityError($data);
+        if ($rowError !== null) {
+            return response()->json(['status' => 'error', 'message' => $rowError], 422);
+        }
+
+        try {
+            $result = $this->summaryPhotoService->removePhotoAtIndex(
+                $order,
+                (string) ($data['serial_number'] ?? ''),
+                (string) ($data['order_id'] ?? ''),
+                $photoIndex,
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 404);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to remove summary photo.',
+            ], 500);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $result['order'],
+        ]);
+    }
+
+    public function summaryRowPhotoLink(Request $request, ErpOrder $order, int $photoIndex)
+    {
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'serial_number' => ['nullable', 'string', 'max:150'],
+                'order_id' => ['nullable', 'string', 'max:100'],
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        $data = $validator->validated();
+        $rowError = $this->summaryRowIdentityError($data);
+        if ($rowError !== null) {
+            return response()->json(['status' => 'error', 'message' => $rowError], 422);
+        }
+
+        $resolved = $this->resolveSummaryRowPhoto($order, (string) ($data['serial_number'] ?? ''), (string) ($data['order_id'] ?? ''), $photoIndex);
+        if ($resolved === null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Summary photo not found.',
+            ], 404);
+        }
+
+        ['photo' => $photo, 'path' => $path] = $resolved;
+        $displayName = trim((string) ($photo['name'] ?? 'photo.jpg'));
+        $download = (string) $request->query('download', '') === '1';
+
+        try {
+            $url = $this->summaryPhotoService->accessiblePhotoUrl($path, $displayName, $download);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to generate file link.',
+            ], 500);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => ['url' => $url],
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function summaryRowIdentityError(array $data): ?string
+    {
+        $serial = trim((string) ($data['serial_number'] ?? ''));
+        $orderId = trim((string) ($data['order_id'] ?? ''));
+        if ($serial === '' && $orderId === '') {
+            return 'serial_number or order_id is required to identify the row.';
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{photo: array<string, mixed>, path: string}|null
+     */
+    private function resolveSummaryRowPhoto(
+        ErpOrder $order,
+        string $serialNumber,
+        string $orderId,
+        int $photoIndex,
+    ): ?array {
+        try {
+            $resolved = $this->summaryPhotoService->resolveSummaryRow($order, $serialNumber, $orderId);
+        } catch (\RuntimeException) {
+            return null;
+        }
+
+        $photos = $this->summaryPhotoService->normalizePhotos((array) ($resolved['summary']['pictures'] ?? []));
+        if (! array_key_exists($photoIndex, $photos)) {
+            return null;
+        }
+
+        $photo = (array) $photos[$photoIndex];
+        $path = trim((string) ($photo['path'] ?? ''));
+        if ($path === '' || ! $this->summaryPhotoService->photoExists($path)) {
+            return null;
+        }
+
+        return ['photo' => $photo, 'path' => $path];
+    }
+
     /**
      * Optional ERP pickup fields: digits-only count; weight digits with optional one decimal point (no signs / scientific notation).
      */
@@ -1995,6 +2377,11 @@ class OrderIngestController extends Controller
         $normalizedSummary['data_wipe_calendar'] = array_key_exists('data_wipe_calendar', $incomingSummary)
             ? $this->normalizeWipeCalendarDate($incomingSummary['data_wipe_calendar'] ?? null)
             : $this->normalizeWipeCalendarDate($existingSummary['data_wipe_calendar'] ?? null);
+        $normalizedSummary['pictures'] = $this->summaryPhotoService->normalizePhotos(
+            array_key_exists('pictures', $incomingSummary)
+                ? (array) ($incomingSummary['pictures'] ?? [])
+                : (array) ($existingSummary['pictures'] ?? [])
+        );
 
         return $normalizedSummary;
     }

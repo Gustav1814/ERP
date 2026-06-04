@@ -46,6 +46,8 @@ type Props = {
   busy?: boolean;
   /** When false, hide delete controls (view-only pickup photos). */
   allowRemove?: boolean;
+  /** Override presigned preview URL path (e.g. summary-row photos with row query string). */
+  previewLinkPath?: (photoIndex: number) => string;
   onError?: (message: string) => void;
 };
 
@@ -70,6 +72,7 @@ export function PickupPhotosInteractiveStrip({
   removingIndex,
   busy = false,
   allowRemove = true,
+  previewLinkPath,
   onError,
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -131,10 +134,9 @@ export function PickupPhotosInteractiveStrip({
       }
 
       try {
-        const res = await fetchWithFallback(
-          `/api/v1/crm/orders/${orderId}/pickup-photos/${index}/link`,
-          { headers: { Accept: 'application/json' } },
-        );
+        const apiPath =
+          previewLinkPath?.(index) ?? `/api/v1/crm/orders/${orderId}/pickup-photos/${index}/link`;
+        const res = await fetchWithFallback(apiPath, { headers: { Accept: 'application/json' } });
         const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         if (!res.ok) {
           onError?.(extractApiErrorMessage(json, 'Unable to load photo preview.'));
@@ -146,7 +148,7 @@ export function PickupPhotosInteractiveStrip({
         return null;
       }
     },
-    [orderId, photos, onError],
+    [orderId, photos, previewLinkPath, onError],
   );
 
   /** Load every tile preview once the strip is visible (bounded concurrency). */
