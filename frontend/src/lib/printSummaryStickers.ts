@@ -103,19 +103,54 @@ function stickerPrintDocument(stickers: Array<{ orderId: string; qrDataUrl: stri
 </head>
 <body>
 ${pages}
-<script>
-  window.addEventListener('load', function () {
-    setTimeout(function () {
-      window.focus();
-      window.print();
-    }, 120);
-  });
-  window.addEventListener('afterprint', function () {
-    window.close();
-  });
-</script>
 </body>
 </html>`;
+}
+
+function printStickerHtml(html: string): void {
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('title', 'Summary stickers print');
+  iframe.setAttribute('aria-hidden', 'true');
+  Object.assign(iframe.style, {
+    position: 'fixed',
+    left: '-9999px',
+    top: '0',
+    width: '0',
+    height: '0',
+    border: 'none',
+  });
+  document.body.appendChild(iframe);
+
+  const win = iframe.contentWindow;
+  const doc = win?.document;
+  if (!win || !doc) {
+    iframe.remove();
+    window.alert('Could not open the print view. Try again.');
+    return;
+  }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  const cleanup = () => {
+    window.clearTimeout(fallbackTimer);
+    iframe.remove();
+  };
+
+  win.addEventListener('afterprint', cleanup, { once: true });
+  const fallbackTimer = window.setTimeout(cleanup, 60_000);
+
+  const runPrint = () => {
+    win.focus();
+    win.print();
+  };
+
+  if (doc.readyState === 'complete') {
+    window.setTimeout(runPrint, 120);
+  } else {
+    win.addEventListener('load', () => window.setTimeout(runPrint, 120), { once: true });
+  }
 }
 
 function escapeHtml(value: string): string {
@@ -126,7 +161,7 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** Opens the browser print dialog with one 48×25 mm sticker per order ID (QR + label text). */
+/** Opens the browser print dialog with one 48×25 mm sticker per order ID (QR + label text). Uses a hidden iframe so pop-up blockers do not interfere. */
 export async function printSummaryTableStickers(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
   simpleSummaryRows: Array<{ order_number: string }>,
@@ -149,13 +184,5 @@ export async function printSummaryTableStickers(
     })),
   );
 
-  const html = stickerPrintDocument(stickers);
-  const win = window.open('', '_blank', 'noopener,noreferrer');
-  if (!win) {
-    window.alert('Allow pop-ups for this site to print stickers.');
-    return;
-  }
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
+  printStickerHtml(stickerPrintDocument(stickers));
 }
