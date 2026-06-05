@@ -1,10 +1,13 @@
 import QRCode from 'qrcode';
 
-/** Physical label size (landscape): 48 mm wide × 25 mm tall. */
-export const SUMMARY_STICKER_WIDTH_MM = 48;
-export const SUMMARY_STICKER_HEIGHT_MM = 25;
+/**
+ * Physical label size — matches the DP23 / Netum driver default (C 30×20 mm).
+ * One HTML page = one label feed (prints one-by-one).
+ */
+export const SUMMARY_STICKER_WIDTH_MM = 30;
+export const SUMMARY_STICKER_HEIGHT_MM = 20;
 
-/** Typical thermal label resolution (58 mm / Netum-class printers). */
+/** Typical thermal label resolution (203 dpi). */
 const LABEL_DPI = 203;
 
 function mmToPx(mm: number): number {
@@ -13,7 +16,7 @@ function mmToPx(mm: number): number {
 
 const STICKER_WIDTH_PX = mmToPx(SUMMARY_STICKER_WIDTH_MM);
 const STICKER_HEIGHT_PX = mmToPx(SUMMARY_STICKER_HEIGHT_MM);
-const QR_SIZE_PX = mmToPx(13.5);
+const QR_SIZE_PX = mmToPx(11);
 
 export function collectSummaryStickerOrderIds(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
@@ -37,78 +40,80 @@ export function collectSummaryStickerOrderIds(
   return ids;
 }
 
-function stickerStripPageCss(labelCount: number): string {
-  const pageHeightMm = SUMMARY_STICKER_HEIGHT_MM * labelCount;
-  const pageHeightPx = STICKER_HEIGHT_PX * labelCount;
-  const wIn = (SUMMARY_STICKER_WIDTH_MM / 25.4).toFixed(4);
-  const hIn = (pageHeightMm / 25.4).toFixed(4);
-  const wMm = SUMMARY_STICKER_WIDTH_MM;
+function stickerPageCss(): string {
   return `
     @page {
-      size: ${wIn}in ${hIn}in;
-      size: ${wMm}mm ${pageHeightMm}mm;
       margin: 0;
+      size: auto;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       margin: 0;
       padding: 0;
-      width: ${STICKER_WIDTH_PX}px;
-      height: ${pageHeightPx}px;
       background: #fff;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    .label-strip {
-      width: ${STICKER_WIDTH_PX}px;
-      height: ${pageHeightPx}px;
+    .label {
+      display: block;
       overflow: hidden;
+      background: #fff;
+      page-break-after: always;
+      break-after: page;
+      page-break-inside: avoid;
+      break-inside: avoid;
     }
-    .label-strip img {
-      width: ${STICKER_WIDTH_PX}px;
-      height: ${STICKER_HEIGHT_PX}px;
+    .label:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .label img {
       display: block;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
     }
     @media print {
-      html, body {
-        width: ${STICKER_WIDTH_PX}px !important;
-        height: ${pageHeightPx}px !important;
+      .label {
+        width: 100%;
+        height: 100vh;
         margin: 0;
         padding: 0;
       }
-      .label-strip {
-        width: ${STICKER_WIDTH_PX}px !important;
-        height: ${pageHeightPx}px !important;
-      }
-      .label-strip img {
-        width: ${STICKER_WIDTH_PX}px !important;
-        height: ${STICKER_HEIGHT_PX}px !important;
+      .label img {
+        width: 100%;
+        height: 100%;
       }
     }
     @media screen {
       body { padding: 8mm; background: #eee; }
-      .label-strip {
+      .label {
+        width: ${SUMMARY_STICKER_WIDTH_MM}mm;
+        height: ${SUMMARY_STICKER_HEIGHT_MM}mm;
+        margin-bottom: 4mm;
         box-shadow: 0 0 0 1px #ccc;
+      }
+      .label img {
+        width: ${SUMMARY_STICKER_WIDTH_MM}mm;
+        height: ${SUMMARY_STICKER_HEIGHT_MM}mm;
       }
     }
   `;
 }
 
 function stickerPrintDocument(stickerImages: string[]): string {
-  const imgs = stickerImages.map((src) => `<img src="${src}" alt="" />`).join('\n');
-  const labelCount = Math.max(stickerImages.length, 1);
+  const pages = stickerImages
+    .map((src) => `<section class="label" aria-hidden="true"><img src="${src}" alt="" /></section>`)
+    .join('\n');
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <title>Summary stickers</title>
-  <style>${stickerStripPageCss(labelCount)}</style>
+  <style>${stickerPageCss()}</style>
 </head>
 <body>
-  <div class="label-strip">${imgs}</div>
+${pages}
 </body>
 </html>`;
 }
@@ -151,7 +156,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Rasterize one sticker as PNG so thermal drivers (e.g. Netum G5) receive a single bitmap, not SVG/flex layout. */
+/** Rasterize one sticker as PNG so thermal drivers receive a single bitmap per label feed. */
 async function renderStickerBitmap(orderId: string): Promise<string> {
   const qrDataUrl = await QRCode.toDataURL(orderId, {
     errorCorrectionLevel: 'M',
@@ -173,12 +178,12 @@ async function renderStickerBitmap(orderId: string): Promise<string> {
   ctx.fillRect(0, 0, STICKER_WIDTH_PX, STICKER_HEIGHT_PX);
 
   const qrX = Math.round((STICKER_WIDTH_PX - QR_SIZE_PX) / 2);
-  const qrY = mmToPx(1.2);
+  const qrY = mmToPx(0.8);
   ctx.drawImage(qrImg, qrX, qrY, QR_SIZE_PX, QR_SIZE_PX);
 
-  const textY = qrY + QR_SIZE_PX + mmToPx(0.8);
-  const maxTextWidth = STICKER_WIDTH_PX - mmToPx(2);
-  let fontSize = mmToPx(2.6);
+  const textY = qrY + QR_SIZE_PX + mmToPx(0.4);
+  const maxTextWidth = STICKER_WIDTH_PX - mmToPx(1.5);
+  let fontSize = mmToPx(1.8);
   ctx.fillStyle = '#000000';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
@@ -188,13 +193,13 @@ async function renderStickerBitmap(orderId: string): Promise<string> {
   };
 
   setFont(fontSize);
-  while (fontSize > 8 && ctx.measureText(orderId).width > maxTextWidth) {
+  while (fontSize > 7 && ctx.measureText(orderId).width > maxTextWidth) {
     fontSize -= 1;
     setFont(fontSize);
   }
 
   const textX = STICKER_WIDTH_PX / 2;
-  const textMaxY = STICKER_HEIGHT_PX - mmToPx(0.5);
+  const textMaxY = STICKER_HEIGHT_PX - mmToPx(0.4);
   if (textY < textMaxY) {
     ctx.fillText(orderId, textX, textY, maxTextWidth);
   }
@@ -202,43 +207,84 @@ async function renderStickerBitmap(orderId: string): Promise<string> {
   return canvas.toDataURL('image/png');
 }
 
-function printStickerHtml(html: string, totalLabelCount: number): Promise<void> {
-  return new Promise((resolve) => {
-    const iframe = document.createElement('iframe');
-    iframe.setAttribute('title', 'Summary stickers print');
-    iframe.setAttribute('aria-hidden', 'true');
-    Object.assign(iframe.style, {
-      position: 'fixed',
-      left: '-10000px',
-      top: '0',
-      width: `${STICKER_WIDTH_PX}px`,
-      height: `${STICKER_HEIGHT_PX * Math.max(totalLabelCount, 1)}px`,
-      border: 'none',
-      overflow: 'hidden',
-    });
-    document.body.appendChild(iframe);
+type PrintTarget = {
+  kind: 'window' | 'iframe';
+  win: Window;
+  doc: Document;
+  cleanup: () => void;
+};
 
-    const win = iframe.contentWindow;
-    const doc = win?.document;
-    if (!win || !doc) {
+function openPrintTarget(): PrintTarget | null {
+  const popup = window.open('about:blank', '_blank');
+  if (popup && !popup.closed) {
+    const doc = popup.document;
+    return {
+      kind: 'window',
+      win: popup,
+      doc,
+      cleanup: () => {
+        popup.close();
+      },
+    };
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('title', 'Summary stickers print');
+  iframe.setAttribute('aria-hidden', 'true');
+  Object.assign(iframe.style, {
+    position: 'fixed',
+    left: '0',
+    top: '0',
+    width: `${STICKER_WIDTH_PX}px`,
+    height: `${STICKER_HEIGHT_PX}px`,
+    border: 'none',
+    opacity: '0',
+    pointerEvents: 'none',
+    zIndex: '-1',
+    overflow: 'hidden',
+  });
+  document.body.appendChild(iframe);
+
+  const win = iframe.contentWindow;
+  const doc = win?.document;
+  if (!win || !doc) {
+    iframe.remove();
+    return null;
+  }
+
+  return {
+    kind: 'iframe',
+    win,
+    doc,
+    cleanup: () => {
       iframe.remove();
-      window.alert('Could not open the print view. Try again.');
+    },
+  };
+}
+
+function printStickerHtml(html: string): Promise<void> {
+  return new Promise((resolve) => {
+    const target = openPrintTarget();
+    if (!target) {
+      window.alert('Could not open the print view. Allow pop-ups for this site and try again.');
       resolve();
       return;
     }
 
-    doc.open();
-    doc.write(html);
-    doc.close();
+    const { win, doc, cleanup } = target;
 
-    const cleanup = () => {
+    const finish = () => {
       window.clearTimeout(fallbackTimer);
-      iframe.remove();
+      cleanup();
       resolve();
     };
 
-    win.addEventListener('afterprint', cleanup, { once: true });
-    const fallbackTimer = window.setTimeout(cleanup, 120_000);
+    win.addEventListener('afterprint', finish, { once: true });
+    const fallbackTimer = window.setTimeout(finish, 120_000);
+
+    doc.open();
+    doc.write(html);
+    doc.close();
 
     const runPrint = async () => {
       try {
@@ -249,13 +295,12 @@ function printStickerHtml(html: string, totalLabelCount: number): Promise<void> 
         }
         await waitForDocumentImages(doc);
         await waitForNextPaint();
-        await new Promise((res) => window.setTimeout(res, 200));
+        await new Promise((res) => window.setTimeout(res, 250));
         win.focus();
         win.print();
       } catch {
-        iframe.remove();
+        finish();
         window.alert('Could not prepare stickers for printing. Try again.');
-        resolve();
       }
     };
 
@@ -263,7 +308,7 @@ function printStickerHtml(html: string, totalLabelCount: number): Promise<void> 
   });
 }
 
-/** Opens the browser print dialog with 48×25 mm stickers on one continuous strip (one sheet) for thermal printers. */
+/** Opens the browser print dialog — one 30×20 mm sticker per summary row (one label feed per page). */
 export async function printSummaryTableStickers(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
   simpleSummaryRows: Array<{ order_number: string }>,
@@ -276,5 +321,5 @@ export async function printSummaryTableStickers(
 
   const stickerImages = await Promise.all(ids.map((orderId) => renderStickerBitmap(orderId)));
 
-  await printStickerHtml(stickerPrintDocument(stickerImages), stickerImages.length);
+  await printStickerHtml(stickerPrintDocument(stickerImages));
 }

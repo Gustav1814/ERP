@@ -5865,7 +5865,7 @@ export function OrderInventoryDetailPanel({
                   });
                 }}
                 disabled={printingSummaryStickers}
-                title={`Print ${summaryStickerOrderIds.length} sticker(s) on one continuous strip (48×25 mm each). In the print dialog: pick your label printer (DP23/Netum), set paper height to match the strip, scale 100%, margins none.`}
+                title={`Print ${summaryStickerOrderIds.length} sticker(s) one-by-one on your label printer (uses the driver paper size, e.g. C 30×20 mm). Scale 100%, margins none.`}
               >
                 <Printer size={14} aria-hidden />
                 {printingSummaryStickers ? 'Preparing…' : 'Print Sticker'}
