@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\Crm\OrderIngestController;
 use App\Http\Controllers\Api\Crm\PickupByOptionController;
 use App\Http\Controllers\Api\Crm\ServiceCatalogController;
 use App\Permissions\ErpOrderDetailEditPermissions;
+use App\Permissions\ErpOrderViewPermissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -81,7 +82,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     Route::middleware(['permission:marketplace.view,sanctum', 'permission:orders.edit|orders.detail.marketplace.edit,sanctum'])->group(function () {
         Route::patch('/orders/{order}/marketplace-summary-row', [OrderIngestController::class, 'patchMarketplaceSummaryRow']);
     });
-    Route::middleware('permission:orders.view,sanctum')->group(function () {
+    Route::middleware(ErpOrderViewPermissions::middleware())->group(function () {
         Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
         Route::get('/orders/{order}/certificates/{certificateIndex}/link', [OrderIngestController::class, 'certificateLink']);
         Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
@@ -109,9 +110,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::delete('/orders/{order}/pickup-photos/{photoIndex}', [OrderIngestController::class, 'deletePickupPhoto'])
             ->whereNumber('photoIndex');
     });
-    Route::middleware(
-        'permission:orders.view|orders.edit|orders.upload_certificates|orders.detail.summary_table.view|orders.detail.summary_table.edit|orders.detail.summary.view|orders.detail.summary.edit|orders.detail.inbound.view|orders.detail.inbound.edit|inbound.dock_received.view|inbound.dock_received.update|inbound.pending.view|inbound.pending.update|inbound.sorting_in_progress.view|inbound.sorting_in_progress.update|inbound.sorting_complete.view|inbound.sorting_complete.update,sanctum',
-    )->group(function () {
+    Route::middleware(ErpOrderViewPermissions::middleware())->group(function () {
         Route::post('/orders/{order}/summary-row-photos/presign', [OrderIngestController::class, 'presignSummaryRowPhotoUploads']);
         Route::post('/orders/{order}/summary-row-photos/register', [OrderIngestController::class, 'registerSummaryRowPhotos']);
         Route::post('/orders/{order}/summary-row-photos', [OrderIngestController::class, 'uploadSummaryRowPhotos']);
