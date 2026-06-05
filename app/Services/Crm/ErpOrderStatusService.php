@@ -16,9 +16,12 @@ class ErpOrderStatusService
 
     public const TRACK_BUYBACK = 'buyback';
 
+    public const TRACK_ITAD_SERIALIZATION = 'itad_serialization';
+
     public const TRACKS = [
         self::TRACK_SCHEDULED,
         self::TRACK_SERIALIZATION,
+        self::TRACK_ITAD_SERIALIZATION,
         self::TRACK_DATA_WIPE,
         self::TRACK_PHYSICAL_DESTRUCTION,
         self::TRACK_BUYBACK,
@@ -113,6 +116,16 @@ class ErpOrderStatusService
             }
         }
 
+        $requiresItadSerialization = $this->requiresItadSerializationWorkflow($serializationServices);
+        $itadSerialization = $current[self::TRACK_ITAD_SERIALIZATION] ?? null;
+        if (! $serializationCompleted || ! $requiresItadSerialization) {
+            if ($itadSerialization !== null) {
+                unset($current[self::TRACK_ITAD_SERIALIZATION]);
+            }
+        } elseif ($itadSerialization === null || $itadSerialization === self::TRACK_ITAD_SERIALIZATION.'_pending') {
+            $current[self::TRACK_ITAD_SERIALIZATION] = self::TRACK_ITAD_SERIALIZATION.'_scheduled';
+        }
+
         return $this->normalizeCurrentStatuses($current);
     }
 
@@ -138,6 +151,10 @@ class ErpOrderStatusService
             }
         }
 
+        if (! $this->requiresItadSerializationWorkflow($serializationServices)) {
+            unset($current[self::TRACK_ITAD_SERIALIZATION]);
+        }
+
         return $this->normalizeCurrentStatuses($current);
     }
 
@@ -152,7 +169,12 @@ class ErpOrderStatusService
     public function displayStatus(array $currentStatuses): string
     {
         $current = $this->normalizeCurrentStatuses($currentStatuses);
-        $inhouseTracks = [self::TRACK_DATA_WIPE, self::TRACK_PHYSICAL_DESTRUCTION, self::TRACK_BUYBACK];
+        $inhouseTracks = [
+            self::TRACK_ITAD_SERIALIZATION,
+            self::TRACK_DATA_WIPE,
+            self::TRACK_PHYSICAL_DESTRUCTION,
+            self::TRACK_BUYBACK,
+        ];
 
         $stagePriority = static function (string $status): int {
             if (str_ends_with($status, '_in_progress')) {
@@ -256,6 +278,7 @@ class ErpOrderStatusService
     private function isInhouseWorkflowTrack(string $track): bool
     {
         return in_array($track, [
+            self::TRACK_ITAD_SERIALIZATION,
             self::TRACK_DATA_WIPE,
             self::TRACK_PHYSICAL_DESTRUCTION,
             self::TRACK_BUYBACK,
@@ -436,7 +459,27 @@ class ErpOrderStatusService
             $tracks[self::TRACK_SERIALIZATION] = true;
         }
 
+        if ($this->requiresItadSerializationWorkflow($serializationServices)) {
+            $tracks[self::TRACK_ITAD_SERIALIZATION] = true;
+        }
+
         return array_keys($tracks);
+    }
+
+    /** Per-unit summary table workflow (excludes Summary Only inbound processing). */
+    public function requiresItadSerializationWorkflow(array $serializationServices): bool
+    {
+        if ($serializationServices === []) {
+            return false;
+        }
+
+        foreach ($serializationServices as $service) {
+            if (strcasecmp(trim((string) $service), 'Summary Only') === 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function trackForServiceLabel(string $label): ?string

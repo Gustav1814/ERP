@@ -184,12 +184,17 @@ type StatusTimelineEntry = {
 };
 
 const INHOUSE_STATUS_TRACKS: Array<{ key: InhouseStatusTrack; label: string }> = [
+  { key: 'itad_serialization', label: 'ITAD Serialization' },
   { key: 'data_wipe', label: 'Data Wipe' },
   { key: 'physical_destruction', label: 'Physical Destruction' },
   { key: 'buyback', label: 'Buyback' },
 ];
 
 const INHOUSE_STATUS_VALUES = new Set<string>([
+  'itad_serialization_scheduled',
+  'itad_serialization_pending',
+  'itad_serialization_in_progress',
+  'itad_serialization_completed',
   'data_wipe_scheduled',
   'data_wipe_pending',
   'data_wipe_in_progress',
@@ -205,6 +210,11 @@ const INHOUSE_STATUS_VALUES = new Set<string>([
 ]);
 
 const INHOUSE_STATUS_SELECT_OPTIONS: Record<InhouseStatusTrack, Array<{ label: string; value: ErpOrderStatus }>> = {
+  itad_serialization: [
+    { label: 'Pending', value: 'itad_serialization_pending' },
+    { label: 'In Progress', value: 'itad_serialization_in_progress' },
+    { label: 'Completed', value: 'itad_serialization_completed' },
+  ],
   data_wipe: [
     { label: 'Pending', value: 'data_wipe_pending' },
     { label: 'In Progress', value: 'data_wipe_in_progress' },
@@ -470,6 +480,7 @@ function parseCurrentStatusActivity(
 const STATUS_TIMELINE_TRACKS: Array<{ key: StatusTimelineTrack; label: string }> = [
   { key: 'scheduled', label: 'Dock workflow' },
   { key: 'serialization', label: 'Inbound asset processing' },
+  { key: 'itad_serialization', label: 'ITAD Serialization' },
   { key: 'data_wipe', label: 'Data Wipe' },
   { key: 'physical_destruction', label: 'Physical Destruction' },
   { key: 'buyback', label: 'Buyback' },
@@ -554,6 +565,7 @@ function inhouseServiceStageKey(status: ErpOrderStatus | null | undefined): 'com
 }
 
 const INHOUSE_TRACK_INDICATOR: Record<InhouseStatusTrack, string> = {
+  itad_serialization: 'inhouse-service-card__indicator--itad-serialization',
   data_wipe: 'inhouse-service-card__indicator--data-wipe',
   physical_destruction: 'inhouse-service-card__indicator--physical-destruction',
   buyback: 'inhouse-service-card__indicator--buyback',
@@ -2543,11 +2555,11 @@ export function OrderInventoryDetailPanel({
   );
 
   const roughCanLock = useMemo(() => {
-    if (roughLockedForEdit || isMarketplaceView || serializationCompleted) {
+    if (roughLockedForEdit || isMarketplaceView) {
       return false;
     }
     return roughSummaryLines.some((line) => roughLineIsComplete(line, inventoryProfiles));
-  }, [roughLockedForEdit, isMarketplaceView, serializationCompleted, roughSummaryLines, inventoryProfiles]);
+  }, [roughLockedForEdit, isMarketplaceView, roughSummaryLines, inventoryProfiles]);
 
   const summaryCanLock = useMemo(() => {
     if (summaryLockedForEdit || isMarketplaceView) return false;
@@ -2596,9 +2608,19 @@ export function OrderInventoryDetailPanel({
     !marketplacePushed &&
     marketplaceWorkflowReady &&
     typeof onPushToMarketplace === 'function';
+  const itadSerializationStatusSelected = useMemo(
+    () =>
+      selectedSerializationServices.length > 0 &&
+      !inboundProcessingIsSummaryOnly(selectedSerializationServices),
+    [selectedSerializationServices],
+  );
+
   const inhouseStatusRows = useMemo(
     () =>
-      INHOUSE_STATUS_TRACKS.filter(({ key }) => activeInhouseTracks.has(key)).map(({ key, label }) => {
+      INHOUSE_STATUS_TRACKS.filter(({ key }) => {
+        if (key === 'itad_serialization') return itadSerializationStatusSelected;
+        return activeInhouseTracks.has(key);
+      }).map(({ key, label }) => {
         const currentStatus = (order.current_statuses?.[key] ?? null) as ErpOrderStatus | null;
         const activity = inhouseStatusActivity[key] ?? null;
         const when = formatServicesSelectionUpdatedAt(activity?.updatedAt ?? null);
@@ -2614,7 +2636,7 @@ export function OrderInventoryDetailPanel({
             : null,
         };
       }),
-    [activeInhouseTracks, inhouseStatusActivity, order.current_statuses, order.id],
+    [activeInhouseTracks, inhouseStatusActivity, itadSerializationStatusSelected, order.current_statuses, order.id],
   );
 
   const inboundProcessingStage = useMemo(
@@ -2633,13 +2655,7 @@ export function OrderInventoryDetailPanel({
       setInboundProcessingStatusSaveError(sequenceError);
       return;
     }
-    if (stage === 'serialization_completed' && !roughSummaryLocked) {
-      if (!roughCanLock) {
-        setInboundProcessingStatusSaveError(
-          'Add at least one complete rough weight line (device type, count, and weight) before marking sorting complete.',
-        );
-        return;
-      }
+    if (stage === 'serialization_completed') {
       setInboundCompleteConfirmOpen(true);
       return;
     }
@@ -2648,17 +2664,7 @@ export function OrderInventoryDetailPanel({
 
   const confirmInboundSortingComplete = async () => {
     setInboundCompleteConfirmOpen(false);
-    setSavingInboundProcessingStatus(true);
-    setInboundProcessingStatusSaveError('');
-    try {
-      await lockRoughWeightAndCompleteSorting({ propagateError: true });
-    } catch (e) {
-      setInboundProcessingStatusSaveError(
-        e instanceof Error ? e.message : 'Unable to mark sorting complete.',
-      );
-    } finally {
-      setSavingInboundProcessingStatus(false);
-    }
+    await saveInboundAssetProcessingStatus('serialization_completed');
   };
 
   const saveInboundAssetProcessingStatus = async (stage: InboundAssetProcessingStage) => {
@@ -5220,7 +5226,7 @@ export function OrderInventoryDetailPanel({
           <div>
             <p className="label-mono">ITAD Processing Center</p>
             <p className="mt-1 text-[13px] text-muted">
-              Update Data Wipe, Physical Destruction, and Buyback for this order.
+              Update ITAD Serialization, Data Wipe, Physical Destruction, and Buyback for this order.
             </p>
           </div>
         </div>
@@ -5235,15 +5241,16 @@ export function OrderInventoryDetailPanel({
 
         {inhouseStatusRows.length === 0 ? (
           <div className="mt-4 rounded-xl border border-divider bg-subtle/50 px-4 py-3 text-[13px] leading-relaxed text-muted">
-            No ITAD processing center services apply to this order. Select Data Wipe, Physical Destruction, or Buyback in
+            No ITAD processing center services apply to this order. Select inbound asset processing (serial summary) or Data
+            Wipe, Physical Destruction, or Buyback in
             <span className="font-semibold text-fg"> Services </span>
             above to enable status tracking here.
           </div>
         ) : !serializationCompleted ? (
           <div className="mt-4 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-amber">
             {inboundIsSummaryOnly
-              ? 'Complete sorting below (lock rough weight). ITAD Processing Center status tracking unlocks once sorting is marked completed.'
-              : 'Lock the Summary Table below first. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
+              ? 'Mark sorting complete in the inbound stage above. Lock rough weight below when the estimate is final. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
+              : 'Mark sorting complete in the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
           </div>
         ) : null}
 
@@ -5408,8 +5415,8 @@ export function OrderInventoryDetailPanel({
               />
             ) : (
               <p className="mt-1 text-[12px] text-muted">
-                  Enter device lines, save, then lock rough weight to complete sorting. If needed, you can also complete
-                  sorting by locking the Summary Table below.
+                  Enter device lines and save. Mark sorting complete from the inbound stage above, or lock rough weight here
+                  when the estimate is final.
               </p>
             )}
             {showPushToMarketplace ? (
@@ -7358,12 +7365,12 @@ export function OrderInventoryDetailPanel({
             </p>
             <div id="inbound-complete-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
               <p>
-                The order will move to <span className="font-semibold text-primary">Sorting Complete</span> and rough
-                weight will be locked. Locked rough weight cannot be edited afterward.
+                The order will move to <span className="font-semibold text-primary">Sorting Complete</span>. Rough weight
+                stays editable until you lock it separately.
               </p>
               <p>
-                The summary table is not changed by this action. Lock the summary table separately when serialization
-                data is ready for ITAD processing.
+                The summary table is not changed by this action. Lock rough weight or the summary table when those
+                sections are ready for ITAD processing.
               </p>
             </div>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
@@ -7371,7 +7378,7 @@ export function OrderInventoryDetailPanel({
                 type="button"
                 className="btn-secondary px-4 py-2 text-sm"
                 onClick={() => setInboundCompleteConfirmOpen(false)}
-                disabled={isSavingRoughLock || savingInboundProcessingStatus}
+                disabled={savingInboundProcessingStatus}
               >
                 Cancel
               </button>
@@ -7379,9 +7386,9 @@ export function OrderInventoryDetailPanel({
                 type="button"
                 className="btn-primary px-4 py-2 text-sm"
                 onClick={() => void confirmInboundSortingComplete()}
-                disabled={isSavingRoughLock || savingInboundProcessingStatus}
+                disabled={savingInboundProcessingStatus}
               >
-                {isSavingRoughLock || savingInboundProcessingStatus ? 'Saving...' : 'Mark complete and lock rough weight'}
+                {savingInboundProcessingStatus ? 'Saving...' : 'Mark sorting complete'}
               </button>
             </div>
           </div>
@@ -7398,8 +7405,9 @@ export function OrderInventoryDetailPanel({
               Lock rough weight?
             </p>
             <p className="mt-2 text-sm text-secondary">
-              After locking, rough weight cannot be edited. The order will move to Sorting Complete and you can push it
-              to the marketplace. This order will not use the ITAD serialization queue.
+              After locking, rough weight cannot be edited. If sorting is not already complete, the order will move to
+              Sorting Complete. You can push to marketplace when ready. This order will not use the ITAD serialization
+              queue.
             </p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button

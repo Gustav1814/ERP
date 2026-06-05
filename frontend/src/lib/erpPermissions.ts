@@ -283,7 +283,7 @@ export function canUpdateAnyInboundProcessingStatus(permissions: string[]): bool
 /** Order detail ITAD track dropdown — leaf update permission or section edit. */
 export function canUpdateInhouseTrackStatus(
   permissions: string[],
-  track: 'data_wipe' | 'physical_destruction' | 'buyback',
+  track: 'itad_serialization' | 'data_wipe' | 'physical_destruction' | 'buyback',
 ): boolean {
   if (canEditOrderDetailSection(permissions, 'itad')) return true;
   const navId = itadServiceNavIdForService(track);

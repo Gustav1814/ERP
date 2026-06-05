@@ -2,7 +2,7 @@
 
 namespace App\Models\Crm;
 
-use App\Enums\ErpOrderStatus;
+use App\Casts\SafeErpOrderStatusCast;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -56,7 +56,7 @@ class ErpOrder extends Model
         'pickup_inbound_count' => 'integer',
         'pickup_total_weight_lbs' => 'float',
         'pickup_cost' => 'float',
-        'status' => ErpOrderStatus::class,
+        'status' => SafeErpOrderStatusCast::class,
         'statuses' => 'array',
         'current_statuses' => 'array',
         'start_date' => 'date:Y-m-d',

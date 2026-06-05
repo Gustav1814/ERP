@@ -1899,6 +1899,7 @@ class OrderIngestController extends Controller
             str_starts_with($status, 'data_wipe_') => 'itad.data_wipe.update',
             str_starts_with($status, 'physical_destruction_') => 'itad.physical_destruction.update',
             str_starts_with($status, 'buyback_') => 'itad.buyback.update',
+            str_starts_with($status, 'itad_serialization_') => 'itad.serialization.update',
             default => null,
         };
     }

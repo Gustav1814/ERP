@@ -47,6 +47,15 @@ function statusMatchesStage(service: InhouseService, stage: InhouseStage, actual
 }
 
 function orderMatchesItadSerializationQueue(row: InhouseOrderRow, stage: InhouseStage): boolean {
+  const current = normalizeErpOrderCurrentStatuses(row.current_statuses, row.statuses ?? row.status);
+  if (current.serialization !== 'serialization_completed') return false;
+  if (!orderHasSerializationServicesSelected(row)) return false;
+
+  const explicit = current.itad_serialization;
+  if (explicit) {
+    return statusMatchesStage('itad_serialization', stage, explicit);
+  }
+
   const derived = itadSerializationStageFromOrder(row);
   return derived === stage;
 }

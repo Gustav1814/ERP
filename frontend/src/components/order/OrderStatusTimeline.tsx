@@ -139,13 +139,17 @@ function buildTimelineSteps(
     const itadStage = itadSerializationStageFromOrder(itadWorkflowOrder);
     const activeItad = itadSerializationProgressIndex(itadStage, sortingComplete);
     const summaryAudit = parseSummaryTableAudit(inventoryDetailFromOrder(itadWorkflowOrder));
+    const itadSerializationActivity = activityForTrack(activity, 'itad_serialization');
+    const explicitItadStatus = currentStatuses?.itad_serialization;
+    const useExplicitItadActivity = !!explicitItadStatus;
 
     let stepNum = steps.length;
     INHOUSE_SERVICE_SUB_STAGES.forEach((subTitle, subIndex) => {
       const phase = activeItad < 0 ? 'pending' : phaseForIndex(subIndex, activeItad);
       const showMeta = phase === 'completed' || phase === 'in_progress';
       stepNum += 1;
-      const useSummaryLockMeta = phase === 'completed' && summaryAudit.lockedAt;
+      const useSummaryLockMeta =
+        phase === 'completed' && summaryAudit.lockedAt && !useExplicitItadActivity;
       steps.push({
         id: `itad-serialization-${subIndex}`,
         stepLabel: `Step ${stepNum}`,
@@ -154,15 +158,19 @@ function buildTimelineSteps(
         sectionLabel: subIndex === 0 ? 'ITAD Serialization' : null,
         date: showMeta
           ? formatTimelineDate(
-              useSummaryLockMeta
-                ? summaryAudit.lockedAt
-                : serializationActivity?.updatedAt ?? null,
+              useExplicitItadActivity && itadSerializationActivity?.updatedAt
+                ? itadSerializationActivity.updatedAt
+                : useSummaryLockMeta
+                  ? summaryAudit.lockedAt
+                  : serializationActivity?.updatedAt ?? null,
             )
           : null,
         who: showMeta
-          ? useSummaryLockMeta
-            ? summaryAudit.lockedByName?.trim() || null
-            : serializationActivity?.updatedByName?.trim() || null
+          ? useExplicitItadActivity && itadSerializationActivity?.updatedByName
+            ? itadSerializationActivity.updatedByName.trim() || null
+            : useSummaryLockMeta
+              ? summaryAudit.lockedByName?.trim() || null
+              : serializationActivity?.updatedByName?.trim() || null
           : null,
       });
     });

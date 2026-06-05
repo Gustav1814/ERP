@@ -5,10 +5,12 @@ import {
   normalizeErpOrderStatuses,
 } from './erpOrderStatus';
 import { tracksForServices, type InhouseStatusTrack } from './inhouseServiceTracks';
+import { inboundProcessingIsSummaryOnly, normalizeSerializationServices } from './serializationServices';
 
 export const ERP_ORDER_WORKFLOW_TRACKS = [
   'scheduled',
   'serialization',
+  'itad_serialization',
   'data_wipe',
   'physical_destruction',
   'buyback',
@@ -96,10 +98,18 @@ const INHOUSE_STATUS_TRACKS: InhouseStatusTrack[] = [
   'buyback',
 ];
 
+function requiresItadSerializationWorkflow(
+  crmPayloadJson?: Record<string, unknown> | null,
+): boolean {
+  const serializationServices = normalizeSerializationServices(crmPayloadJson ?? null);
+  return serializationServices.length > 0 && !inboundProcessingIsSummaryOnly(serializationServices);
+}
+
 /** Drop inhouse workflow statuses that do not match the order's selected CRM services. */
 export function filterCurrentStatusesBySelectedServices(
   current: ErpOrderCurrentStatuses,
   services: string[],
+  crmPayloadJson?: Record<string, unknown> | null,
 ): ErpOrderCurrentStatuses {
   const allowed = tracksForServices(services);
   const out: ErpOrderCurrentStatuses = { ...current };
@@ -107,6 +117,9 @@ export function filterCurrentStatusesBySelectedServices(
     if (!allowed.has(track)) {
       delete out[track];
     }
+  }
+  if (!requiresItadSerializationWorkflow(crmPayloadJson)) {
+    delete out.itad_serialization;
   }
   return out;
 }

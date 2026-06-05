@@ -97,6 +97,7 @@ function buildOrderRow(order: any, company: any): OrderRow {
   const currentStatuses = filterCurrentStatusesBySelectedServices(
     normalizeErpOrderCurrentStatuses(order?.current_statuses, order?.statuses ?? order?.status),
     serviceLabels,
+    order?.crm_payload_json ?? null,
   );
   const statuses = flattenErpOrderCurrentStatuses(currentStatuses);
   return {
@@ -886,7 +887,9 @@ export default function OrdersPage({
     }
     return (
       <Card className="space-y-3">
-        <p className="text-sm text-muted">{orderDetailError || 'Unable to load order detail.'}</p>
+        <p className="text-sm text-muted whitespace-pre-wrap break-words">
+          {orderDetailError || 'Unable to load order detail.'}
+        </p>
         <button
           type="button"
           onClick={() => {

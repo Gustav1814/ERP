@@ -35,6 +35,7 @@ export function hydrateCompany(company: any): Company {
       const currentStatuses = filterCurrentStatusesBySelectedServices(
         normalizeErpOrderCurrentStatuses(order?.current_statuses, order?.statuses ?? order?.status),
         serviceLabels,
+        crm_payload_json,
       );
       const statuses = flattenErpOrderCurrentStatuses(currentStatuses);
 

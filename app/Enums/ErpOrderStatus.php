@@ -20,6 +20,10 @@ enum ErpOrderStatus: string
     case BuybackPending = 'buyback_pending';
     case BuybackInProgress = 'buyback_in_progress';
     case BuybackCompleted = 'buyback_completed';
+    case ItadSerializationScheduled = 'itad_serialization_scheduled';
+    case ItadSerializationPending = 'itad_serialization_pending';
+    case ItadSerializationInProgress = 'itad_serialization_in_progress';
+    case ItadSerializationCompleted = 'itad_serialization_completed';
 
     public static function values(): array
     {

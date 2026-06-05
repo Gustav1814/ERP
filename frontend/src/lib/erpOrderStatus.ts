@@ -15,6 +15,10 @@ export const ERP_ORDER_STATUSES = [
   'buyback_pending',
   'buyback_in_progress',
   'buyback_completed',
+  'itad_serialization_scheduled',
+  'itad_serialization_pending',
+  'itad_serialization_in_progress',
+  'itad_serialization_completed',
 ] as const;
 
 export type ErpOrderStatus = (typeof ERP_ORDER_STATUSES)[number];

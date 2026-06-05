@@ -1,16 +1,16 @@
 import { normalizeManualServices } from './crmManualServices';
 import { normalizeErpOrderCurrentStatuses } from './erpOrderCurrentStatuses';
 import type { ErpOrderStatus } from './erpOrderStatus';
-import { tracksForServices } from './inhouseServiceTracks';
 import type { InhouseStage } from './inhouseNav';
 import {
   inboundProcessingIsSummaryOnly,
   normalizeSerializationServices,
 } from './serializationServices';
+import { tracksForServices } from './inhouseServiceTracks';
 import { isSummaryTableLocked, summaryTableHasContent } from './summaryTableAudit';
 
 export type ItadSerializationOrderRow = {
-  current_statuses?: { serialization?: ErpOrderStatus } | null;
+  current_statuses?: { serialization?: ErpOrderStatus; itad_serialization?: ErpOrderStatus } | null;
   statuses?: ErpOrderStatus[];
   status?: ErpOrderStatus;
   crm_payload_json?: Record<string, unknown> | null;
@@ -38,9 +38,24 @@ export function orderRequiresItadSerializationWorkflow(row: ItadSerializationOrd
   return !inboundProcessingIsSummaryOnly(serializationServices);
 }
 
+function itadSerializationStageFromExplicitStatus(status: ErpOrderStatus | undefined): InhouseStage | null {
+  if (!status) return null;
+  if (status.endsWith('_completed')) return 'completed';
+  if (status.endsWith('_in_progress')) return 'in_progress';
+  if (status.endsWith('_scheduled') || status.endsWith('_pending')) return 'scheduled';
+  return null;
+}
+
+function itadSerializationStageFromSummaryTable(row: ItadSerializationOrderRow): InhouseStage | null {
+  const inventoryDetail = inventoryDetailFromOrder(row);
+  if (isSummaryTableLocked(inventoryDetail)) return 'completed';
+  if (summaryTableHasContent(inventoryDetail)) return 'in_progress';
+  return 'scheduled';
+}
+
 /**
- * ITAD serialization queue stage from summary table state (after inbound sorting is complete).
- * Returns null when the order is not in the ITAD serialization workflow.
+ * ITAD serialization queue stage (after inbound sorting is complete).
+ * Prefers explicit `current_statuses.itad_serialization`; falls back to summary table state.
  */
 export function itadSerializationStageFromOrder(row: ItadSerializationOrderRow): InhouseStage | null {
   if (!orderRequiresItadSerializationWorkflow(row)) return null;
@@ -48,10 +63,10 @@ export function itadSerializationStageFromOrder(row: ItadSerializationOrderRow):
   const current = normalizeErpOrderCurrentStatuses(row.current_statuses, row.statuses ?? row.status);
   if (current.serialization !== 'serialization_completed') return null;
 
-  const inventoryDetail = inventoryDetailFromOrder(row);
-  if (isSummaryTableLocked(inventoryDetail)) return 'completed';
-  if (summaryTableHasContent(inventoryDetail)) return 'in_progress';
-  return 'scheduled';
+  const explicit = itadSerializationStageFromExplicitStatus(current.itad_serialization);
+  if (explicit) return explicit;
+
+  return itadSerializationStageFromSummaryTable(row);
 }
 
 /** Timeline sub-step index for ITAD serialization (pending → in progress → completed). */
@@ -71,20 +86,26 @@ function trackIsCompleted(status: ErpOrderStatus | undefined): boolean {
 
 /** Selected Data Wipe / Physical Destruction / Buyback tracks are all completed. */
 export function orderInhouseCrmTracksCompletedForMarketplace(row: ItadSerializationOrderRow): boolean {
-  const tracks = tracksForServices(resolveOrderServiceLabels(row));
-  if (tracks.size === 0) return true;
+  const allowed = tracksForServices(resolveOrderServiceLabels(row));
+  if (allowed.size === 0) return true;
 
   const current = normalizeErpOrderCurrentStatuses(row.current_statuses, row.statuses ?? row.status);
-  for (const track of tracks) {
+  for (const track of allowed) {
     if (!trackIsCompleted(current[track])) return false;
   }
   return true;
 }
 
-/** Summary table locked and inbound sorting complete. */
-export function orderItadSerializationTableComplete(row: ItadSerializationOrderRow): boolean {
+/** Explicit ITAD serialization completed, or legacy summary table locked after inbound sorting complete. */
+export function orderItadSerializationWorkflowComplete(row: ItadSerializationOrderRow): boolean {
   if (!orderRequiresItadSerializationWorkflow(row)) return false;
   const current = normalizeErpOrderCurrentStatuses(row.current_statuses, row.statuses ?? row.status);
   if (current.serialization !== 'serialization_completed') return false;
+  if (trackIsCompleted(current.itad_serialization)) return true;
   return isSummaryTableLocked(inventoryDetailFromOrder(row));
+}
+
+/** @deprecated Use orderItadSerializationWorkflowComplete */
+export function orderItadSerializationTableComplete(row: ItadSerializationOrderRow): boolean {
+  return orderItadSerializationWorkflowComplete(row);
 }

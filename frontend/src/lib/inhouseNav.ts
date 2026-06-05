@@ -30,7 +30,10 @@ export function inhouseStageLabel(stage: InhouseStage): string {
 }
 
 export function inhouseStatusFor(service: InhouseService, stage: InhouseStage): ErpOrderStatus | null {
-  if (service === 'itad_serialization') return null;
+  if (service === 'itad_serialization') {
+    if (stage === 'scheduled') return 'itad_serialization_pending';
+    return `itad_serialization_${stage}` as ErpOrderStatus;
+  }
   return `${service}_${stage}` as ErpOrderStatus;
 }
 
@@ -167,7 +170,6 @@ export function isInhouseSidebarNavId(navId: string | undefined): boolean {
 }
 
 export function inhouseTrackForService(service: InhouseService): ErpOrderWorkflowTrack {
-  if (service === 'itad_serialization') return 'serialization';
   return service;
 }
 

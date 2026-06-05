@@ -1224,6 +1224,10 @@ select.erp-select:disabled {
   --indicator-color: var(--emerald);
 }
 
+.inhouse-service-card__indicator--itad-serialization {
+  --indicator-color: var(--accent);
+}
+
 .inhouse-service-card__indicator[data-stage='completed'] {
   background: var(--indicator-color);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--indicator-color) 22%, transparent);

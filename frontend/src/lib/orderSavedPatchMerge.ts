@@ -52,9 +52,14 @@ function normalizeCurrentForOrder(
   patch: OrderSavedPatch,
   raw: ErpOrderCurrentStatuses,
 ): ErpOrderCurrentStatuses {
+  const payload =
+    patch.crm_payload_json && typeof patch.crm_payload_json === 'object'
+      ? patch.crm_payload_json
+      : order.crm_payload_json;
   return filterCurrentStatusesBySelectedServices(
     normalizeErpOrderCurrentStatuses(raw, patch.statuses ?? patch.status ?? order.status),
     serviceLabelsForOrder(order, patch),
+    payload ?? null,
   );
 }
 

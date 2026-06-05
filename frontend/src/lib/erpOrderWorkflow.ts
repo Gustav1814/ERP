@@ -5,11 +5,11 @@ import {
 } from './erpOrderCurrentStatuses';
 import {
   orderInhouseCrmTracksCompletedForMarketplace,
+  orderItadSerializationWorkflowComplete,
   orderRequiresItadSerializationWorkflow,
   resolveOrderServiceLabels,
 } from './itadSerializationWorkflow';
-import { isSummaryTableLocked } from './summaryTableAudit';
-import { normalizeSerializationServices, inboundProcessingIsSummaryOnly } from './serializationServices';
+import { inboundProcessingIsSummaryOnly, normalizeSerializationServices } from './serializationServices';
 import { tracksForServices } from './inhouseServiceTracks';
 import type { ErpOrderStatus } from './erpOrderStatus';
 
@@ -23,10 +23,12 @@ function trackIsCompleted(status: ErpOrderStatus | undefined): boolean {
 export function orderAllWorkflowStatusesCompleted(
   currentStatuses: ErpOrderCurrentStatuses | null | undefined,
   services: string[],
+  crmPayloadJson?: Record<string, unknown> | null,
 ): boolean {
   const filtered = filterCurrentStatusesBySelectedServices(
     currentStatuses ?? {},
     services,
+    crmPayloadJson,
   );
   if (filtered.serialization !== 'serialization_completed') {
     return false;
@@ -34,6 +36,11 @@ export function orderAllWorkflowStatusesCompleted(
   const tracks = tracksForServices(services);
   for (const track of tracks) {
     if (!trackIsCompleted(filtered[track])) {
+      return false;
+    }
+  }
+  if (orderRequiresItadSerializationWorkflow({ services, crm_payload_json: crmPayloadJson })) {
+    if (!trackIsCompleted(filtered.itad_serialization)) {
       return false;
     }
   }
@@ -73,10 +80,7 @@ export function orderMarketplaceReadyFromOrder(order: {
   }
 
   if (orderRequiresItadSerializationWorkflow(enriched)) {
-    const detail = enriched.crm_payload_json?.inventory_detail;
-    const inventoryDetail =
-      detail && typeof detail === 'object' ? (detail as Record<string, unknown>) : undefined;
-    return isSummaryTableLocked(inventoryDetail);
+    return orderItadSerializationWorkflowComplete(enriched);
   }
 
   return true;
@@ -103,5 +107,5 @@ export function orderAllWorkflowStatusesCompletedFromOrder(order: {
     order.current_statuses,
     order.statuses ?? order.status,
   );
-  return orderAllWorkflowStatusesCompleted(current, services);
+  return orderAllWorkflowStatusesCompleted(current, services, payload ?? null);
 }
