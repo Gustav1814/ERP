@@ -108,13 +108,14 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::post('/orders/{order}/pickup-photos', [OrderIngestController::class, 'uploadPickupPhotos']);
         Route::delete('/orders/{order}/pickup-photos/{photoIndex}', [OrderIngestController::class, 'deletePickupPhoto'])
             ->whereNumber('photoIndex');
+    });
+    Route::prefix('v1/crm')->group(function () {
         Route::post('/orders/{order}/summary-row-photos/presign', [OrderIngestController::class, 'presignSummaryRowPhotoUploads']);
         Route::post('/orders/{order}/summary-row-photos/register', [OrderIngestController::class, 'registerSummaryRowPhotos']);
         Route::post('/orders/{order}/summary-row-photos', [OrderIngestController::class, 'uploadSummaryRowPhotos']);
         Route::delete('/orders/{order}/summary-row-photos/{photoIndex}', [OrderIngestController::class, 'deleteSummaryRowPhoto'])
             ->whereNumber('photoIndex');
     });
-
     // Read-only catalog data used across order detail (not limited to Settings page access).
     Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
     Route::get('/settings/marketplace-pk-statuses', [MarketplacePkStatusOptionController::class, 'index']);
