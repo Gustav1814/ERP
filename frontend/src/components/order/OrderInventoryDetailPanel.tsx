@@ -838,6 +838,8 @@ export function OrderInventoryDetailPanel({
     'data_wipe_calendar',
     'hdd_model',
     'hdd_serial_number',
+    'secondary_hdd_model',
+    'secondary_hdd_serial_number',
     'next_step',
   ];
   const payload = ((order as ErpOrder & { crm_payload_json?: any }).crm_payload_json ?? {}) as Record<string, any>;
@@ -864,6 +866,8 @@ export function OrderInventoryDetailPanel({
     data_wipe_calendar: string;
     hdd_model: string;
     hdd_serial_number: string;
+    secondary_hdd_model: string;
+    secondary_hdd_serial_number: string;
     next_step: string;
     pk_status?: string;
     pk_date?: string;
@@ -927,6 +931,8 @@ export function OrderInventoryDetailPanel({
     data_wipe_calendar: normalizeWipeCalendarValue(String(summary.data_wipe_calendar ?? '')),
     hdd_model: String(summary.hdd_model ?? '').trim(),
     hdd_serial_number: String(summary.hdd_serial_number ?? '').trim(),
+    secondary_hdd_model: String(summary.secondary_hdd_model ?? '').trim(),
+    secondary_hdd_serial_number: String(summary.secondary_hdd_serial_number ?? '').trim(),
     next_step: String(summary.next_step ?? '').trim(),
     pk_status: normalizeMarketplacePkStatus(summary.pk_status, crm.marketplacePkStatusNames),
     pk_date: String(summary.pk_date ?? '').trim(),
@@ -1294,6 +1300,7 @@ export function OrderInventoryDetailPanel({
       '',
       '',
       '',
+      '',
     ];
     const csv = `${csvTemplateHeaders.join(',')}\n${sampleLine.join(',')}\n`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1343,6 +1350,8 @@ export function OrderInventoryDetailPanel({
           data_wipe_calendar: row.data_wipe_calendar,
           hdd_model: row.hdd_model,
           hdd_serial_number: row.hdd_serial_number,
+          secondary_hdd_model: row.secondary_hdd_model,
+          secondary_hdd_serial_number: row.secondary_hdd_serial_number,
           next_step: row.next_step,
         })),
       }));
@@ -6315,6 +6324,24 @@ export function OrderInventoryDetailPanel({
                       readOnly={isMarketplaceView}
                     />
                   ) : null}
+                  {isSummaryColumnVisible('secondary_hdd_model') ? (
+                    <SortableSummaryTh
+                      columnId="secondary_hdd_model"
+                      label="Secondary HDD Model"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('secondary_hdd_serial_number') ? (
+                    <SortableSummaryTh
+                      columnId="secondary_hdd_serial_number"
+                      label="Secondary HDD Serial"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
+                    />
+                  ) : null}
                   {isSummaryColumnVisible('next_step') ? (
                     <SortableSummaryTh
                       columnId="next_step"
@@ -6816,6 +6843,40 @@ export function OrderInventoryDetailPanel({
                           )}
                         </Td>
                       ) : null}
+                      {isSummaryColumnVisible('secondary_hdd_model') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[130px]"
+                              value={s.secondary_hdd_model}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                  secondary_hdd_model: e.target.value,
+                                })
+                              }
+                            />
+                          ) : (
+                            s.secondary_hdd_model || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('secondary_hdd_serial_number') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[130px]"
+                              value={s.secondary_hdd_serial_number}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                  secondary_hdd_serial_number: e.target.value,
+                                })
+                              }
+                            />
+                          ) : (
+                            s.secondary_hdd_serial_number || '—'
+                          )}
+                        </Td>
+                      ) : null}
                       {isSummaryColumnVisible('next_step') ? (
                         <Td>
                           {isEditing ? (
@@ -7060,6 +7121,8 @@ export function OrderInventoryDetailPanel({
               />
               <SummaryRowReadOnlyField label="HDD Model" value={summaryRowModalDraft.hdd_model} />
               <SummaryRowReadOnlyField label="HDD Serial" value={summaryRowModalDraft.hdd_serial_number} />
+              <SummaryRowReadOnlyField label="Secondary HDD Model" value={summaryRowModalDraft.secondary_hdd_model} />
+              <SummaryRowReadOnlyField label="Secondary HDD Serial" value={summaryRowModalDraft.secondary_hdd_serial_number} />
               <SummaryRowReadOnlyField label="Next Step" value={summaryRowModalDraft.next_step} className="sm:col-span-2" />
               <SummaryRowReadOnlyField label="Notes" value={summaryRowModalDraft.notes} className="sm:col-span-2 lg:col-span-3" />
             </div>
@@ -7212,6 +7275,16 @@ export function OrderInventoryDetailPanel({
             <label className="block">
               <span className="label-mono">HDD Serial</span>
               <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.hdd_serial_number} onChange={(event) => patchSummaryRowModalDraft({ hdd_serial_number: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Secondary HDD Model</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.secondary_hdd_model} onChange={(event) => patchSummaryRowModalDraft({ secondary_hdd_model: event.target.value })} />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Secondary HDD Serial</span>
+              <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.secondary_hdd_serial_number} onChange={(event) => patchSummaryRowModalDraft({ secondary_hdd_serial_number: event.target.value })} />
             </label>
 
             <label className="block">

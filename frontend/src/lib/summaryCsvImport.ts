@@ -24,6 +24,8 @@ export type SummaryCsvImportRow = {
   data_wipe_calendar: string;
   hdd_model: string;
   hdd_serial_number: string;
+  secondary_hdd_model: string;
+  secondary_hdd_serial_number: string;
   next_step: string;
 };
 
@@ -276,6 +278,22 @@ function mapAikenRow(
     'storage 1 serial',
     'storage serial 1',
   ]);
+  const storageType2 = getCell(columns, headerIndex, [
+    'storage type 2',
+    'storage2type',
+    'storage 2 type',
+  ]);
+  const storageSize2 = getCell(columns, headerIndex, [
+    'storage size 2',
+    'storage2size',
+    'storage 2 size',
+  ]);
+  const storageSerial2 = getCell(columns, headerIndex, [
+    'storage serial 2',
+    'storage2serial',
+    'storage 2 serial',
+    'storage serial 2',
+  ]);
 
   const processorParts: string[] = [processorBase];
   if (procSpeed) {
@@ -329,6 +347,8 @@ function mapAikenRow(
     data_wipe_calendar: normalizeWipeCalendarValue(erasureTimestamp),
     hdd_model: hddModel,
     hdd_serial_number: storageSerial1,
+    secondary_hdd_model: secondaryHddModel,
+    secondary_hdd_serial_number: storageSerial2,
     next_step: '',
   };
 }
@@ -404,6 +424,16 @@ function mapErpRow(
       'hdd_serial_number',
       'hdd serial',
       'storage serial 1',
+    ]),
+    secondary_hdd_model: getCell(columns, headerIndex, [
+      'secondary_hdd_model',
+      'secondary hdd model',
+      'storage type 2',
+    ]),
+    secondary_hdd_serial_number: getCell(columns, headerIndex, [
+      'secondary_hdd_serial_number',
+      'secondary hdd serial',
+      'storage serial 2',
     ]),
     next_step: getCell(columns, headerIndex, ['next_step', 'next step']),
   };

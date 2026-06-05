@@ -18,6 +18,8 @@ export type SummaryColumnId =
   | 'data_wipe_calendar'
   | 'hdd_model'
   | 'hdd_serial_number'
+  | 'secondary_hdd_model'
+  | 'secondary_hdd_serial_number'
   | 'next_step'
   | 'notes';
 
@@ -51,6 +53,8 @@ export type SummaryRowSortSource = {
     data_wipe_calendar: string;
     hdd_model: string;
     hdd_serial_number: string;
+    secondary_hdd_model: string;
+    secondary_hdd_serial_number: string;
     next_step: string;
   };
 };
@@ -79,6 +83,8 @@ export const SUMMARY_TABLE_COLUMNS: {
   { id: 'data_wipe_calendar', label: 'Wipe Date', defaultVisible: true },
   { id: 'hdd_model', label: 'HDD Model', defaultVisible: true },
   { id: 'hdd_serial_number', label: 'HDD Serial', defaultVisible: true },
+  { id: 'secondary_hdd_model', label: 'Secondary HDD Model', defaultVisible: true },
+  { id: 'secondary_hdd_serial_number', label: 'Secondary HDD Serial', defaultVisible: true },
   { id: 'next_step', label: 'Next Step', defaultVisible: true },
   { id: 'notes', label: 'Notes', defaultVisible: true },
 ];
@@ -196,6 +202,10 @@ export function summaryCellSortValue(row: SummaryRowSortSource, columnId: Summar
       return sortableText(s.hdd_model);
     case 'hdd_serial_number':
       return sortableText(s.hdd_serial_number);
+    case 'secondary_hdd_model':
+      return sortableText(s.secondary_hdd_model);
+    case 'secondary_hdd_serial_number':
+      return sortableText(s.secondary_hdd_serial_number);
     case 'next_step':
       return sortableText(s.next_step);
     case 'notes':
