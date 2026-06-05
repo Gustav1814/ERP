@@ -143,6 +143,17 @@ export function orderDetailAccess(permissions: string[]) {
   return { view, edit };
 }
 
+/** Summary-row device photos — not gated on summary table edit or lock (Dock Staff, viewers). */
+export function canUploadSummaryRowPictures(permissions: string[], isMarketplaceView: boolean): boolean {
+  if (isMarketplaceView) return false;
+  return (
+    canViewOrderDetailSection(permissions, 'summary_table') ||
+    canViewAnyInboundPage(permissions) ||
+    canEditOrderDetailSection(permissions, 'inbound') ||
+    permissions.includes(ERP_NAV_PERMISSIONS.ordersView)
+  );
+}
+
 /**
  * Per-leaf sidebar page permissions: each queue / ITAD page has its own view + update-status pair.
  * `navId` matches the sidebar nav identifiers used in App.jsx and the queue/inhouse nav helpers.

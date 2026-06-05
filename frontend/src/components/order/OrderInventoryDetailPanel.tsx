@@ -81,6 +81,7 @@ import {
   canUpdateInboundProcessingStage,
   canUpdateInhouseTrackStatus,
   canUpdateStatus,
+  canUploadSummaryRowPictures,
   ERP_NAV_PERMISSIONS,
   orderDetailAccess,
   readStoredIsSuperAdmin,
@@ -7367,7 +7368,7 @@ export function OrderInventoryDetailPanel({
             serialNumber={summary.serial_number}
             orderIdRef={summary.order_id}
             pictures={normalizeSummaryRowPhotos(summary.pictures)}
-            canEdit={canEditSummaryTableSection && !summaryLockedForEdit && !isMarketplaceView}
+            canEdit={canUploadSummaryRowPictures(storedPermissions, isMarketplaceView)}
             onPicturesSaved={(nextPictures, patch) => {
               patchDeviceSummary(summaryPicturesModal.deviceId, summaryPicturesModal.summaryIdx, {
                 pictures: nextPictures,
