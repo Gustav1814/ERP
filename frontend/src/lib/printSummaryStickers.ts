@@ -1,4 +1,10 @@
 import QRCode from 'qrcode';
+import {
+  getDtpWebApi,
+  printBitmapViaDtpWeb,
+  printOrderIdsViaDtpWeb,
+  resolveLabelPrinter,
+} from '@/src/lib/summaryStickerDtpweb';
 
 /**
  * Physical label size — LabelIT "Basic QR" (48 × 24 mm).
@@ -157,8 +163,8 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Browser-print fallback bitmap (48 × 24 mm). */
-async function renderStickerBitmap(orderId: string): Promise<string> {
+/** Browser / DTPWeb bitmap fallback (48 × 24 mm). */
+export async function renderStickerBitmap(orderId: string): Promise<string> {
   const qrDataUrl = await QRCode.toDataURL(orderId, {
     errorCorrectionLevel: 'M',
     margin: 0,
@@ -178,7 +184,7 @@ async function renderStickerBitmap(orderId: string): Promise<string> {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, STICKER_WIDTH_PX, STICKER_HEIGHT_PX);
 
-  const qrX = Math.round((STICKER_WIDTH_PX - QR_WIDTH_PX) / 2);
+  const qrX = mmToPx(15);
   const qrY = mmToPx(2);
   ctx.drawImage(qrImg, qrX, qrY, QR_WIDTH_PX, QR_HEIGHT_PX);
 
@@ -311,8 +317,8 @@ async function printViaBrowser(orderIds: string[]): Promise<void> {
 }
 
 /**
- * Print summary stickers: DTPWeb native print (LabelIT / Netum path) when the print
- * assistant is installed, otherwise browser print dialog.
+ * Print the first summary-table order ID directly to the label printer (DTPWeb / Netum).
+ * No browser preview or print dialog.
  */
 export async function printSummaryTableStickers(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
@@ -324,28 +330,31 @@ export async function printSummaryTableStickers(
     return;
   }
 
-  let dtpUnavailable = false;
-  try {
-    const { printOrderIdsViaDtpWeb } = await import('@/src/lib/summaryStickerDtpweb');
-    const dtpResult = await printOrderIdsViaDtpWeb(ids);
-    if (dtpResult.ok) {
-      return;
-    }
-    // Assistant missing → silently use the browser print fallback.
-    if (dtpResult.error === 'dtpweb_unavailable') {
-      dtpUnavailable = true;
-    } else {
-      // Assistant present but printing failed — report it rather than printing a bad page.
-      window.alert(stickerDtpErrorMessage(dtpResult, ids.length));
-      return;
-    }
-  } catch {
-    dtpUnavailable = true;
+  const orderId = ids[0];
+  const api = getDtpWebApi();
+
+  // 1) LabelIT vector path (named printer → draw2DQRCode → commitJob).
+  const vectorResult = await printOrderIdsViaDtpWeb(api, [orderId]);
+  if (vectorResult.ok) {
+    return;
   }
 
-  if (dtpUnavailable) {
-    await printViaBrowser(ids);
+  // 2) DTPWeb bitmap path (printImage with printer name).
+  if (vectorResult.error !== 'dtpweb_unavailable' && vectorResult.error !== 'no_printer_found') {
+    try {
+      const resolved = await resolveLabelPrinter(api);
+      if (resolved.printer) {
+        const bitmap = await renderStickerBitmap(orderId);
+        if (await printBitmapViaDtpWeb(api, resolved.printer, bitmap)) {
+          return;
+        }
+      }
+    } catch {
+      // fall through to error message
+    }
   }
+
+  window.alert(stickerDtpErrorMessage(vectorResult, 1));
 }
 
 function stickerDtpErrorMessage(
@@ -356,12 +365,24 @@ function stickerDtpErrorMessage(
   if (result.printed > 0) {
     return `Printed ${result.printed} of ${total} sticker(s), then stopped (${reason}).`;
   }
+  if (reason === 'dtpweb_unavailable') {
+    return (
+      'DTPWeb print assistant is not responding. On Windows, reinstall/start the Netum label printer driver (it includes the print assistant). ' +
+      'LabelIT uses the same assistant — if LabelIT prints, restart the assistant from the system tray and try again.'
+    );
+  }
   if (reason === 'no_printer_found') {
-    return 'No label printer was found by the print assistant. Connect the printer, make sure it is powered on, then try again.';
+    return (
+      'No label printer was detected. Connect the Netum printer, set it as the default printer in Windows, then try again.'
+    );
+  }
+  if (reason.startsWith('label_failed')) {
+    const id = reason.split(':')[1] ?? '';
+    return `Could not print sticker${id ? ` for ${id}` : ''}. Confirm the label printer is on and set as default in Windows, then try again.`;
   }
   if (reason.startsWith('printer_open_failed')) {
     const name = reason.split(':')[1] ?? '';
-    return `Could not open the label printer${name ? ` "${name}"` : ''}. Check it is online and not in use, then try again.`;
+    return `Could not open label printer${name ? ` "${name}"` : ''}. Check it is online and not busy, then try again.`;
   }
-  return `Could not print stickers via the print assistant (${reason}). Try again, or reopen the DTPWeb assistant.`;
+  return `Could not print sticker via the print assistant (${reason}).`;
 }

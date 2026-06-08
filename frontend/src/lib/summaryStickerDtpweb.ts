@@ -1,80 +1,106 @@
 import {
   DTPWeb,
+  LPA_AutoReturnMode,
   LPA_FontStyle,
   LPA_ItemAlignment,
   LPA_Result,
   type LPA_DeviceInfo,
-  type PrintJobResults,
 } from 'dtpweb';
 
 /** LabelIT "Basic QR" single-line label (48 × 24 mm). */
-const LABEL_WIDTH_MM = 48;
-const LABEL_HEIGHT_MM = 24;
-/** QR is square — only width is honoured by the SDK (height follows width). */
-const QR_SIZE_MM = 16;
-const QR_X_MM = (LABEL_WIDTH_MM - QR_SIZE_MM) / 2;
-const QR_Y_MM = 1.5;
-const TEXT_Y_MM = QR_Y_MM + QR_SIZE_MM + 0.5;
-const TEXT_FONT_MM = 4;
+export const LABEL_WIDTH_MM = 48;
+export const LABEL_HEIGHT_MM = 24;
+
+const LABEL_PRINTER_RE =
+  /netum|label|dp[\s-]?23|thermal|barcode|sticker|qr|zebra|gprinter|xprinter|weida|wei da/i;
 
 export type DtpWebPrintResult = {
   ok: boolean;
   printed: number;
-  /** Stable reason code; `dtpweb_unavailable` means the assistant is not installed. */
   error?: string;
 };
 
-export async function getDtpWebApi(): Promise<DTPWeb | null> {
+export function getDtpWebApi(): DTPWeb {
+  return DTPWeb.getInstance();
+}
+
+export function probeDtpWebAssistant(timeoutMs = 8000): Promise<boolean> {
   return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve(false), timeoutMs);
     try {
-      DTPWeb.checkServer((resp, api) => {
-        if (resp?.statusCode === LPA_Result.OK && api) {
-          resolve(api);
-        } else {
-          resolve(null);
-        }
+      DTPWeb.checkServer((resp) => {
+        window.clearTimeout(timer);
+        resolve(resp?.statusCode === LPA_Result.OK);
       });
     } catch {
-      resolve(null);
+      window.clearTimeout(timer);
+      resolve(false);
     }
   });
 }
 
+function printerLabel(device: LPA_DeviceInfo): string {
+  return String(device.name ?? device.printerName ?? device.deviceName ?? '').trim();
+}
+
 function getPrintersAsync(api: DTPWeb): Promise<LPA_DeviceInfo[]> {
   return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve([]), 8000);
     try {
-      // Include non-DothanTech printers (Netum / DP23) and offline-but-installed ones.
-      const list = api.getPrinters(
+      api.getPrinters(
         { onlyLocal: true, onlyOnline: false, onlySupported: false },
-        (devices) => resolve(Array.isArray(devices) ? devices : []),
+        (devices) => {
+          window.clearTimeout(timer);
+          resolve(Array.isArray(devices) ? devices : []);
+        },
       );
-      // Some builds also return synchronously; resolve immediately if populated.
-      if (Array.isArray(list) && list.length > 0) {
-        resolve(list);
-      }
     } catch {
+      window.clearTimeout(timer);
       resolve([]);
     }
   });
 }
 
-function pickLabelPrinter(printers: LPA_DeviceInfo[]): LPA_DeviceInfo | null {
-  if (printers.length === 0) return null;
-  const named = printers.filter((p) => (p.name ?? p.printerName ?? '').trim() !== '');
-  const pool = named.length > 0 ? named : printers;
-  const online = pool.filter((p) => p.isOnline !== false);
-  const candidates = online.length > 0 ? online : pool;
-  const labelLike = candidates.find((p) => {
-    const name = `${p.name ?? ''} ${p.printerName ?? ''} ${p.deviceName ?? ''} ${p.deviceFactory ?? ''}`.toLowerCase();
-    return /netum|label|dp[\s-]?23|thermal|barcode|sticker|qr|zebra|gprinter|xprinter/.test(name);
-  });
-  return labelLike ?? candidates[0] ?? null;
+function registerSupportedPrinters(api: DTPWeb, printers: LPA_DeviceInfo[]): void {
+  const names = printers.map(printerLabel).filter(Boolean);
+  if (names.length === 0) return;
+  try {
+    api.setSupportedPrinters(names.join(','));
+  } catch {
+    // Non-fatal — supported list is best-effort for third-party drivers (Netum, etc.).
+  }
 }
 
-function openPrinterByName(api: DTPWeb, name: string): Promise<boolean> {
+function pickLabelPrinter(api: DTPWeb, printers: LPA_DeviceInfo[]): LPA_DeviceInfo | null {
+  if (printers.length === 0) return null;
+
+  const defaultName = api.getDefaultPrinter()?.printerName?.trim();
+  if (defaultName) {
+    const match = printers.find((p) => printerLabel(p) === defaultName);
+    if (match) return match;
+  }
+
+  const online = printers.filter((p) => p.isOnline !== false);
+  const pool = online.length > 0 ? online : printers;
+  const labelLike = pool.find((p) => LABEL_PRINTER_RE.test(printerLabel(p)));
+  return labelLike ?? pool[0] ?? null;
+}
+
+function openPrinterAsync(api: DTPWeb, printer: LPA_DeviceInfo): Promise<boolean> {
   return new Promise((resolve) => {
+    const name = printerLabel(printer);
+    if (!name) {
+      resolve(false);
+      return;
+    }
     try {
-      api.openPrinter(name, (success: boolean) => resolve(Boolean(success)));
+      api.openPrinter({
+        ...printer,
+        name,
+        printerName: name,
+        async: true,
+        callback: (success: boolean) => resolve(Boolean(success)),
+      });
     } catch {
       resolve(false);
     }
@@ -84,8 +110,8 @@ function openPrinterByName(api: DTPWeb, name: string): Promise<boolean> {
 function commitJobAsync(api: DTPWeb): Promise<boolean> {
   return new Promise((resolve) => {
     try {
-      api.commitJob((result: PrintJobResults | undefined) => {
-        resolve(Boolean(result));
+      api.commitJob((result) => {
+        resolve(result != null);
       });
     } catch {
       resolve(false);
@@ -93,78 +119,123 @@ function commitJobAsync(api: DTPWeb): Promise<boolean> {
   });
 }
 
-/** Match LabelIT "Basic QR" layout: centred square QR with the order ID beneath it. */
-function drawBasicQrLabel(api: DTPWeb, orderId: string): boolean {
+/** Exact LabelIT `printBasicQrLabel` layout for one order ID. */
+async function printBasicQrLabelLabelIt(
+  api: DTPWeb,
+  printer: LPA_DeviceInfo,
+  orderId: string,
+): Promise<boolean> {
+  const opened = await openPrinterAsync(api, printer);
+  if (!opened) return false;
+
   const started = api.startJob({
     width: LABEL_WIDTH_MM,
     height: LABEL_HEIGHT_MM,
     margin: 0,
+    printer,
+    printerName: printerLabel(printer),
   });
   if (!started) return false;
 
   api.draw2DQRCode({
     text: orderId,
-    x: QR_X_MM,
-    y: QR_Y_MM,
-    width: QR_SIZE_MM,
-    horizontalAlignment: LPA_ItemAlignment.Center,
+    width: LABEL_WIDTH_MM,
+    height: 12,
+    y: 2,
+    x: 15,
   });
 
   api.drawText({
     text: orderId,
-    x: 0,
-    y: TEXT_Y_MM,
-    width: LABEL_WIDTH_MM,
-    fontName: 'Arial',
     fontStyle: LPA_FontStyle.Bold,
-    fontHeight: TEXT_FONT_MM,
+    width: LABEL_WIDTH_MM,
+    y: 15,
+    x: 0,
+    autoReturn: LPA_AutoReturnMode.None,
+    fontName: 'Arial',
+    height: api.pound2Mm(18),
     horizontalAlignment: LPA_ItemAlignment.Center,
   });
 
-  return true;
+  return commitJobAsync(api);
 }
 
-/** Print summary stickers via the DTPWeb print assistant (LabelIT / Netum native path). */
-export async function printOrderIdsViaDtpWeb(orderIds: string[]): Promise<DtpWebPrintResult> {
-  if (orderIds.length === 0) {
-    return { ok: false, printed: 0, error: 'no_order_ids' };
-  }
+export async function printBitmapViaDtpWeb(
+  api: DTPWeb,
+  printer: LPA_DeviceInfo,
+  bitmapDataUrl: string,
+): Promise<boolean> {
+  const opened = await openPrinterAsync(api, printer);
+  if (!opened) return false;
 
-  const api = await getDtpWebApi();
-  if (!api) {
-    return { ok: false, printed: 0, error: 'dtpweb_unavailable' };
-  }
-
-  const printers = await getPrintersAsync(api);
-  const printer = pickLabelPrinter(printers);
-  const printerName = (printer?.name ?? printer?.printerName ?? '').trim();
-  if (!printerName) {
-    return { ok: false, printed: 0, error: 'no_printer_found' };
-  }
-
-  const opened = await openPrinterByName(api, printerName);
-  if (!opened) {
-    return { ok: false, printed: 0, error: `printer_open_failed:${printerName}` };
-  }
-
-  let printed = 0;
   try {
-    for (const orderId of orderIds) {
-      if (!drawBasicQrLabel(api, orderId)) {
-        return { ok: false, printed, error: `start_job_failed:${orderId}` };
-      }
-      const committed = await commitJobAsync(api);
-      if (!committed) {
-        return { ok: false, printed, error: `commit_failed:${orderId}` };
-      }
-      printed += 1;
-    }
-    return { ok: true, printed };
+    return api.printImage({
+      data: bitmapDataUrl,
+      printerName: printerLabel(printer),
+      printWidth: LABEL_WIDTH_MM,
+      printHeight: LABEL_HEIGHT_MM,
+      threshold: 192,
+    });
+  } catch {
+    return false;
   } finally {
     try {
       api.closePrinter();
     } catch {
-      // ignore close errors
+      // ignore
     }
   }
+}
+
+export async function resolveLabelPrinter(
+  api: DTPWeb,
+): Promise<{ printer: LPA_DeviceInfo | null; error?: string }> {
+  const printers = await getPrintersAsync(api);
+  if (printers.length === 0) {
+    const assistantUp = await probeDtpWebAssistant();
+    return {
+      printer: null,
+      error: assistantUp ? 'no_printer_found' : 'dtpweb_unavailable',
+    };
+  }
+
+  registerSupportedPrinters(api, printers);
+  const printer = pickLabelPrinter(api, printers);
+  if (!printer) {
+    return { printer: null, error: 'no_printer_found' };
+  }
+
+  return { printer };
+}
+
+export async function printOrderIdsViaDtpWeb(
+  api: DTPWeb,
+  orderIds: string[],
+): Promise<DtpWebPrintResult> {
+  if (orderIds.length === 0) {
+    return { ok: false, printed: 0, error: 'no_order_ids' };
+  }
+
+  const resolved = await resolveLabelPrinter(api);
+  if (!resolved.printer) {
+    return { ok: false, printed: 0, error: resolved.error ?? 'no_printer_found' };
+  }
+  const printer = resolved.printer;
+
+  let printed = 0;
+  for (const orderId of orderIds) {
+    const ok = await printBasicQrLabelLabelIt(api, printer, orderId);
+    if (!ok) {
+      return { ok: false, printed, error: `label_failed:${orderId}` };
+    }
+    printed += 1;
+  }
+
+  try {
+    api.closePrinter();
+  } catch {
+    // ignore
+  }
+
+  return { ok: true, printed };
 }

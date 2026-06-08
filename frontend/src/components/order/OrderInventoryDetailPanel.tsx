@@ -5964,10 +5964,10 @@ export function OrderInventoryDetailPanel({
                   });
                 }}
                 disabled={printingSummaryStickers}
-                title={`Print ${summaryStickerOrderIds.length} sticker(s) via label printer (DTPWeb / Netum when installed, else browser). 48×24 mm Basic QR.`}
+                title={`Print first order ID (${summaryStickerOrderIds[0] ?? '—'}) directly to the label printer. 48×24 mm Basic QR.`}
               >
                 <Printer size={14} aria-hidden />
-                {printingSummaryStickers ? 'Preparing…' : 'Print Sticker'}
+                {printingSummaryStickers ? 'Printing…' : 'Print Sticker'}
               </button>
             ) : null}
             {summaryCanLock && canEditSummaryTableSection ? (
