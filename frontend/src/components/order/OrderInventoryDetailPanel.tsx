@@ -25,10 +25,17 @@ import {
 import { cn } from '@/src/lib/utils';
 import {
   formatSummaryWipeDate,
-  groupSummaryCsvRows,
   normalizeWipeCalendarValue,
   parseSummaryCsvImport,
+  type SummaryCsvImportFormat,
+  type SummaryCsvImportRow,
 } from '@/src/lib/summaryCsvImport';
+import {
+  collectCsvImportConflicts,
+  mergeCsvImportIntoDeviceEntries,
+  summarizeCsvImportApply,
+  type CsvImportConflictStrategy,
+} from '@/src/lib/summaryCsvImportMerge';
 import { tracksForServices, type InhouseStatusTrack } from '@/src/lib/inhouseServiceTracks';
 import {
   canSelectInhouseServiceStatus,
@@ -1279,6 +1286,11 @@ export function OrderInventoryDetailPanel({
     | { kind: 'simple'; rowId: string }
     | null
   >(null);
+  const [csvImportConflict, setCsvImportConflict] = useState<{
+    format: SummaryCsvImportFormat;
+    rows: SummaryCsvImportRow[];
+    conflictingOrderIds: string[];
+  } | null>(null);
   const [isSavingSummaryLock, setIsSavingSummaryLock] = useState(false);
   const [roughLockConfirmOpen, setRoughLockConfirmOpen] = useState(false);
   const [inboundCompleteConfirmOpen, setInboundCompleteConfirmOpen] = useState(false);
@@ -1326,6 +1338,99 @@ export function OrderInventoryDetailPanel({
     URL.revokeObjectURL(url);
   };
 
+  const csvImportRowToSummaryState = (row: SummaryCsvImportRow): SummaryFormState => ({
+    order_id: row.order_id,
+    location: row.location,
+    part_number: row.part_number,
+    device_type: row.device_type,
+    serial_number: row.serial_number,
+    model_type: row.model_type,
+    processor: row.processor,
+    gpu: row.gpu,
+    ram: row.ram,
+    storage: row.storage,
+    os: row.os,
+    battery_health: row.battery_health,
+    display: row.display,
+    touch: row.touch || 'No',
+    cosmetic_condition_grade: row.cosmetic_condition_grade,
+    notes: row.notes,
+    data_wipe_enabled: row.data_wipe_enabled,
+    data_wipe_calendar: row.data_wipe_calendar,
+    hdd_model: row.hdd_model,
+    hdd_serial_number: row.hdd_serial_number,
+    secondary_hdd_model: row.secondary_hdd_model,
+    secondary_hdd_serial_number: row.secondary_hdd_serial_number,
+    next_step: row.next_step,
+  });
+
+  const collectExistingSummaryOrderIds = (): string[] => {
+    const ids: string[] = [];
+    for (const entry of deviceEntries) {
+      for (const summary of entry.summaries) {
+        const id = String(summary.order_id ?? '').trim();
+        if (id) ids.push(id);
+      }
+    }
+    for (const row of simpleSummaryRows) {
+      const id = String(row.order_number ?? '').trim();
+      if (id) ids.push(id);
+    }
+    return ids;
+  };
+
+  const applyCsvImport = (
+    format: SummaryCsvImportFormat,
+    rows: SummaryCsvImportRow[],
+    strategy: CsvImportConflictStrategy,
+    conflictingOrderIds: string[],
+  ) => {
+    const nextEntries = mergeCsvImportIntoDeviceEntries(
+      deviceEntries,
+      rows,
+      strategy,
+      csvImportRowToSummaryState,
+      {
+        sortSummaries: sortSummariesBySubOrderId,
+        onReplace: (existing, imported) => ({
+          ...imported,
+          pk_status: existing.pk_status,
+          pk_date: existing.pk_date,
+          asin: existing.asin,
+          pk_team_notes: existing.pk_team_notes,
+          pictures: existing.pictures,
+        }),
+      },
+    );
+    setEditingSimpleRowId(null);
+    setSimpleRowDraft(null);
+    setSimpleSummaryRows([]);
+    setDeviceEntries(nextEntries);
+    setSummaryTableDirty(true);
+
+    const formatLabel = format === 'aiken' ? 'Aiken report' : 'ERP template';
+    const { replacedOrMerged, appended, skipped } = summarizeCsvImportApply(
+      rows,
+      conflictingOrderIds,
+      strategy,
+    );
+    let detail = `appended ${appended} row(s)`;
+    if (replacedOrMerged > 0) {
+      detail =
+        strategy === 'merge-notes'
+          ? `merged notes on ${replacedOrMerged} row(s), appended ${appended} row(s)`
+          : `replaced ${replacedOrMerged} row(s), appended ${appended} row(s)`;
+    }
+    if (skipped > 0) {
+      detail = `appended ${appended} row(s), skipped ${skipped} duplicate order ID(s)`;
+    }
+    setInventorySaveOk(
+      `Imported ${rows.length} row(s) from ${formatLabel} CSV (${detail}). Review and click Save Table or Save Changes.`,
+    );
+    setIsAddDataModalOpen(false);
+    setCsvImportConflict(null);
+  };
+
   const handleCsvUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -1334,52 +1439,30 @@ export function OrderInventoryDetailPanel({
     setInventorySaveOk('');
     try {
       const text = await file.text();
-      // CSV always uses order_id from the file — never auto-generate / manual-entry mode from the modal.
       const { format, rows } = parseSummaryCsvImport(text, String(order.source_order_id ?? ''));
-      const groups = groupSummaryCsvRows(rows);
-      const nextEntries: InventoryDeviceEntry[] = groups.map((group, idx) => ({
-        id: `device-csv-${Date.now()}-${idx + 1}`,
-        inventory_type: group.inventory_type,
-        inventory_number: String(group.summaries.length),
-        summaries: group.summaries.map((row) => ({
-          order_id: row.order_id,
-          location: row.location,
-          part_number: row.part_number,
-          device_type: row.device_type,
-          serial_number: row.serial_number,
-          model_type: row.model_type,
-          processor: row.processor,
-          gpu: row.gpu,
-          ram: row.ram,
-          storage: row.storage,
-          os: row.os,
-          battery_health: row.battery_health,
-          display: row.display,
-          touch: row.touch || 'No',
-          cosmetic_condition_grade: row.cosmetic_condition_grade,
-          notes: row.notes,
-          data_wipe_enabled: row.data_wipe_enabled,
-          data_wipe_calendar: row.data_wipe_calendar,
-          hdd_model: row.hdd_model,
-          hdd_serial_number: row.hdd_serial_number,
-          secondary_hdd_model: row.secondary_hdd_model,
-          secondary_hdd_serial_number: row.secondary_hdd_serial_number,
-          next_step: row.next_step,
-        })),
-      }));
-      setEditingSimpleRowId(null);
-      setSimpleRowDraft(null);
-      setSimpleSummaryRows([]);
-      setDeviceEntries(nextEntries);
-      setSummaryTableDirty(true);
-      const formatLabel = format === 'aiken' ? 'Aiken report' : 'ERP template';
-      setInventorySaveOk(
-        `Imported ${rows.length} row(s) from ${formatLabel} CSV. Review and click Save Table or Save Changes.`,
-      );
-      setIsAddDataModalOpen(false);
+      const existingOrderIds = collectExistingSummaryOrderIds();
+      const conflictingOrderIds = collectCsvImportConflicts(existingOrderIds, rows);
+      const hasExistingTable = deviceEntries.length > 0 || simpleSummaryRows.length > 0;
+
+      if (hasExistingTable && conflictingOrderIds.length > 0) {
+        setCsvImportConflict({ format, rows, conflictingOrderIds });
+        return;
+      }
+
+      applyCsvImport(format, rows, 'skip', conflictingOrderIds);
     } catch (error) {
       setInventorySaveError(error instanceof Error ? error.message : 'Unable to import CSV.');
     }
+  };
+
+  const confirmCsvImport = (strategy: CsvImportConflictStrategy) => {
+    if (!csvImportConflict) return;
+    applyCsvImport(
+      csvImportConflict.format,
+      csvImportConflict.rows,
+      strategy,
+      csvImportConflict.conflictingOrderIds,
+    );
   };
   const patchDeviceSummary = (deviceId: string, summaryIndex: number, patch: Partial<SummaryFormState>) => {
     if (!isMarketplaceView) {
@@ -7461,6 +7544,56 @@ export function OrderInventoryDetailPanel({
           />
         );
       })() : null}
+      {csvImportConflict ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-lg p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="csv-import-conflict-title">
+            <p id="csv-import-conflict-title" className="text-base font-semibold text-primary">
+              Order ID already in summary table
+            </p>
+            <p className="mt-2 text-sm text-secondary">
+              {csvImportConflict.conflictingOrderIds.length === 1
+                ? 'This order ID from your file already exists:'
+                : `${csvImportConflict.conflictingOrderIds.length} order IDs from your file already exist:`}
+            </p>
+            <p className="mt-2 max-h-28 overflow-y-auto rounded-lg border border-divider bg-subtle px-3 py-2 font-mono text-xs text-fg">
+              {csvImportConflict.conflictingOrderIds.slice(0, 12).join(', ')}
+              {csvImportConflict.conflictingOrderIds.length > 12
+                ? ` … +${csvImportConflict.conflictingOrderIds.length - 12} more`
+                : ''}
+            </p>
+            <p className="mt-3 text-sm text-secondary">
+              New rows will be appended. Choose how to handle matching order IDs:
+            </p>
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => confirmCsvImport('skip')}
+              >
+                Do Not Import
+              </button>
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => confirmCsvImport('merge-notes')}
+              >
+                Merge Notes
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => confirmCsvImport('replace')}
+              >
+                Replace Notes
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
       {summaryDeleteConfirm ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"

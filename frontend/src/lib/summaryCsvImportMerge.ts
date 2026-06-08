@@ -1,0 +1,186 @@
+import {
+  groupSummaryCsvRows,
+  type SummaryCsvImportRow,
+} from '@/src/lib/summaryCsvImport';
+
+export type CsvImportConflictStrategy = 'replace' | 'merge-notes' | 'skip';
+
+export function normalizeSummaryOrderIdKey(id: string): string {
+  const t = String(id ?? '').trim().toLowerCase();
+  if (!t) return '';
+  return t.endsWith('-') ? t.slice(0, -1) : t;
+}
+
+export function collectCsvImportConflicts(
+  existingOrderIds: Iterable<string>,
+  importRows: SummaryCsvImportRow[],
+): string[] {
+  const existing = new Set<string>();
+  for (const id of existingOrderIds) {
+    const key = normalizeSummaryOrderIdKey(id);
+    if (key) existing.add(key);
+  }
+
+  const conflicts: string[] = [];
+  const seen = new Set<string>();
+  for (const row of importRows) {
+    const key = normalizeSummaryOrderIdKey(row.order_id);
+    if (!key || seen.has(key)) continue;
+    if (existing.has(key)) {
+      seen.add(key);
+      conflicts.push(String(row.order_id).trim());
+    }
+  }
+  return conflicts;
+}
+
+export function defaultMergeNotes(existing: string, imported: string): string {
+  const a = existing.trim();
+  const b = imported.trim();
+  if (!a) return b;
+  if (!b) return a;
+  if (a === b) return a;
+  if (a.includes(b)) return a;
+  if (b.includes(a)) return b;
+  return `${a}, ${b}`;
+}
+
+export type SummaryDeviceEntryLike<T> = {
+  id: string;
+  inventory_type: string;
+  inventory_number: string;
+  summaries: T[];
+};
+
+/**
+ * Append CSV rows to the summary table. When order_id already exists, apply the chosen strategy.
+ */
+export function mergeCsvImportIntoDeviceEntries<T extends { order_id: string; notes: string }>(
+  entries: SummaryDeviceEntryLike<T>[],
+  importRows: SummaryCsvImportRow[],
+  strategy: CsvImportConflictStrategy,
+  mapRow: (row: SummaryCsvImportRow) => T,
+  options?: {
+    mergeNotes?: (existing: string, imported: string) => string;
+    onReplace?: (existing: T, imported: T) => T;
+    sortSummaries?: (rows: T[]) => T[];
+    createDeviceId?: () => string;
+  },
+): SummaryDeviceEntryLike<T>[] {
+  const mergeNotes = options?.mergeNotes ?? defaultMergeNotes;
+  const onReplace = options?.onReplace ?? ((_, imported) => imported);
+  const sortSummaries = options?.sortSummaries ?? ((rows) => rows);
+  const createDeviceId =
+    options?.createDeviceId ??
+    (() => `device-csv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+
+  const next = entries.map((entry) => ({
+    ...entry,
+    summaries: [...entry.summaries],
+  }));
+
+  const indexByKey = new Map<string, { deviceIdx: number; summaryIdx: number }>();
+  next.forEach((entry, deviceIdx) => {
+    entry.summaries.forEach((summary, summaryIdx) => {
+      const key = normalizeSummaryOrderIdKey(summary.order_id);
+      if (key && !indexByKey.has(key)) {
+        indexByKey.set(key, { deviceIdx, summaryIdx });
+      }
+    });
+  });
+
+  const dedupedImport = new Map<string, SummaryCsvImportRow>();
+  for (const row of importRows) {
+    const key = normalizeSummaryOrderIdKey(row.order_id);
+    if (key) {
+      dedupedImport.set(key, row);
+    }
+  }
+  const rowsWithoutKey = importRows.filter((row) => !normalizeSummaryOrderIdKey(row.order_id));
+
+  const toAppend: SummaryCsvImportRow[] = [...rowsWithoutKey];
+
+  for (const row of dedupedImport.values()) {
+    const key = normalizeSummaryOrderIdKey(row.order_id);
+    if (!key) continue;
+    const loc = indexByKey.get(key);
+    if (!loc) {
+      toAppend.push(row);
+      continue;
+    }
+    const { deviceIdx, summaryIdx } = loc;
+    if (strategy === 'skip') {
+      continue;
+    }
+    if (strategy === 'merge-notes') {
+      const existing = next[deviceIdx]!.summaries[summaryIdx]!;
+      next[deviceIdx]!.summaries[summaryIdx] = {
+        ...existing,
+        notes: mergeNotes(String(existing.notes ?? ''), String(row.notes ?? '')),
+      };
+      continue;
+    }
+    const existing = next[deviceIdx]!.summaries[summaryIdx]!;
+    next[deviceIdx]!.summaries[summaryIdx] = onReplace(existing, mapRow(row));
+  }
+
+  const groups = groupSummaryCsvRows(toAppend);
+  for (const group of groups) {
+    const idx = next.findIndex(
+      (entry) => entry.inventory_type.toLowerCase() === group.inventory_type.toLowerCase(),
+    );
+    const newSummaries = group.summaries.map(mapRow);
+    if (idx >= 0) {
+      const merged = sortSummaries([...next[idx]!.summaries, ...newSummaries]);
+      next[idx] = {
+        ...next[idx]!,
+        summaries: merged,
+        inventory_number: String(merged.length),
+      };
+    } else {
+      const sorted = sortSummaries(newSummaries);
+      next.push({
+        id: createDeviceId(),
+        inventory_type: group.inventory_type,
+        inventory_number: String(sorted.length),
+        summaries: sorted,
+      });
+    }
+  }
+
+  return next;
+}
+
+export function summarizeCsvImportApply(
+  importRows: SummaryCsvImportRow[],
+  conflictingOrderIds: string[],
+  strategy: CsvImportConflictStrategy,
+): { replacedOrMerged: number; appended: number; skipped: number } {
+  const conflictKeys = new Set(conflictingOrderIds.map(normalizeSummaryOrderIdKey));
+  const deduped = new Map<string, SummaryCsvImportRow>();
+  for (const row of importRows) {
+    const key = normalizeSummaryOrderIdKey(row.order_id);
+    if (key) deduped.set(key, row);
+  }
+
+  let replacedOrMerged = 0;
+  let appended = 0;
+  let skipped = 0;
+
+  for (const row of deduped.values()) {
+    const key = normalizeSummaryOrderIdKey(row.order_id);
+    if (!conflictKeys.has(key)) {
+      appended += 1;
+      continue;
+    }
+    if (strategy === 'skip') {
+      skipped += 1;
+    } else {
+      replacedOrMerged += 1;
+    }
+  }
+
+  appended += importRows.filter((row) => !normalizeSummaryOrderIdKey(row.order_id)).length;
+
+  return { replacedOrMerged, appended, skipped };
+}
