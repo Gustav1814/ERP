@@ -1,11 +1,11 @@
 import QRCode from 'qrcode';
 
 /**
- * Physical label size — matches the DP23 / Netum driver default (C 30×20 mm).
- * One HTML page = one label feed (prints one-by-one).
+ * Physical label size — LabelIT "Basic QR" (48 × 24 mm).
+ * One HTML page = one label feed when using browser print fallback.
  */
-export const SUMMARY_STICKER_WIDTH_MM = 30;
-export const SUMMARY_STICKER_HEIGHT_MM = 20;
+export const SUMMARY_STICKER_WIDTH_MM = 48;
+export const SUMMARY_STICKER_HEIGHT_MM = 24;
 
 /** Typical thermal label resolution (203 dpi). */
 const LABEL_DPI = 203;
@@ -16,7 +16,8 @@ function mmToPx(mm: number): number {
 
 const STICKER_WIDTH_PX = mmToPx(SUMMARY_STICKER_WIDTH_MM);
 const STICKER_HEIGHT_PX = mmToPx(SUMMARY_STICKER_HEIGHT_MM);
-const QR_SIZE_PX = mmToPx(11);
+const QR_WIDTH_PX = mmToPx(18);
+const QR_HEIGHT_PX = mmToPx(12);
 
 export function collectSummaryStickerOrderIds(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
@@ -156,12 +157,12 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Rasterize one sticker as PNG so thermal drivers receive a single bitmap per label feed. */
+/** Browser-print fallback bitmap (48 × 24 mm). */
 async function renderStickerBitmap(orderId: string): Promise<string> {
   const qrDataUrl = await QRCode.toDataURL(orderId, {
     errorCorrectionLevel: 'M',
     margin: 0,
-    width: QR_SIZE_PX,
+    width: QR_WIDTH_PX,
     color: { dark: '#000000', light: '#ffffff' },
   });
   const qrImg = await loadImage(qrDataUrl);
@@ -177,13 +178,13 @@ async function renderStickerBitmap(orderId: string): Promise<string> {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, STICKER_WIDTH_PX, STICKER_HEIGHT_PX);
 
-  const qrX = Math.round((STICKER_WIDTH_PX - QR_SIZE_PX) / 2);
-  const qrY = mmToPx(0.8);
-  ctx.drawImage(qrImg, qrX, qrY, QR_SIZE_PX, QR_SIZE_PX);
+  const qrX = Math.round((STICKER_WIDTH_PX - QR_WIDTH_PX) / 2);
+  const qrY = mmToPx(2);
+  ctx.drawImage(qrImg, qrX, qrY, QR_WIDTH_PX, QR_HEIGHT_PX);
 
-  const textY = qrY + QR_SIZE_PX + mmToPx(0.4);
-  const maxTextWidth = STICKER_WIDTH_PX - mmToPx(1.5);
-  let fontSize = mmToPx(1.8);
+  const textY = mmToPx(15);
+  const maxTextWidth = STICKER_WIDTH_PX - mmToPx(2);
+  let fontSize = mmToPx(2.4);
   ctx.fillStyle = '#000000';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
@@ -198,11 +199,7 @@ async function renderStickerBitmap(orderId: string): Promise<string> {
     setFont(fontSize);
   }
 
-  const textX = STICKER_WIDTH_PX / 2;
-  const textMaxY = STICKER_HEIGHT_PX - mmToPx(0.4);
-  if (textY < textMaxY) {
-    ctx.fillText(orderId, textX, textY, maxTextWidth);
-  }
+  ctx.fillText(orderId, STICKER_WIDTH_PX / 2, textY, maxTextWidth);
 
   return canvas.toDataURL('image/png');
 }
@@ -308,7 +305,15 @@ function printStickerHtml(html: string): Promise<void> {
   });
 }
 
-/** Opens the browser print dialog — one 30×20 mm sticker per summary row (one label feed per page). */
+async function printViaBrowser(orderIds: string[]): Promise<void> {
+  const stickerImages = await Promise.all(orderIds.map((orderId) => renderStickerBitmap(orderId)));
+  await printStickerHtml(stickerPrintDocument(stickerImages));
+}
+
+/**
+ * Print summary stickers: DTPWeb native print (LabelIT / Netum path) when the print
+ * assistant is installed, otherwise browser print dialog.
+ */
 export async function printSummaryTableStickers(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
   simpleSummaryRows: Array<{ order_number: string }>,
@@ -319,7 +324,21 @@ export async function printSummaryTableStickers(
     return;
   }
 
-  const stickerImages = await Promise.all(ids.map((orderId) => renderStickerBitmap(orderId)));
+  try {
+    const { printOrderIdsViaDtpWeb } = await import('@/src/lib/summaryStickerDtpweb');
+    const dtpResult = await printOrderIdsViaDtpWeb(ids);
+    if (dtpResult.ok) {
+      return;
+    }
+    if (dtpResult.printed > 0) {
+      window.alert(
+        `Printed ${dtpResult.printed} of ${ids.length} sticker(s), then stopped (${dtpResult.error ?? 'unknown error'}).`,
+      );
+      return;
+    }
+  } catch {
+    // DTPWeb unavailable — fall through to browser print.
+  }
 
-  await printStickerHtml(stickerPrintDocument(stickerImages));
+  await printViaBrowser(ids);
 }

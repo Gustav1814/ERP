@@ -5964,7 +5964,7 @@ export function OrderInventoryDetailPanel({
                   });
                 }}
                 disabled={printingSummaryStickers}
-                title={`Print ${summaryStickerOrderIds.length} sticker(s) one-by-one on your label printer (uses the driver paper size, e.g. C 30×20 mm). Scale 100%, margins none.`}
+                title={`Print ${summaryStickerOrderIds.length} sticker(s) via label printer (DTPWeb / Netum when installed, else browser). 48×24 mm Basic QR.`}
               >
                 <Printer size={14} aria-hidden />
                 {printingSummaryStickers ? 'Preparing…' : 'Print Sticker'}
