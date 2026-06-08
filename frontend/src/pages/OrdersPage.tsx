@@ -495,7 +495,12 @@ export default function OrdersPage({
     [selectedOrderId, rows],
   );
   const selectedOrderNeedsDetail = selectedOrder?.list_summary_only === true;
-  const activeOrder = fetchedOrder ?? (selectedOrderNeedsDetail ? null : selectedOrder);
+  const activeOrder = useMemo(() => {
+    if (selectedOrderId == null) return null;
+    if (fetchedOrder && orderIdsMatch(fetchedOrder.id, selectedOrderId)) return fetchedOrder;
+    if (selectedOrderNeedsDetail) return null;
+    return selectedOrder;
+  }, [selectedOrderId, fetchedOrder, selectedOrderNeedsDetail, selectedOrder]);
 
   useEffect(() => {
     if (selectedOrderId == null || !companiesLoaded) {
@@ -507,7 +512,12 @@ export default function OrdersPage({
     }
     if (!selectedOrderNeedsDetail) {
       orderDetailFetchRef.current = null;
-      setFetchedOrder(null);
+      // Keep fetched detail when the list row is missing (e.g. stale panel company snapshot).
+      setFetchedOrder((prev) => {
+        if (selectedOrder) return null;
+        if (prev && orderIdsMatch(prev.id, selectedOrderId)) return prev;
+        return null;
+      });
       setOrderDetailError('');
       setLoadingOrderDetail(false);
       return;
@@ -875,7 +885,9 @@ export default function OrdersPage({
                   ...company,
                   orders: sortOrdersNewestFirst(
                     company.orders.map((o) =>
-                      o.id === orderId ? mergeOrderSavedPatch(o, enrichedPatch) : o,
+                      o.id === orderId
+                        ? { ...mergeOrderSavedPatch(o, enrichedPatch), list_summary_only: false }
+                        : o,
                     ),
                   ),
                 };
@@ -886,14 +898,10 @@ export default function OrdersPage({
         }}
         onCompanyUpdated={(updated) => {
           const manager = String(updated.project_manager ?? '').trim();
-          const nextCompany = manager ? applyAccountManagerToCompany(updated, manager) : updated;
+          if (!manager) return;
           setCompanies((prev) =>
             sortCompaniesNewestFirst(
-              prev.map((c) =>
-                c.id === nextCompany.id
-                  ? { ...nextCompany, orders: sortOrdersNewestFirst(nextCompany.orders ?? []) }
-                  : c,
-              ),
+              prev.map((c) => (c.id === updated.id ? applyAccountManagerToCompany(c, manager) : c)),
             ),
           );
         }}
@@ -1306,7 +1314,6 @@ export default function OrdersPage({
                 <>
                   <Th className="hidden xl:table-cell">Services</Th>
                   <Th>Status</Th>
-                  <Th className="hidden lg:table-cell">Marketplace</Th>
                 </>
               )}
               <Th className="hidden md:table-cell" align="right">Volume</Th>
@@ -1448,15 +1455,6 @@ export default function OrdersPage({
                         }
                         actionLabel={effectiveSkipStatusDialog ? 'Open full order' : 'Update status'}
                       />
-                    </Td>
-                    <Td className="hidden lg:table-cell align-middle">
-                      {r.marketplace_pushed_at ? (
-                        <span className="block truncate text-[13px] font-medium text-emerald">
-                          {formatOrderDisplayDate(String(r.marketplace_pushed_at))}
-                        </span>
-                      ) : (
-                        <span className="text-[13px] text-muted">—</span>
-                      )}
                     </Td>
                   </>
                 )}

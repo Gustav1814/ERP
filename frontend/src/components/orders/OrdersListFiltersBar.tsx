@@ -10,7 +10,6 @@ import {
   type OrdersListFilterOption,
   type OrdersListFilterOptions,
   type OrdersListFilters,
-  type OrdersListMarketplaceFilter,
 } from '@/src/lib/ordersListFilters';
 import type { ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 
@@ -139,12 +138,6 @@ function MultiSelectDropdown({
   );
 }
 
-const MARKETPLACE_OPTIONS: Array<{ value: OrdersListMarketplaceFilter; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'pushed', label: 'Pushed' },
-  { value: 'not_pushed', label: 'Not pushed' },
-];
-
 export function OrdersListFiltersToggle({
   activeCount,
   expanded,
@@ -202,7 +195,7 @@ export function OrdersListFiltersPanel({
   return (
     <div className="glass-card overflow-visible rounded-[20px] p-4 md:p-5">
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] xl:items-end">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <MultiSelectDropdown
             label="Status"
             selected={filters.statuses}
@@ -223,23 +216,6 @@ export function OrdersListFiltersPanel({
             options={options.services}
             onChange={(services) => onChange({ ...filters, services })}
           />
-          <FilterDropdown
-            label="Marketplace"
-            badge={filters.marketplace === 'all' ? undefined : 1}
-          >
-            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
-              Marketplace
-            </div>
-            {MARKETPLACE_OPTIONS.map((option) => (
-              <DropdownCheckItem
-                key={option.value}
-                checked={filters.marketplace === option.value}
-                onToggle={() => onChange({ ...filters, marketplace: option.value })}
-              >
-                {option.label}
-              </DropdownCheckItem>
-            ))}
-          </FilterDropdown>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

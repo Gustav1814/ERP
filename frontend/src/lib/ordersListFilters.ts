@@ -6,13 +6,10 @@ import {
 import { isIsoWithinBounds } from '@/src/lib/erpOrderDates';
 import { formatErpOrderStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 
-export type OrdersListMarketplaceFilter = 'all' | 'pushed' | 'not_pushed';
-
 export type OrdersListFilters = {
   statuses: ErpOrderStatus[];
   companies: string[];
   services: string[];
-  marketplace: OrdersListMarketplaceFilter;
   pickupFrom: string;
   pickupTo: string;
 };
@@ -21,7 +18,6 @@ export const EMPTY_ORDERS_LIST_FILTERS: OrdersListFilters = {
   statuses: [],
   companies: [],
   services: [],
-  marketplace: 'all',
   pickupFrom: '',
   pickupTo: '',
 };
@@ -112,13 +108,6 @@ export function buildOrdersListFilterOptions(
   };
 }
 
-function marketplaceMatches(row: OrdersListFilterRow, filter: OrdersListMarketplaceFilter): boolean {
-  if (filter === 'all') return true;
-  const pushed =
-    row.marketplace_pushed_at != null && String(row.marketplace_pushed_at).trim() !== '';
-  return filter === 'pushed' ? pushed : !pushed;
-}
-
 function pickupDateMatches(row: OrdersListFilterRow, from: string, to: string): boolean {
   const pickup = String(row.pickup_date ?? '').trim();
   if (!pickup) return !from && !to;
@@ -148,7 +137,6 @@ export function applyOrdersListFilters(
       const labels = rowServiceLabels(row, serviceCatalogOrder);
       if (!labels.some((service) => serviceSet.has(service))) return false;
     }
-    if (!marketplaceMatches(row, filters.marketplace)) return false;
     if (!pickupDateMatches(row, filters.pickupFrom, filters.pickupTo)) return false;
     return true;
   });
@@ -159,7 +147,6 @@ export function countActiveOrdersListFilters(filters: OrdersListFilters): number
   if (filters.statuses.length > 0) count += 1;
   if (filters.companies.length > 0) count += 1;
   if (filters.services.length > 0) count += 1;
-  if (filters.marketplace !== 'all') count += 1;
   if (filters.pickupFrom || filters.pickupTo) count += 1;
   return count;
 }

@@ -217,7 +217,12 @@ export default function ScheduledPage({
     [rows, selectedOrderId],
   );
   const selectedOrderNeedsDetail = selectedOrder?.list_summary_only === true;
-  const activeOrder = fetchedOrder ?? (selectedOrderNeedsDetail ? null : selectedOrder);
+  const activeOrder = useMemo(() => {
+    if (selectedOrderId == null) return null;
+    if (fetchedOrder && orderIdsMatch(fetchedOrder.id, selectedOrderId)) return fetchedOrder;
+    if (selectedOrderNeedsDetail) return null;
+    return selectedOrder;
+  }, [selectedOrderId, fetchedOrder, selectedOrderNeedsDetail, selectedOrder]);
 
   useEffect(() => {
     const syncFromHash = () => setSelectedOrderId(parseOrdersDetailIdFromHash(listRoute));
@@ -235,7 +240,11 @@ export default function ScheduledPage({
     }
     if (!selectedOrderNeedsDetail) {
       orderDetailFetchRef.current = null;
-      setFetchedOrder(null);
+      setFetchedOrder((prev) => {
+        if (selectedOrder) return null;
+        if (prev && orderIdsMatch(prev.id, selectedOrderId)) return prev;
+        return null;
+      });
       setOrderDetailError('');
       setLoadingOrderDetail(false);
       return;
@@ -382,7 +391,9 @@ export default function ScheduledPage({
                   ...company,
                   orders: sortOrdersNewestFirst(
                     company.orders.map((order) =>
-                      order.id === orderId ? mergeOrderSavedPatch(order, enrichedPatch) : order,
+                      order.id === orderId
+                        ? { ...mergeOrderSavedPatch(order, enrichedPatch), list_summary_only: false }
+                        : order,
                     ),
                   ),
                 };
@@ -393,14 +404,10 @@ export default function ScheduledPage({
         }}
         onCompanyUpdated={(updated) => {
           const manager = String(updated.project_manager ?? '').trim();
-          const nextCompany = manager ? applyAccountManagerToCompany(updated, manager) : updated;
+          if (!manager) return;
           setCompanies((prev) =>
             sortCompaniesNewestFirst(
-              prev.map((company) =>
-                company.id === nextCompany.id
-                  ? { ...nextCompany, orders: sortOrdersNewestFirst(nextCompany.orders ?? []) }
-                  : company,
-              ),
+              prev.map((c) => (c.id === updated.id ? applyAccountManagerToCompany(c, manager) : c)),
             ),
           );
         }}
