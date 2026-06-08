@@ -313,6 +313,10 @@ function mapAikenRow(
     [storageType1, storageSize1 ? `(${storageSize1})` : ''].filter(Boolean),
     ' ',
   );
+  const secondaryHddModel = joinParts(
+    [storageType2, storageSize2 ? `(${storageSize2})` : ''].filter(Boolean),
+    ' ',
+  );
 
   const inventoryType = titleCaseInventoryType(productType);
   const erasureResult = getCell(columns, headerIndex, ['erasure result 1', 'erasure result']);
@@ -327,7 +331,12 @@ function mapAikenRow(
   return {
     inventory_type: inventoryType,
     order_id: assetTag || fallbackOrderId,
-    location: '',
+    location: getCell(columns, headerIndex, [
+      'warehouse location',
+      'warehouse_location',
+      'warehouselocation',
+      'location',
+    ]),
     part_number: getCell(columns, headerIndex, ['partnumber', 'part number', 'part_number']),
     device_type: inventoryType,
     serial_number: getCell(columns, headerIndex, ['serialnumber', 'serial number']),
@@ -388,7 +397,12 @@ function mapErpRow(
   return {
     inventory_type: inventoryType,
     order_id: orderId,
-    location: getCell(columns, headerIndex, ['location']),
+    location: getCell(columns, headerIndex, [
+      'location',
+      'warehouse location',
+      'warehouse_location',
+      'warehouselocation',
+    ]),
     part_number: getCell(columns, headerIndex, ['part_number', 'part number', 'partnumber']),
     device_type: inventoryType,
     serial_number: getCell(columns, headerIndex, ['serial_number', 'serial number', 'serial']),
