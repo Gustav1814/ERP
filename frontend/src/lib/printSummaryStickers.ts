@@ -324,21 +324,44 @@ export async function printSummaryTableStickers(
     return;
   }
 
+  let dtpUnavailable = false;
   try {
     const { printOrderIdsViaDtpWeb } = await import('@/src/lib/summaryStickerDtpweb');
     const dtpResult = await printOrderIdsViaDtpWeb(ids);
     if (dtpResult.ok) {
       return;
     }
-    if (dtpResult.printed > 0) {
-      window.alert(
-        `Printed ${dtpResult.printed} of ${ids.length} sticker(s), then stopped (${dtpResult.error ?? 'unknown error'}).`,
-      );
+    // Assistant missing → silently use the browser print fallback.
+    if (dtpResult.error === 'dtpweb_unavailable') {
+      dtpUnavailable = true;
+    } else {
+      // Assistant present but printing failed — report it rather than printing a bad page.
+      window.alert(stickerDtpErrorMessage(dtpResult, ids.length));
       return;
     }
   } catch {
-    // DTPWeb unavailable — fall through to browser print.
+    dtpUnavailable = true;
   }
 
-  await printViaBrowser(ids);
+  if (dtpUnavailable) {
+    await printViaBrowser(ids);
+  }
+}
+
+function stickerDtpErrorMessage(
+  result: { printed: number; error?: string },
+  total: number,
+): string {
+  const reason = result.error ?? 'unknown error';
+  if (result.printed > 0) {
+    return `Printed ${result.printed} of ${total} sticker(s), then stopped (${reason}).`;
+  }
+  if (reason === 'no_printer_found') {
+    return 'No label printer was found by the print assistant. Connect the printer, make sure it is powered on, then try again.';
+  }
+  if (reason.startsWith('printer_open_failed')) {
+    const name = reason.split(':')[1] ?? '';
+    return `Could not open the label printer${name ? ` "${name}"` : ''}. Check it is online and not in use, then try again.`;
+  }
+  return `Could not print stickers via the print assistant (${reason}). Try again, or reopen the DTPWeb assistant.`;
 }
