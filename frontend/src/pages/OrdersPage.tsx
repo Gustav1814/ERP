@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Check, Copy, Download, Filter, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2, Store } from 'lucide-react';
+import { ChevronRight, Check, Copy, Download, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2, Store } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
@@ -74,6 +74,14 @@ import { orderPatchFromApiData } from '@/src/lib/orderPatchFromApi';
 import { mergeOrderSavedPatch } from '@/src/lib/orderSavedPatchMerge';
 import { maybeSyncSerializationHashRoute } from '@/src/lib/serializationRouteSync';
 import { cn } from '@/src/lib/utils';
+import { OrdersListFiltersPanel, OrdersListFiltersToggle } from '@/src/components/orders/OrdersListFiltersBar';
+import {
+  applyOrdersListFilters,
+  buildOrdersListFilterOptions,
+  countActiveOrdersListFilters,
+  EMPTY_ORDERS_LIST_FILTERS,
+  type OrdersListFilters,
+} from '@/src/lib/ordersListFilters';
 
 type OrderRow = ErpOrder & {
   company_name: string;
@@ -313,6 +321,7 @@ export default function OrdersPage({
   // When the user lacks update-status permission for this queue, fall back to view-only (open full order).
   const effectiveSkipStatusDialog = skipStatusDialog || !canUpdateActiveStatus;
   const queueStatusFilter = inhouseQueue ? null : queueNavId ? queueStatusFilterForNav(queueNavId) : null;
+  const isMainOrdersList = !queueNavId && !marketplaceMode;
   const queueDisplayTitle = marketplaceMode
     ? 'Marketplace'
     : inhouseQueue
@@ -331,6 +340,8 @@ export default function OrdersPage({
   }, [companies]);
 
   const [search, setSearch] = useState('');
+  const [ordersListFilters, setOrdersListFilters] = useState<OrdersListFilters>(EMPTY_ORDERS_LIST_FILTERS);
+  const [ordersFiltersExpanded, setOrdersFiltersExpanded] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(() => parseOrdersDetailIdFromHash(listRoute));
   const [fetchedOrder, setFetchedOrder] = useState<OrderRow | null>(null);
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
@@ -433,15 +444,24 @@ export default function OrdersPage({
     }
   };
 
+  const ordersListFilterOptions = useMemo(
+    () => (isMainOrdersList ? buildOrdersListFilterOptions(rows, serviceCatalogOrder) : null),
+    [isMainOrdersList, rows, serviceCatalogOrder],
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return queueRows.filter((r) => {
+    const scopeRows =
+      isMainOrdersList
+        ? applyOrdersListFilters(queueRows, ordersListFilters, serviceCatalogOrder)
+        : queueRows;
+    return scopeRows.filter((r) => {
       if (!q) return true;
       const companyName = String(r.company_name ?? '').toLowerCase();
       const sourceOrderId = String(r.source_order_id ?? '').toLowerCase();
       return companyName.includes(q) || sourceOrderId.includes(q);
     });
-  }, [search, queueRows]);
+  }, [search, queueRows, isMainOrdersList, ordersListFilters, serviceCatalogOrder]);
 
   const dockMetricsCards = useMemo(() => {
     if (!queueNavId) return null;
@@ -465,7 +485,7 @@ export default function OrdersPage({
     setPageSize: setOrdersPageSize,
     totalItems: ordersTotal,
     pagedItems: pagedOrders,
-  } = useClientPagination(filtered, [search, queueStatusFilter]);
+  } = useClientPagination(filtered, [search, queueStatusFilter, ordersListFilters]);
 
   const selectedOrder = useMemo(
     () =>
@@ -1146,66 +1166,114 @@ export default function OrdersPage({
         </ModalFrame>
       )}
 
-      <div className="glass-card rounded-[20px]">
-        <div
-          className={`flex flex-col gap-3 border-b border-divider p-5 ${
-            isQueueWorkflowNav(queueNavId)
-              ? 'lg:flex-row lg:items-center lg:justify-between'
-              : 'md:flex-row md:items-center md:justify-between'
-          }`}
-        >
-          <div className="flex flex-1 items-center gap-2 rounded-xl border border-divider bg-subtle px-3">
-            <Search size={14} className="text-muted" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by order ID or company…"
-              className="w-full bg-transparent py-2.5 text-sm text-fg outline-none placeholder:text-muted"
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {queueNavId &&
-            isDockSerializationWorkflowNav(queueNavId) &&
-            !isSerializationTableOnlyQueue(queueNavId) ? (
-              <div className="flex rounded-xl border border-divider bg-subtle p-1">
-                <button
-                  type="button"
-                  onClick={() => setSerializationViewMode('calendar')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                    serializationViewMode === 'calendar'
-                      ? 'bg-accent text-white shadow-lg shadow-accent/30'
-                      : 'text-muted hover:text-fg'
-                  }`}
-                >
-                  <LayoutGrid size={14} />
-                  Calendar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSerializationViewMode('table')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                    serializationViewMode === 'table'
-                      ? 'bg-accent text-white shadow-lg shadow-accent/30'
-                      : 'text-muted hover:text-fg'
-                  }`}
-                >
-                  <List size={14} />
-                  Table
-                </button>
+      {isMainOrdersList && ordersListFilterOptions ? (
+        <div className="space-y-3">
+          <div className="glass-card overflow-visible rounded-[20px] p-4 md:p-5">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-divider bg-subtle px-3">
+                <Search size={14} className="text-muted" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search by order ID or company…"
+                  className="w-full bg-transparent py-2.5 text-sm text-fg outline-none placeholder:text-muted"
+                />
               </div>
-            ) : null}
-            {!isQueueWorkflowNav(queueNavId) && !marketplaceMode && canCreateNewOrder ? (
-              <button
-                type="button"
-                onClick={() => setIsCreateModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-lg shadow-accent/30 transition-colors hover:bg-accent/90"
-              >
-                <Plus size={14} />
-                New Order
-              </button>
-            ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                <OrdersListFiltersToggle
+                  activeCount={countActiveOrdersListFilters(ordersListFilters)}
+                  expanded={ordersFiltersExpanded}
+                  onToggle={() => setOrdersFiltersExpanded((value) => !value)}
+                  onClear={() => {
+                    setOrdersListFilters(EMPTY_ORDERS_LIST_FILTERS);
+                    setOrdersFiltersExpanded(false);
+                  }}
+                />
+                {canCreateNewOrder ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-lg shadow-accent/30 transition-colors hover:bg-accent/90"
+                  >
+                    <Plus size={14} />
+                    New Order
+                  </button>
+                ) : null}
+              </div>
+            </div>
           </div>
+          {(ordersFiltersExpanded || countActiveOrdersListFilters(ordersListFilters) > 0) ? (
+            <OrdersListFiltersPanel
+              filters={ordersListFilters}
+              options={ordersListFilterOptions}
+              onChange={setOrdersListFilters}
+            />
+          ) : null}
         </div>
+      ) : null}
+
+      <div className="glass-card rounded-[20px]">
+        {!isMainOrdersList ? (
+          <div
+            className={`flex flex-col gap-3 border-b border-divider p-5 ${
+              isQueueWorkflowNav(queueNavId)
+                ? 'lg:flex-row lg:items-center lg:justify-between'
+                : 'md:flex-row md:items-center md:justify-between'
+            }`}
+          >
+            <div className="flex flex-1 items-center gap-2 rounded-xl border border-divider bg-subtle px-3">
+              <Search size={14} className="text-muted" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by order ID or company…"
+                className="w-full bg-transparent py-2.5 text-sm text-fg outline-none placeholder:text-muted"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {queueNavId &&
+              isDockSerializationWorkflowNav(queueNavId) &&
+              !isSerializationTableOnlyQueue(queueNavId) ? (
+                <div className="flex rounded-xl border border-divider bg-subtle p-1">
+                  <button
+                    type="button"
+                    onClick={() => setSerializationViewMode('calendar')}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                      serializationViewMode === 'calendar'
+                        ? 'bg-accent text-white shadow-lg shadow-accent/30'
+                        : 'text-muted hover:text-fg'
+                    }`}
+                  >
+                    <LayoutGrid size={14} />
+                    Calendar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSerializationViewMode('table')}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                      serializationViewMode === 'table'
+                        ? 'bg-accent text-white shadow-lg shadow-accent/30'
+                        : 'text-muted hover:text-fg'
+                    }`}
+                  >
+                    <List size={14} />
+                    Table
+                  </button>
+                </div>
+              ) : null}
+              {!isQueueWorkflowNav(queueNavId) && !marketplaceMode && canCreateNewOrder ? (
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-lg shadow-accent/30 transition-colors hover:bg-accent/90"
+                >
+                  <Plus size={14} />
+                  New Order
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         {queueNavId &&
         isDockSerializationWorkflowNav(queueNavId) &&
