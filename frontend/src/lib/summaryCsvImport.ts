@@ -332,6 +332,8 @@ function mapAikenRow(
     inventory_type: inventoryType,
     order_id: assetTag || fallbackOrderId,
     location: getCell(columns, headerIndex, [
+      'warehlocation',
+      'wareh location',
       'warehouse location',
       'warehouse_location',
       'warehouselocation',
@@ -399,6 +401,8 @@ function mapErpRow(
     order_id: orderId,
     location: getCell(columns, headerIndex, [
       'location',
+      'warehlocation',
+      'wareh location',
       'warehouse location',
       'warehouse_location',
       'warehouselocation',
