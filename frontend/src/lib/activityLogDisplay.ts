@@ -214,6 +214,9 @@ const CONTEXT_FIELD_LABELS: Record<string, string> = {
   operation: 'Operation',
   added_file_names: 'Added files',
   removed_file_name: 'Removed file',
+  unsaved_sections: 'Unsaved sections',
+  choice: 'User choice',
+  navigation_target: 'Navigation target',
 };
 
 const HIDDEN_METADATA_KEYS = new Set([
@@ -227,6 +230,8 @@ const HIDDEN_METADATA_KEYS = new Set([
   'from_statuses',
   'to_statuses',
   'changed_tracks',
+  'actor_email',
+  'actor_name',
 ]);
 
 function isRoughSummaryValue(value: unknown): value is Record<string, unknown> {
@@ -241,6 +246,30 @@ function isUserValue(value: unknown): value is Record<string, unknown> {
 
 function classifyContextValue(key: string, value: unknown): ActivityLogContextItem | null {
   if (value === null || value === undefined || value === '') return null;
+  if (key === 'unsaved_sections' && Array.isArray(value)) {
+    const labels = value
+      .map((entry) => {
+        if (entry === 'summary_table') return 'Summary table';
+        if (entry === 'rough_weight') return 'Rough weight table';
+        return String(entry);
+      })
+      .filter(Boolean);
+    if (!labels.length) return null;
+    return {
+      label: CONTEXT_FIELD_LABELS.unsaved_sections,
+      type: 'text',
+      value: labels.join(', '),
+    };
+  }
+  if (key === 'choice') {
+    const choice =
+      value === 'leave_without_saving'
+        ? 'Leave without saving'
+        : value === 'stay_on_page'
+          ? 'Stay on page'
+          : String(value);
+    return { label: CONTEXT_FIELD_LABELS.choice, type: 'text', value: choice };
+  }
   if (key === 'rough_summary' || isRoughSummaryValue(value)) {
     return { label: CONTEXT_FIELD_LABELS.rough_summary, type: 'rough_summary', value: value as Record<string, unknown> };
   }
@@ -323,6 +352,7 @@ const ACTIVITY_LOG_ACTION_LABELS: Record<string, string> = {
   'erp_order.certificates_updated': 'Certificates Updated',
   'order.marketplace_pushed': 'Pushed to Marketplace',
   'order.marketplace_summary_row_updated': 'Marketplace Row Updated',
+  'erp_order.unsaved_changes_discarded': 'Unsaved Table Changes Discarded',
 };
 
 export function formatActivityLogAction(action: string): string {

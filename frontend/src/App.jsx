@@ -80,6 +80,7 @@ import {
 } from './lib/inhouseNav';
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
+import { useUnsavedChanges } from './context/UnsavedChangesContext';
 import { canViewPage, ERP_NAV_PERMISSIONS, MARKETPLACE_VIEW_PERMISSION, readStoredPermissions } from './lib/erpPermissions';
 import {
   buildPipelineChartData,
@@ -469,6 +470,7 @@ export default function App() {
     return normalizeAccentId(window.localStorage.getItem(THEME_ACCENT_KEY));
   });
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const { guardNavigation } = useUnsavedChanges();
   const setAccentId = (next) => {
     const id = normalizeAccentId(next);
     setAccentIdState(id);
@@ -628,8 +630,10 @@ export default function App() {
     }
 
     const normalized = String(route).replace(/^#\/?/, '').trim().toLowerCase();
-    navigateToRoute(normalized);
-    setHashRoute(normalized);
+    guardNavigation(() => {
+      navigateToRoute(normalized);
+      setHashRoute(normalized);
+    }, normalized);
   };
 
   const handleLogin = async (email, password) => {
@@ -685,6 +689,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    guardNavigation(() => {
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(AUTH_FLAG_KEY);
       window.localStorage.removeItem(AUTH_EMAIL_KEY);
@@ -696,6 +701,7 @@ export default function App() {
     setUserEmail('');
     setAuthMe(null);
     navigateToRoute(LOGIN_ROUTE);
+    }, 'logout');
   };
 
   const userPermissions = authMe?.permissions ?? [];

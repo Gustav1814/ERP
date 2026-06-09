@@ -92,6 +92,38 @@ class OrderIngestController extends Controller
     }
 
     /**
+     * Audit when a user leaves order detail with unsaved summary / rough-weight table edits.
+     */
+    public function logUnsavedChangesDiscarded(Request $request, ErpOrder $order)
+    {
+        $data = $request->validate([
+            'unsaved_sections' => ['required', 'array', 'min:1'],
+            'unsaved_sections.*' => ['string', Rule::in(['summary_table', 'rough_weight'])],
+            'choice' => ['required', 'string', Rule::in(['leave_without_saving'])],
+            'navigation_target' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $user = $request->user();
+
+        ActivityLogger::record(
+            'erp_order.unsaved_changes_discarded',
+            'erp_order',
+            (int) $order->id,
+            [
+                'source_order_id' => (string) ($order->source_order_id ?? ''),
+                'company_id' => (int) $order->company_id,
+                'unsaved_sections' => $data['unsaved_sections'],
+                'choice' => $data['choice'],
+                'navigation_target' => $data['navigation_target'] ?? null,
+                'actor_email' => (string) ($user?->email ?? ''),
+                'actor_name' => (string) ($user?->name ?? ''),
+            ],
+        );
+
+        return response()->json(['status' => 'ok']);
+    }
+
+    /**
      * Update marketplace-only PK columns on one summary row.
      * Does not modify pickup/delivered dates, wipe calendar, marketplace_pushed_at, or order status tracks.
      */

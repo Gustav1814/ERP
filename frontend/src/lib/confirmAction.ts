@@ -42,3 +42,17 @@ export function confirmClearRecord(label: string): ConfirmActionOptions {
     destructive: true,
   };
 }
+
+export function confirmLeaveUnsavedOrderTables(sections: string[]): ConfirmActionOptions {
+  const label =
+    sections.length >= 2
+      ? `${sections[0]} and ${sections[1]}`
+      : sections[0] ?? 'order table';
+  return {
+    title: 'Unsaved changes',
+    message: `You have unsaved changes in the ${label}. Use Save Table to keep your work, or leave without saving to discard those changes.`,
+    confirmLabel: 'Leave without saving',
+    cancelLabel: 'Stay on page',
+    destructive: true,
+  };
+}

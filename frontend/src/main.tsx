@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { ConfirmActionProvider } from './components/ui/ConfirmActionProvider';
+import { UnsavedChangesProvider } from './context/UnsavedChangesContext';
 import './index.css';
 
 if (typeof globalThis.IntersectionObserver === 'undefined') {
@@ -17,7 +18,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
       <ConfirmActionProvider>
-        <App />
+        <UnsavedChangesProvider>
+          <App />
+        </UnsavedChangesProvider>
       </ConfirmActionProvider>
     </AppErrorBoundary>
   </StrictMode>,

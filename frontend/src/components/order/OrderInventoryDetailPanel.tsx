@@ -70,6 +70,7 @@ import {
 } from '@/src/lib/pickupBy';
 import { Empty, ModalFrame, ModalFrameSplit, ThemedSelect } from '@/src/components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import { useUnsavedChanges } from '@/src/context/UnsavedChangesContext';
 import {
   confirmClearRecord,
   confirmDeleteRecord,
@@ -816,6 +817,7 @@ export function OrderInventoryDetailPanel({
   pushToMarketplaceLoading?: boolean;
 }) {
   const confirmAction = useConfirmAction();
+  const { setOrderTableUnsaved, guardNavigation } = useUnsavedChanges();
   const isMarketplaceView = viewMode === 'marketplace';
   const storedPermissions = readStoredPermissions();
   const isSuperAdmin = readStoredIsSuperAdmin();
@@ -1396,6 +1398,19 @@ export function OrderInventoryDetailPanel({
   const [roughLockError, setRoughLockError] = useState('');
   const [roughTableDirty, setRoughTableDirty] = useState(false);
   const [summaryLockError, setSummaryLockError] = useState('');
+
+  useEffect(() => {
+    setOrderTableUnsaved({
+      summary: summaryTableDirty,
+      rough: roughTableDirty,
+      orderId: order.id,
+      sourceOrderId: String(order.source_order_id ?? '').trim() || null,
+      companyId: company.id ?? null,
+    });
+    return () => setOrderTableUnsaved({ summary: false, rough: false, orderId: null, sourceOrderId: null, companyId: null });
+  }, [summaryTableDirty, roughTableDirty, order.id, order.source_order_id, company.id, setOrderTableUnsaved]);
+
+  const handleBack = () => guardNavigation(onBack, 'back');
 
   const handleDownloadCsvTemplate = () => {
     const sampleLine = [
@@ -2025,7 +2040,7 @@ export function OrderInventoryDetailPanel({
   const hasBlockingUnknownTypes =
     !isSimpleInventoryView && settingsInventoryResolved && inventoryAnalysis.unknownRowKeys.size > 0;
 
-  const goToInventorySettings = () => {
+  const goToInventorySettingsInner = () => {
     try {
       sessionStorage.setItem('erp_settings_focus', 'inventory-types');
     } catch {
@@ -2033,6 +2048,11 @@ export function OrderInventoryDetailPanel({
     }
     window.location.hash = '#/settings';
   };
+
+  const handleGoToInventorySettings = () => {
+    guardNavigation(goToInventorySettingsInner, 'settings');
+  };
+
   const commitInFlightSimpleRowEdit = (rows: SimpleSummaryRow[]): SimpleSummaryRow[] => {
     if (!editingSimpleRowId || !simpleRowDraft) return autoWeightSimpleSummaryRows(rows);
     return autoWeightSimpleSummaryRows(
@@ -4408,7 +4428,7 @@ export function OrderInventoryDetailPanel({
             <div className="flex items-start gap-4">
               <button
                 type="button"
-                onClick={onBack}
+                onClick={handleBack}
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-divider bg-subtle text-muted hover:text-fg"
               >
                 <ArrowLeft size={16} />
@@ -4471,7 +4491,7 @@ export function OrderInventoryDetailPanel({
               Add each type with default weight (lbs). For volume, add length, width, and height in inches. Save is
               blocked until every row type exists in Settings.
             </p>
-            <button type="button" className="btn-primary mt-3 px-3 py-1.5 text-xs" onClick={goToInventorySettings}>
+            <button type="button" className="btn-primary mt-3 px-3 py-1.5 text-xs" onClick={handleGoToInventorySettings}>
               Open Settings — Inventory types
             </button>
           </div>
@@ -4489,7 +4509,7 @@ export function OrderInventoryDetailPanel({
       canEditFullOrder,
       isSavingInventoryDetail,
       hasBlockingUnknownTypes,
-      onBack,
+      handleBack,
       order.id,
       order.source_order_id,
       order.marketplace_pushed_at,
@@ -4499,7 +4519,8 @@ export function OrderInventoryDetailPanel({
       inventorySaveOk,
       inventoryAnalysis.unknownTypeLabels,
       saveInventoryDetail,
-      goToInventorySettings,
+      goToInventorySettingsInner,
+      handleGoToInventorySettings,
     ],
   );
 
