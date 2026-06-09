@@ -917,6 +917,94 @@ export function OrderInventoryDetailPanel({
     weight_lbs: string;
   };
 
+  const simpleSummaryTypeKey = (row: Pick<SimpleSummaryRow, 'device_type'>): string =>
+    String(row.device_type ?? '').trim().toLowerCase();
+
+  const positiveSimpleCount = (value: string): number | null => {
+    const parsed = Number.parseInt(String(value ?? '').trim(), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  };
+
+  const positiveSimpleWeight = (value: string): number | null => {
+    const parsed = Number.parseFloat(String(value ?? '').trim());
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  };
+
+  const formatSimpleWeight = (value: number): string => {
+    const rounded = Math.round(value * 100) / 100;
+    return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+  };
+
+  const aggregateSimpleSummaryRows = (rows: SimpleSummaryRow[]): SimpleSummaryRow[] => {
+    const merged: SimpleSummaryRow[] = [];
+    const indexByType = new Map<string, number>();
+    const countTotals = new Map<string, number>();
+    const weightTotals = new Map<string, number>();
+
+    for (const row of rows) {
+      const deviceType = String(row.device_type ?? '').trim();
+      const key = deviceType.toLowerCase();
+      if (!key) {
+        merged.push({
+          ...row,
+          order_number: String(row.order_number ?? '').trim(),
+          device_type: deviceType,
+          count: String(row.count ?? '').trim(),
+          weight_lbs: String(row.weight_lbs ?? '').trim(),
+        });
+        continue;
+      }
+
+      const count = positiveSimpleCount(row.count);
+      const weight = positiveSimpleWeight(row.weight_lbs);
+      const existingIndex = indexByType.get(key);
+      if (existingIndex == null) {
+        indexByType.set(key, merged.length);
+        if (count != null) countTotals.set(key, count);
+        if (weight != null) weightTotals.set(key, weight);
+        merged.push({
+          ...row,
+          order_number: String(row.order_number ?? '').trim(),
+          device_type: deviceType,
+          count: count != null ? String(count) : String(row.count ?? '').trim(),
+          weight_lbs: weight != null ? formatSimpleWeight(weight) : String(row.weight_lbs ?? '').trim(),
+        });
+        continue;
+      }
+
+      const existing = merged[existingIndex]!;
+      if (count != null) {
+        const nextCount = (countTotals.get(key) ?? positiveSimpleCount(existing.count) ?? 0) + count;
+        countTotals.set(key, nextCount);
+        existing.count = String(nextCount);
+      }
+      if (weight != null) {
+        const nextWeight = (weightTotals.get(key) ?? positiveSimpleWeight(existing.weight_lbs) ?? 0) + weight;
+        weightTotals.set(key, nextWeight);
+        existing.weight_lbs = formatSimpleWeight(nextWeight);
+      }
+      if (!existing.order_number && row.order_number) {
+        existing.order_number = String(row.order_number).trim();
+      }
+    }
+
+    return merged;
+  };
+
+  const simpleSummaryRowsEqual = (a: SimpleSummaryRow[], b: SimpleSummaryRow[]): boolean =>
+    a.length === b.length &&
+    a.every((row, index) => {
+      const next = b[index];
+      return (
+        next != null &&
+        row.id === next.id &&
+        row.order_number === next.order_number &&
+        row.device_type === next.device_type &&
+        row.count === next.count &&
+        row.weight_lbs === next.weight_lbs
+      );
+    });
+
   const parseInitialSimpleRows = (detail: Record<string, any>, fallbackOrderId: string): SimpleSummaryRow[] => {
     const raw = Array.isArray(detail?.simple_summary) ? detail.simple_summary : [];
     const mapped = raw.map((r: any) => ({
@@ -932,10 +1020,10 @@ export function OrderInventoryDetailPanel({
       const c = Number.parseInt(String(row.count).trim(), 10);
       return Number.isFinite(c) && c > 1;
     });
-    return meaningful.map((row, i) => ({
+    return aggregateSimpleSummaryRows(meaningful.map((row, i) => ({
       id: `simple-${i}`,
       ...row,
-    }));
+    })));
   };
 
   const makeSummaryState = (summary: Record<string, any> = {}, fallbackOrderId = '', fallbackType = ''): SummaryFormState => ({
@@ -1286,6 +1374,22 @@ export function OrderInventoryDetailPanel({
   const certificateFileInputRef = useRef<HTMLInputElement | null>(null);
   const pickupPhotoFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const simpleAutoWeightLbs = (row: Pick<SimpleSummaryRow, 'device_type' | 'count'>): string | null => {
+    const profile = inventoryProfiles.get(String(row.device_type ?? '').trim().toLowerCase());
+    if (!profile) return null;
+    const count = positiveSimpleCount(String(row.count ?? ''));
+    if (count == null) return null;
+    return formatSimpleWeight(count * profile.weightLbs);
+  };
+
+  const withSimpleAutoWeight = (row: SimpleSummaryRow): SimpleSummaryRow => {
+    const autoWeight = simpleAutoWeightLbs(row);
+    return autoWeight == null ? row : { ...row, weight_lbs: autoWeight };
+  };
+
+  const autoWeightSimpleSummaryRows = (rows: SimpleSummaryRow[]): SimpleSummaryRow[] =>
+    aggregateSimpleSummaryRows(rows).map(withSimpleAutoWeight);
+
   const [roughSummaryLines, setRoughSummaryLines] = useState<RoughSummaryLine[]>(() =>
     parseRoughSummaryLines(inventoryDetail as Record<string, unknown>),
   );
@@ -1307,6 +1411,7 @@ export function OrderInventoryDetailPanel({
     conflictingOrderIds: string[];
   } | null>(null);
   const [isSavingSummaryLock, setIsSavingSummaryLock] = useState(false);
+  const [roughRequiredForSortingOpen, setRoughRequiredForSortingOpen] = useState(false);
   const [roughLockConfirmOpen, setRoughLockConfirmOpen] = useState(false);
   const [inboundCompleteConfirmOpen, setInboundCompleteConfirmOpen] = useState(false);
   const [isSavingRoughLock, setIsSavingRoughLock] = useState(false);
@@ -1587,7 +1692,7 @@ export function OrderInventoryDetailPanel({
     const row: SimpleSummaryRow = {
       id: newId,
       order_number: joinSummaryOrderId(src, ''),
-      device_type: deviceTypeOptions[0] ?? '',
+      device_type: '',
       count: '1',
       weight_lbs: '',
     };
@@ -1615,6 +1720,14 @@ export function OrderInventoryDetailPanel({
   };
 
   const isSimpleInventoryView = simpleSummaryRows.length > 0;
+  useEffect(() => {
+    if (editingSimpleRowId || simpleSummaryRows.length === 0) return;
+    const normalized = autoWeightSimpleSummaryRows(simpleSummaryRows);
+    if (!simpleSummaryRowsEqual(simpleSummaryRows, normalized)) {
+      setSimpleSummaryRows(normalized);
+    }
+  }, [editingSimpleRowId, simpleSummaryRows, inventoryProfiles]);
+
   const summaryRows = useMemo(() => {
     if (isSimpleInventoryView) return [];
     return deviceEntries.flatMap((entry) => {
@@ -1941,8 +2054,10 @@ export function OrderInventoryDetailPanel({
     window.location.hash = '#/settings';
   };
   const commitInFlightSimpleRowEdit = (rows: SimpleSummaryRow[]): SimpleSummaryRow[] => {
-    if (!editingSimpleRowId || !simpleRowDraft) return rows;
-    return rows.map((row) => (row.id === editingSimpleRowId ? { ...simpleRowDraft } : row));
+    if (!editingSimpleRowId || !simpleRowDraft) return autoWeightSimpleSummaryRows(rows);
+    return autoWeightSimpleSummaryRows(
+      rows.map((row) => (row.id === editingSimpleRowId ? { ...simpleRowDraft } : row)),
+    );
   };
 
   const openAddDataModal = () => {
@@ -1966,13 +2081,19 @@ export function OrderInventoryDetailPanel({
 
   const patchSimpleRowDraft = (patch: Partial<SimpleSummaryRow>) => {
     setSummaryTableDirty(true);
-    setSimpleRowDraft((d) => (d ? { ...d, ...patch } : null));
+    setSimpleRowDraft((d) => {
+      if (!d) return null;
+      const next = { ...d, ...patch };
+      return 'device_type' in patch || 'count' in patch ? withSimpleAutoWeight(next) : next;
+    });
   };
   const commitSimpleRowEdit = () => {
     if (!editingSimpleRowId || !simpleRowDraft) return;
     setSummaryTableDirty(true);
     setSimpleSummaryRows((prev) =>
-      prev.map((row) => (row.id === editingSimpleRowId ? { ...simpleRowDraft } : row)),
+      autoWeightSimpleSummaryRows(
+        prev.map((row) => (row.id === editingSimpleRowId ? { ...simpleRowDraft } : row)),
+      ),
     );
     setEditingSimpleRowId(null);
     setSimpleRowDraft(null);
@@ -2003,30 +2124,35 @@ export function OrderInventoryDetailPanel({
   /** Short summary: `weight_lbs` is total lbs for the row (orders list Volume uses the sum as-is). */
   const simpleSummaryTotalLbs = useMemo(() => {
     let total = 0;
-    for (const row of simpleSummaryRows) {
-      const effective =
-        editingSimpleRowId === row.id && simpleRowDraft ? simpleRowDraft : row;
-      const w = Number.parseFloat(String(effective.weight_lbs ?? '0'));
+    const rows = autoWeightSimpleSummaryRows(
+      simpleSummaryRows.map((row) =>
+        editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
+      ),
+    );
+    for (const row of rows) {
+      const w = Number.parseFloat(String(row.weight_lbs ?? '0'));
       if (Number.isFinite(w) && w > 0) total += w;
     }
     return Math.round(total * 100) / 100;
-  }, [simpleSummaryRows, editingSimpleRowId, simpleRowDraft]);
+  }, [simpleSummaryRows, editingSimpleRowId, simpleRowDraft, inventoryProfiles]);
 
   const simpleSnapshotRows = useMemo(
     () =>
-      simpleSummaryRows.map((row) => {
-        const effective =
-          editingSimpleRowId === row.id && simpleRowDraft ? simpleRowDraft : row;
-        const w = Number.parseFloat(String(effective.weight_lbs ?? '0'));
-        const c = Number.parseInt(String(effective.count ?? '').trim(), 10);
+      autoWeightSimpleSummaryRows(
+        simpleSummaryRows.map((row) =>
+          editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
+        ),
+      ).map((row) => {
+        const w = Number.parseFloat(String(row.weight_lbs ?? '0'));
+        const c = Number.parseInt(String(row.count ?? '').trim(), 10);
         return {
           id: row.id,
-          deviceType: String(effective.device_type ?? '').trim() || '—',
+          deviceType: String(row.device_type ?? '').trim() || '—',
           countDisplay: Number.isFinite(c) && c > 0 ? String(c) : '—',
           weightLbs: Number.isFinite(w) && w > 0 ? Math.round(w * 100) / 100 : null,
         };
       }),
-    [simpleSummaryRows, editingSimpleRowId, simpleRowDraft],
+    [simpleSummaryRows, editingSimpleRowId, simpleRowDraft, inventoryProfiles],
   );
 
   const detailedSnapshotRows = useMemo(() => {
@@ -2214,31 +2340,17 @@ export function OrderInventoryDetailPanel({
     }
 
     const src = String(order.source_order_id ?? '');
-    const startSuffix =
-      addModalSubOrderIdMode === 'auto'
-        ? nextAutoSubOrderSuffix(deviceEntries, committedSimpleRows)
-        : null;
     const stamp = Date.now();
-    const rowsToAdd: SimpleSummaryRow[] =
-      addModalSubOrderIdMode === 'auto' && startSuffix != null
-        ? Array.from({ length: count }, (_, i) => ({
-            id: `simple-${stamp}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-            order_number: joinSummaryOrderId(src, String(startSuffix + i)),
-            device_type: inventoryType,
-            count: '1',
-            weight_lbs: '',
-          }))
-        : [
-            {
-              id: `simple-${stamp}-${Math.random().toString(36).slice(2, 6)}`,
-              order_number: joinSummaryOrderId(src, ''),
-              device_type: inventoryType,
-              count: String(count),
-              weight_lbs: '',
-            },
-          ];
-    setSimpleSummaryRows([...committedSimpleRows, ...rowsToAdd]);
-    const focusRow = rowsToAdd[rowsToAdd.length - 1]!;
+    const rowToAdd: SimpleSummaryRow = {
+      id: `simple-${stamp}-${Math.random().toString(36).slice(2, 6)}`,
+      order_number: joinSummaryOrderId(src, ''),
+      device_type: inventoryType,
+      count: String(count),
+      weight_lbs: '',
+    };
+    const nextRows = autoWeightSimpleSummaryRows([...committedSimpleRows, rowToAdd]);
+    setSimpleSummaryRows(nextRows);
+    const focusRow = nextRows.find((row) => simpleSummaryTypeKey(row) === simpleSummaryTypeKey(rowToAdd)) ?? rowToAdd;
     setEditingSimpleRowId(focusRow.id);
     setSimpleRowDraft({ ...focusRow });
     setIsAddDataModalOpen(false);
@@ -2295,7 +2407,9 @@ export function OrderInventoryDetailPanel({
       if (!activeRow.contains(target)) {
         setSummaryTableDirty(true);
         setSimpleSummaryRows((prev) =>
-          prev.map((row) => (row.id === editingSimpleRowId && simpleRowDraft ? { ...simpleRowDraft } : row)),
+          autoWeightSimpleSummaryRows(
+            prev.map((row) => (row.id === editingSimpleRowId && simpleRowDraft ? { ...simpleRowDraft } : row)),
+          ),
         );
         setEditingSimpleRowId(null);
         setSimpleRowDraft(null);
@@ -2673,9 +2787,9 @@ export function OrderInventoryDetailPanel({
 
   const showSortingEntry = servicesSelectionLocked && !isMarketplaceView;
   const showRoughWeightSection = showSortingEntry;
-  /** Per-unit summary orders: summary table unlocks after rough weight is locked. */
+  /** Summary table can be entered after services/sorting are unlocked; rough lock is only required to complete sorting. */
   const showSummaryTableSection =
-    showSortingEntry && !inboundIsSummaryOnly && roughSummaryLocked;
+    showSortingEntry && !inboundIsSummaryOnly;
 
   const servicesSelectionLockedDetail = useMemo(
     () =>
@@ -2890,7 +3004,8 @@ export function OrderInventoryDetailPanel({
         return;
       }
       if (!roughSummaryLocked) {
-        setInboundStageAlert('First lock the rough weight estimate.');
+        setInboundStageAlert(null);
+        setRoughRequiredForSortingOpen(true);
         return;
       }
       setInboundCompleteConfirmOpen(true);
@@ -2902,6 +3017,11 @@ export function OrderInventoryDetailPanel({
 
   const confirmInboundSortingComplete = async () => {
     setInboundCompleteConfirmOpen(false);
+    if (!roughSummaryLocked) {
+      setInboundStageAlert(null);
+      setRoughRequiredForSortingOpen(true);
+      return;
+    }
     await saveInboundAssetProcessingStatus('serialization_completed');
   };
 
@@ -3588,8 +3708,10 @@ export function OrderInventoryDetailPanel({
       let inventoryDetailBody: Record<string, unknown>;
 
       if (isSimpleInventoryView) {
-        const effectiveSimpleSummaryRows = simpleSummaryRows.map((row) =>
-          editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
+        const effectiveSimpleSummaryRows = autoWeightSimpleSummaryRows(
+          simpleSummaryRows.map((row) =>
+            editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
+          ),
         );
         for (const row of effectiveSimpleSummaryRows) {
           if (!String(row.device_type ?? '').trim()) {
@@ -3834,8 +3956,10 @@ export function OrderInventoryDetailPanel({
       setInventorySaveOk('');
       try {
         if (isSimpleInventoryView) {
-          const effectiveSimpleSummaryRows = simpleSummaryRows.map((row) =>
-            editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
+          const effectiveSimpleSummaryRows = autoWeightSimpleSummaryRows(
+            simpleSummaryRows.map((row) =>
+              editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
+            ),
           );
           for (const row of effectiveSimpleSummaryRows) {
             if (!String(row.device_type ?? '').trim()) {
@@ -3991,9 +4115,11 @@ export function OrderInventoryDetailPanel({
 
     if (isSimpleInventoryView) {
       const effectiveSimpleSummaryRows = summaryLockedForEdit
-        ? simpleSummaryRows
-        : simpleSummaryRows.map((row) =>
-            editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
+        ? autoWeightSimpleSummaryRows(simpleSummaryRows)
+        : autoWeightSimpleSummaryRows(
+            simpleSummaryRows.map((row) =>
+              editingSimpleRowId === row.id && simpleRowDraft ? { ...simpleRowDraft } : row,
+            ),
           );
       if (!summaryLockedForEdit) {
       for (const row of effectiveSimpleSummaryRows) {
@@ -5520,8 +5646,8 @@ export function OrderInventoryDetailPanel({
         ) : !serializationCompleted ? (
           <div className="mt-4 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-amber">
             {inboundIsSummaryOnly
-              ? 'Mark sorting complete in the inbound stage above. Lock rough weight below when the estimate is final. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
-              : 'Mark sorting complete in the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
+              ? 'Lock rough weight below before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
+              : 'Lock rough weight before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
           </div>
         ) : null}
 
@@ -5673,8 +5799,8 @@ export function OrderInventoryDetailPanel({
         <div className="glass-card p-5 sm:p-6">
           <p className="label-mono">Sorting</p>
           <p className="mt-2 text-sm text-muted">
-            Lock services above to start sorting. Enter and lock rough weight first; the summary table unlocks after rough
-            weight is locked. Summary Only orders use rough weight only.
+            Lock services above to start sorting. Enter rough weight and summary details after sorting starts. Rough
+            weight must be locked before sorting can be marked complete.
           </p>
         </div>
       ) : null}
@@ -5694,8 +5820,8 @@ export function OrderInventoryDetailPanel({
               />
             ) : (
               <p className="mt-1 text-[12px] text-muted">
-                  Enter device lines and save. Mark sorting complete from the inbound stage above, or lock rough weight here
-                  when the estimate is final.
+                  Enter device lines and save. Lock rough weight here before marking sorting complete from the inbound stage
+                  above.
               </p>
             )}
             {showPushToMarketplace ? (
@@ -6096,15 +6222,6 @@ export function OrderInventoryDetailPanel({
       </>
       ) : null}
 
-      {canViewSummaryTableSection && showSortingEntry && !inboundIsSummaryOnly && !roughSummaryLocked ? (
-        <div className="glass-card p-6">
-          <p className="label-mono">Summary Table</p>
-          <p className="mt-2 text-sm text-muted">
-            First lock the rough weight estimate. Summary table entry unlocks after the rough weight estimate is locked.
-          </p>
-        </div>
-      ) : null}
-
       {isMarketplaceView || (showSummaryTableSection && canViewSummaryTableSection) ? (
       <div className="glass-card glass-card--scrollable-table overflow-visible p-6">
         <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -6287,6 +6404,7 @@ export function OrderInventoryDetailPanel({
                 {simpleSummaryRows.map((row) => {
                   const isEditing = editingSimpleRowId === row.id && simpleRowDraft != null;
                   const d = isEditing ? simpleRowDraft! : row;
+                  const autoWeight = simpleAutoWeightLbs(d);
                   return (
                     <tr
                       key={row.id}
@@ -6357,9 +6475,18 @@ export function OrderInventoryDetailPanel({
                             min={0}
                             step={0.01}
                             className="input-surface w-[120px]"
-                            placeholder="Total lbs"
-                            value={d.weight_lbs}
-                            onChange={(e) => patchSimpleRowDraft({ weight_lbs: e.target.value })}
+                            placeholder={autoWeight != null ? 'Auto lbs' : 'Total lbs'}
+                            value={autoWeight ?? d.weight_lbs}
+                            readOnly={autoWeight != null}
+                            title={
+                              autoWeight != null
+                                ? 'Calculated from Settings default lbs × count.'
+                                : 'Total lbs for this device type.'
+                            }
+                            onChange={(e) => {
+                              if (autoWeight != null) return;
+                              patchSimpleRowDraft({ weight_lbs: e.target.value });
+                            }}
                           />
                         ) : (
                           <span className="tabular-nums text-fg">{row.weight_lbs || '—'}</span>
@@ -7676,6 +7803,35 @@ export function OrderInventoryDetailPanel({
           </div>
         </ModalFrameSplit>
       ) : null}
+      {roughRequiredForSortingOpen ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div
+            role="alertdialog"
+            aria-labelledby="rough-required-for-sorting-title"
+            aria-describedby="rough-required-for-sorting-desc"
+          >
+            <p id="rough-required-for-sorting-title" className="text-base font-semibold text-primary">
+              Lock rough weight first
+            </p>
+            <p id="rough-required-for-sorting-desc" className="mt-2 text-sm text-secondary">
+              Rough Weight Estimate must be locked before this order can move to Sorting Complete.
+            </p>
+            <div className="mt-6 flex justify-end">
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => setRoughRequiredForSortingOpen(false)}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
       {inboundCompleteConfirmOpen ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"
@@ -7693,11 +7849,11 @@ export function OrderInventoryDetailPanel({
             <div id="inbound-complete-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
               <p>
                 The order will move to <span className="font-semibold text-primary">Sorting Complete</span>. Rough weight
-                stays editable until you lock it separately.
+                must already be locked before this action.
               </p>
               <p>
-                The summary table is not changed by this action. Lock rough weight or the summary table when those
-                sections are ready for ITAD processing.
+                The summary table is not changed by this action. Lock the summary table when it is ready for ITAD
+                processing.
               </p>
             </div>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
@@ -7732,8 +7888,8 @@ export function OrderInventoryDetailPanel({
               Lock rough weight?
             </p>
             <p className="mt-2 text-sm text-secondary">
-              After locking, rough weight cannot be edited. The summary table unlocks after rough weight is locked. Mark
-              sorting complete separately from the inbound stage when ready.
+              After locking, rough weight cannot be edited. Mark sorting complete separately from the inbound stage when
+              ready.
             </p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
@@ -8579,4 +8735,3 @@ function normalizeCertificateItems(
 
   return Array.from(map.values());
 }
-
