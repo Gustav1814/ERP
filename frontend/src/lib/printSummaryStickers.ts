@@ -8,7 +8,7 @@ import {
 
 /**
  * Physical label size — LabelIT "Basic QR" (48 × 24 mm).
- * One HTML page = one label feed when using browser print fallback.
+ * One rendered bitmap = one label feed through DTPWeb.
  */
 export const SUMMARY_STICKER_WIDTH_MM = 48;
 export const SUMMARY_STICKER_HEIGHT_MM = 24;
@@ -47,113 +47,6 @@ export function collectSummaryStickerOrderIds(
   return ids;
 }
 
-function stickerPageCss(): string {
-  return `
-    @page {
-      margin: 0;
-      size: auto;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: #fff;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .label {
-      display: block;
-      overflow: hidden;
-      background: #fff;
-      page-break-after: always;
-      break-after: page;
-      page-break-inside: avoid;
-      break-inside: avoid;
-    }
-    .label:last-child {
-      page-break-after: auto;
-      break-after: auto;
-    }
-    .label img {
-      display: block;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
-    }
-    @media print {
-      .label {
-        width: 100%;
-        height: 100vh;
-        margin: 0;
-        padding: 0;
-      }
-      .label img {
-        width: 100%;
-        height: 100%;
-      }
-    }
-    @media screen {
-      body { padding: 8mm; background: #eee; }
-      .label {
-        width: ${SUMMARY_STICKER_WIDTH_MM}mm;
-        height: ${SUMMARY_STICKER_HEIGHT_MM}mm;
-        margin-bottom: 4mm;
-        box-shadow: 0 0 0 1px #ccc;
-      }
-      .label img {
-        width: ${SUMMARY_STICKER_WIDTH_MM}mm;
-        height: ${SUMMARY_STICKER_HEIGHT_MM}mm;
-      }
-    }
-  `;
-}
-
-function stickerPrintDocument(stickerImages: string[]): string {
-  const pages = stickerImages
-    .map((src) => `<section class="label" aria-hidden="true"><img src="${src}" alt="" /></section>`)
-    .join('\n');
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>Summary stickers</title>
-  <style>${stickerPageCss()}</style>
-</head>
-<body>
-${pages}
-</body>
-</html>`;
-}
-
-function waitForDocumentImages(doc: Document): Promise<void> {
-  const images = Array.from(doc.images);
-  if (images.length === 0) {
-    return Promise.resolve();
-  }
-  return Promise.all(
-    images.map(
-      (img) =>
-        new Promise<void>((resolve) => {
-          if (img.complete && img.naturalWidth > 0) {
-            resolve();
-            return;
-          }
-          const done = () => resolve();
-          img.addEventListener('load', done, { once: true });
-          img.addEventListener('error', done, { once: true });
-        }),
-    ),
-  ).then(() => undefined);
-}
-
-function waitForNextPaint(): Promise<void> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => resolve());
-    });
-  });
-}
-
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -163,7 +56,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Browser / DTPWeb bitmap fallback (48 × 24 mm). */
+/** DTPWeb bitmap payload (48 × 24 mm). */
 export async function renderStickerBitmap(orderId: string): Promise<string> {
   const qrDataUrl = await QRCode.toDataURL(orderId, {
     errorCorrectionLevel: 'M',
@@ -210,115 +103,9 @@ export async function renderStickerBitmap(orderId: string): Promise<string> {
   return canvas.toDataURL('image/png');
 }
 
-type PrintTarget = {
-  kind: 'window' | 'iframe';
-  win: Window;
-  doc: Document;
-  cleanup: () => void;
-};
-
-function openPrintTarget(): PrintTarget | null {
-  const popup = window.open('about:blank', '_blank');
-  if (popup && !popup.closed) {
-    const doc = popup.document;
-    return {
-      kind: 'window',
-      win: popup,
-      doc,
-      cleanup: () => {
-        popup.close();
-      },
-    };
-  }
-
-  const iframe = document.createElement('iframe');
-  iframe.setAttribute('title', 'Summary stickers print');
-  iframe.setAttribute('aria-hidden', 'true');
-  Object.assign(iframe.style, {
-    position: 'fixed',
-    left: '0',
-    top: '0',
-    width: `${STICKER_WIDTH_PX}px`,
-    height: `${STICKER_HEIGHT_PX}px`,
-    border: 'none',
-    opacity: '0',
-    pointerEvents: 'none',
-    zIndex: '-1',
-    overflow: 'hidden',
-  });
-  document.body.appendChild(iframe);
-
-  const win = iframe.contentWindow;
-  const doc = win?.document;
-  if (!win || !doc) {
-    iframe.remove();
-    return null;
-  }
-
-  return {
-    kind: 'iframe',
-    win,
-    doc,
-    cleanup: () => {
-      iframe.remove();
-    },
-  };
-}
-
-function printStickerHtml(html: string): Promise<void> {
-  return new Promise((resolve) => {
-    const target = openPrintTarget();
-    if (!target) {
-      window.alert('Could not open the print view. Allow pop-ups for this site and try again.');
-      resolve();
-      return;
-    }
-
-    const { win, doc, cleanup } = target;
-
-    const finish = () => {
-      window.clearTimeout(fallbackTimer);
-      cleanup();
-      resolve();
-    };
-
-    win.addEventListener('afterprint', finish, { once: true });
-    const fallbackTimer = window.setTimeout(finish, 120_000);
-
-    doc.open();
-    doc.write(html);
-    doc.close();
-
-    const runPrint = async () => {
-      try {
-        if (doc.readyState !== 'complete') {
-          await new Promise<void>((res) => {
-            win.addEventListener('load', () => res(), { once: true });
-          });
-        }
-        await waitForDocumentImages(doc);
-        await waitForNextPaint();
-        await new Promise((res) => window.setTimeout(res, 250));
-        win.focus();
-        win.print();
-      } catch {
-        finish();
-        window.alert('Could not prepare stickers for printing. Try again.');
-      }
-    };
-
-    void runPrint();
-  });
-}
-
-async function printViaBrowser(orderIds: string[]): Promise<void> {
-  const stickerImages = await Promise.all(orderIds.map((orderId) => renderStickerBitmap(orderId)));
-  await printStickerHtml(stickerPrintDocument(stickerImages));
-}
-
 /**
  * Print the first summary-table order ID directly to the label printer (DTPWeb / Netum).
- * No browser preview or print dialog.
+ * DTPWeb-only; no browser print dialog fallback.
  */
 export async function printSummaryTableStickers(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
@@ -333,25 +120,24 @@ export async function printSummaryTableStickers(
   const orderId = ids[0];
   const api = getDtpWebApi();
 
-  // 1) LabelIT vector path (named printer → draw2DQRCode → commitJob).
-  const vectorResult = await printOrderIdsViaDtpWeb(api, [orderId]);
-  if (vectorResult.ok) {
+  const resolved = await resolveLabelPrinter(api);
+  if (!resolved.printer) {
+    window.alert(stickerDtpErrorMessage({ printed: 0, error: resolved.error ?? 'no_printer_found' }, 1));
     return;
   }
 
-  // 2) DTPWeb bitmap path (printImage with printer name).
-  if (vectorResult.error !== 'dtpweb_unavailable' && vectorResult.error !== 'no_printer_found') {
-    try {
-      const resolved = await resolveLabelPrinter(api);
-      if (resolved.printer) {
-        const bitmap = await renderStickerBitmap(orderId);
-        if (await printBitmapViaDtpWeb(api, resolved.printer, bitmap)) {
-          return;
-        }
-      }
-    } catch {
-      // fall through to error message
+  try {
+    const bitmap = await renderStickerBitmap(orderId);
+    if (await printBitmapViaDtpWeb(api, resolved.printer, bitmap)) {
+      return;
     }
+  } catch {
+    // Try the vector path below before showing an error.
+  }
+
+  const vectorResult = await printOrderIdsViaDtpWeb(api, [orderId]);
+  if (vectorResult.ok) {
+    return;
   }
 
   window.alert(stickerDtpErrorMessage(vectorResult, 1));
@@ -367,22 +153,21 @@ function stickerDtpErrorMessage(
   }
   if (reason === 'dtpweb_unavailable') {
     return (
-      'DTPWeb print assistant is not responding. On Windows, reinstall/start the Netum label printer driver (it includes the print assistant). ' +
-      'LabelIT uses the same assistant — if LabelIT prints, restart the assistant from the system tray and try again.'
+      'DTPWeb print assistant is not responding on this laptop. Install/start the Netum/DTPWeb assistant on the same Windows laptop that is opening ERP; installing it on the ERP server does not expose printers to the browser.'
     );
   }
   if (reason === 'no_printer_found') {
     return (
-      'No label printer was detected. Connect the Netum printer, set it as the default printer in Windows, then try again.'
+      'DTPWeb did not return any printers. Connect the Netum printer, install/start the DTPWeb assistant, and set the printer as the Windows default printer.'
     );
   }
   if (reason.startsWith('label_failed')) {
     const id = reason.split(':')[1] ?? '';
-    return `Could not print sticker${id ? ` for ${id}` : ''}. Confirm the label printer is on and set as default in Windows, then try again.`;
+    return `DTPWeb could not print sticker${id ? ` for ${id}` : ''}. Confirm the Netum printer is online and visible in the DTPWeb assistant.`;
   }
   if (reason.startsWith('printer_open_failed')) {
     const name = reason.split(':')[1] ?? '';
-    return `Could not open label printer${name ? ` "${name}"` : ''}. Check it is online and not busy, then try again.`;
+    return `DTPWeb could not open printer${name ? ` "${name}"` : ''}. Check it is online and not busy, then try again.`;
   }
-  return `Could not print sticker via the print assistant (${reason}).`;
+  return `DTPWeb could not print sticker (${reason}).`;
 }

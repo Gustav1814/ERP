@@ -2,7 +2,10 @@ import {
   DTPWeb,
   LPA_AutoReturnMode,
   LPA_FontStyle,
+  LPA_GapType,
   LPA_ItemAlignment,
+  LPA_ParamID,
+  LPA_PrintActions,
   LPA_Result,
   type LPA_DeviceInfo,
 } from 'dtpweb';
@@ -10,6 +13,7 @@ import {
 /** LabelIT "Basic QR" single-line label (48 × 24 mm). */
 export const LABEL_WIDTH_MM = 48;
 export const LABEL_HEIGHT_MM = 24;
+const LABEL_GAP_LENGTH_MM = 3;
 
 const LABEL_PRINTER_RE =
   /netum|label|dp[\s-]?23|thermal|barcode|sticker|qr|zebra|gprinter|xprinter|weida|wei da/i;
@@ -20,17 +24,43 @@ export type DtpWebPrintResult = {
   error?: string;
 };
 
+export type DtpWebPrinterDiagnostic = {
+  assistantAvailable: boolean;
+  defaultPrinter: string | null;
+  printers: Array<{
+    name: string;
+    type?: number;
+    isOnline?: boolean;
+    ip?: string;
+    source: string;
+  }>;
+  selectedPrinter: string | null;
+  error?: string;
+};
+
+declare global {
+  interface Window {
+    erpDtpPrinterCheck?: () => Promise<DtpWebPrinterDiagnostic>;
+    erpDtpPrintTestLabel?: (orderId?: string) => Promise<DtpWebPrintResult>;
+  }
+}
+
 export function getDtpWebApi(): DTPWeb {
-  return DTPWeb.getInstance();
+  return DTPWeb.getInstance({ https: true });
 }
 
 export function probeDtpWebAssistant(timeoutMs = 8000): Promise<boolean> {
   return new Promise((resolve) => {
     const timer = window.setTimeout(() => resolve(false), timeoutMs);
     try {
-      DTPWeb.checkServer((resp) => {
-        window.clearTimeout(timer);
-        resolve(resp?.statusCode === LPA_Result.OK);
+      DTPWeb.checkServer({
+        https: true,
+        recheck: true,
+        timeout: timeoutMs,
+        callback: (resp) => {
+          window.clearTimeout(timer);
+          resolve(resp?.statusCode === LPA_Result.OK);
+        },
       });
     } catch {
       window.clearTimeout(timer);
@@ -43,22 +73,173 @@ function printerLabel(device: LPA_DeviceInfo): string {
   return String(device.name ?? device.printerName ?? device.deviceName ?? '').trim();
 }
 
-function getPrintersAsync(api: DTPWeb): Promise<LPA_DeviceInfo[]> {
+type PrinterCandidate = {
+  printer: LPA_DeviceInfo;
+  source: string;
+};
+
+function candidate(printer: LPA_DeviceInfo, source: string): PrinterCandidate {
+  return { printer, source };
+}
+
+function candidates(printers: LPA_DeviceInfo[], source: string): PrinterCandidate[] {
+  return printers.map((printer) => candidate(printer, source));
+}
+
+function uniquePrinterCandidates(candidatesList: PrinterCandidate[]): PrinterCandidate[] {
+  const seen = new Set<string>();
+  return candidatesList.filter(({ printer }) => {
+    const label = printerLabel(printer);
+    const key = `${label}|${printer.ip ?? ''}|${printer.httpPort ?? ''}|${printer.type ?? ''}`;
+    if (!label || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function getDeviceCacheList(api: DTPWeb): LPA_DeviceInfo[] {
+  try {
+    return api.getDeviceCacheList?.() ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function getDefaultPrinterDevice(api: DTPWeb): LPA_DeviceInfo | null {
+  try {
+    const printerName = api.getDefaultPrinter()?.printerName?.trim();
+    return printerName ? { name: printerName, printerName } : null;
+  } catch {
+    return null;
+  }
+}
+
+function discoverPrinters(api: DTPWeb): void {
+  try {
+    api.discoveryPrinters();
+  } catch {
+    // Discovery is best-effort; cached/local devices may still be available.
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function getPrintersAsync(api: DTPWeb, options: Parameters<DTPWeb['getPrinters']>[0]): Promise<LPA_DeviceInfo[]> {
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => resolve([]), 8000);
+    let settled = false;
+    const finish = (printers: LPA_DeviceInfo[]) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(Array.isArray(printers) ? printers : []);
+    };
+    const timer = window.setTimeout(() => finish([]), 8000);
+
     try {
-      api.getPrinters(
-        { onlyLocal: true, onlyOnline: false, onlySupported: false },
+      const immediate = api.getPrinters(
+        options,
         (devices) => {
-          window.clearTimeout(timer);
-          resolve(Array.isArray(devices) ? devices : []);
+          finish(devices);
         },
       );
+      if (Array.isArray(immediate) && immediate.length > 0) {
+        finish(immediate);
+      }
     } catch {
-      window.clearTimeout(timer);
-      resolve([]);
+      finish([]);
     }
   });
+}
+
+function requestPrinters(api: DTPWeb, options: Parameters<DTPWeb['requestPrinters']>[0]): LPA_DeviceInfo[] {
+  try {
+    const response = api.requestPrinters(options);
+    return Array.isArray(response?.resultInfo) ? response.resultInfo : [];
+  } catch {
+    return [];
+  }
+}
+
+async function getAvailablePrinterCandidates(api: DTPWeb): Promise<PrinterCandidate[]> {
+  const defaultPrinter = getDefaultPrinterDevice(api);
+  const cachedBeforeDiscovery = getDeviceCacheList(api);
+  const requestedLocalPrinters = requestPrinters(api, {
+    onlyLocal: true,
+    onlyOnline: false,
+    onlySupported: false,
+    withBluetooth: true,
+  });
+  const requestedAllPrinters = requestPrinters(api, {
+    onlyLocal: false,
+    onlyOnline: false,
+    onlySupported: false,
+    withBluetooth: true,
+    refreshInfo: true,
+  });
+  const localPrinters = await getPrintersAsync(api, {
+    onlyLocal: true,
+    onlyOnline: false,
+    onlySupported: false,
+    withBluetooth: true,
+  });
+  const allKnownPrinters = await getPrintersAsync(api, {
+    onlyLocal: false,
+    onlyOnline: false,
+    onlySupported: false,
+    withBluetooth: true,
+  });
+
+  discoverPrinters(api);
+  await delay(2200);
+
+  const discoveredPrinters = await getPrintersAsync(api, {
+    onlyLocal: false,
+    onlyOnline: false,
+    onlySupported: false,
+    refreshInfo: true,
+    withBluetooth: true,
+  });
+  const cachedAfterDiscovery = getDeviceCacheList(api);
+
+  return uniquePrinterCandidates([
+    ...candidates(requestedLocalPrinters, 'requestPrinters:local'),
+    ...candidates(requestedAllPrinters, 'requestPrinters:all'),
+    ...candidates(localPrinters, 'getPrinters:local'),
+    ...candidates(allKnownPrinters, 'getPrinters:all'),
+    ...candidates(discoveredPrinters, 'getPrinters:discovered'),
+    ...candidates(cachedBeforeDiscovery, 'cache:beforeDiscovery'),
+    ...candidates(cachedAfterDiscovery, 'cache:afterDiscovery'),
+    ...(defaultPrinter ? [candidate(defaultPrinter, 'windows:defaultPrinter')] : []),
+  ]);
+}
+
+function diagnosticPrinter(candidateEntry: PrinterCandidate): DtpWebPrinterDiagnostic['printers'][number] {
+  const { printer, source } = candidateEntry;
+  return {
+    name: printerLabel(printer),
+    type: printer.type,
+    isOnline: printer.isOnline,
+    ip: printer.ip,
+    source,
+  };
+}
+
+function logPrinterDiagnostic(diagnostic: DtpWebPrinterDiagnostic): void {
+  try {
+    console.groupCollapsed('[ERP DTPWeb] printer discovery');
+    console.info('Assistant available:', diagnostic.assistantAvailable);
+    console.info('Windows default printer:', diagnostic.defaultPrinter ?? '(none)');
+    console.info('Selected printer:', diagnostic.selectedPrinter ?? '(none)');
+    if (diagnostic.error) {
+      console.warn('Error:', diagnostic.error);
+    }
+    console.table(diagnostic.printers);
+    console.groupEnd();
+  } catch {
+    // Console diagnostics are best-effort only.
+  }
 }
 
 function registerSupportedPrinters(api: DTPWeb, printers: LPA_DeviceInfo[]): void {
@@ -93,28 +274,113 @@ function openPrinterAsync(api: DTPWeb, printer: LPA_DeviceInfo): Promise<boolean
       resolve(false);
       return;
     }
+    let settled = false;
+    const finish = (success: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(success);
+    };
+    const timer = window.setTimeout(() => finish(false), 8000);
+
     try {
-      api.openPrinter({
+      const accepted = api.openPrinter({
         ...printer,
         name,
         printerName: name,
         async: true,
-        callback: (success: boolean) => resolve(Boolean(success)),
+        callback: (success: boolean) => finish(Boolean(success)),
       });
+      if (accepted === false) {
+        finish(false);
+      }
     } catch {
-      resolve(false);
+      finish(false);
     }
   });
 }
 
-function commitJobAsync(api: DTPWeb): Promise<boolean> {
+function applyGapLabelSettings(api: DTPWeb): void {
+  try {
+    api.setGapType(LPA_GapType.Gap);
+  } catch {
+    // Non-fatal; the JSON job payload also carries the gap-paper setting.
+  }
+  try {
+    api.setParam({ id: LPA_ParamID.GapType, value: LPA_GapType.Gap });
+  } catch {
+    // Non-fatal; some Windows drivers only allow this setting during print commit.
+  }
+  try {
+    api.setParam({ id: LPA_ParamID.ImageAlignment, value: LPA_ItemAlignment.Stretch });
+  } catch {
+    // Non-fatal; individual image items also set stretch alignment.
+  }
+}
+
+function printerInfo(printer: LPA_DeviceInfo): LPA_DeviceInfo {
+  const name = printerLabel(printer);
+  return {
+    ...printer,
+    name,
+    printerName: name,
+  };
+}
+
+function labelJobInfo() {
+  return {
+    jobWidth: LABEL_WIDTH_MM,
+    jobHeight: LABEL_HEIGHT_MM,
+    orientation: 0,
+    grayThreshold: 192,
+    horizontalOffset: 0,
+    verticalOffset: 0,
+    leftMargin: 0,
+    topMargin: 0,
+    rightMargin: 0,
+    bottomMargin: 0,
+    gapType: LPA_GapType.Gap,
+    gapLength: LABEL_GAP_LENGTH_MM,
+    copies: 1,
+    autoPage: false,
+  };
+}
+
+function printJsonLabelViaDtpWeb(
+  api: DTPWeb,
+  printer: LPA_DeviceInfo,
+  jobPage: Array<Record<string, unknown>>,
+): Promise<boolean> {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (success: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(success);
+    };
+    const timer = window.setTimeout(() => finish(false), 60_000);
+
     try {
-      api.commitJob((result) => {
-        resolve(result != null);
+      const response = api.print({
+        action: LPA_PrintActions.Print,
+        async: true,
+        timeout: 60_000,
+        printerInfo: printerInfo(printer),
+        jobInfo: labelJobInfo(),
+        jobPages: [jobPage],
+        callback: (result) => {
+          finish(result?.statusCode === LPA_Result.OK);
+        },
       });
+
+      if (response?.statusCode === LPA_Result.OK) {
+        finish(true);
+      } else if (response && response.statusCode !== LPA_Result.WAIT_FOR_ASYNC) {
+        finish(false);
+      }
     } catch {
-      resolve(false);
+      finish(false);
     }
   });
 }
@@ -127,37 +393,39 @@ async function printBasicQrLabelLabelIt(
 ): Promise<boolean> {
   const opened = await openPrinterAsync(api, printer);
   if (!opened) return false;
-
-  const started = api.startJob({
-    width: LABEL_WIDTH_MM,
-    height: LABEL_HEIGHT_MM,
-    margin: 0,
-    printer,
-    printerName: printerLabel(printer),
-  });
-  if (!started) return false;
-
-  api.draw2DQRCode({
-    text: orderId,
-    width: LABEL_WIDTH_MM,
-    height: 12,
-    y: 2,
-    x: 15,
-  });
-
-  api.drawText({
-    text: orderId,
-    fontStyle: LPA_FontStyle.Bold,
-    width: LABEL_WIDTH_MM,
-    y: 15,
-    x: 0,
-    autoReturn: LPA_AutoReturnMode.None,
-    fontName: 'Arial',
-    height: api.pound2Mm(18),
-    horizontalAlignment: LPA_ItemAlignment.Center,
-  });
-
-  return commitJobAsync(api);
+  applyGapLabelSettings(api);
+  try {
+    return await printJsonLabelViaDtpWeb(api, printer, [
+      {
+        type: 'qrcode',
+        text: orderId,
+        x: 15,
+        y: 2,
+        width: 12,
+        height: 12,
+      },
+      {
+        type: 'text',
+        text: orderId,
+        x: 0,
+        y: 15,
+        width: LABEL_WIDTH_MM,
+        height: 5,
+        fontName: 'Arial',
+        fontStyle: LPA_FontStyle.Bold,
+        fontHeight: api.pound2Mm(18),
+        autoReturn: LPA_AutoReturnMode.None,
+        horizontalAlignment: LPA_ItemAlignment.Center,
+        verticalAlignment: LPA_ItemAlignment.Start,
+      },
+    ]);
+  } finally {
+    try {
+      api.closePrinter();
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export async function printBitmapViaDtpWeb(
@@ -167,17 +435,21 @@ export async function printBitmapViaDtpWeb(
 ): Promise<boolean> {
   const opened = await openPrinterAsync(api, printer);
   if (!opened) return false;
+  applyGapLabelSettings(api);
 
   try {
-    return api.printImage({
-      data: bitmapDataUrl,
-      printerName: printerLabel(printer),
-      printWidth: LABEL_WIDTH_MM,
-      printHeight: LABEL_HEIGHT_MM,
-      threshold: 192,
-    });
-  } catch {
-    return false;
+    return await printJsonLabelViaDtpWeb(api, printer, [
+      {
+        type: 'image',
+        imageFile: bitmapDataUrl,
+        x: 0,
+        y: 0,
+        width: LABEL_WIDTH_MM,
+        height: LABEL_HEIGHT_MM,
+        imageAlignment: LPA_ItemAlignment.Stretch,
+        threshold: 192,
+      },
+    ]);
   } finally {
     try {
       api.closePrinter();
@@ -190,12 +462,14 @@ export async function printBitmapViaDtpWeb(
 export async function resolveLabelPrinter(
   api: DTPWeb,
 ): Promise<{ printer: LPA_DeviceInfo | null; error?: string }> {
-  const printers = await getPrintersAsync(api);
+  const { diagnostic, printerCandidates } = await buildDtpWebPrinterDiagnostic(api);
+  logPrinterDiagnostic(diagnostic);
+
+  const printers = printerCandidates.map(({ printer }) => printer);
   if (printers.length === 0) {
-    const assistantUp = await probeDtpWebAssistant();
     return {
       printer: null,
-      error: assistantUp ? 'no_printer_found' : 'dtpweb_unavailable',
+      error: diagnostic.error ?? (diagnostic.assistantAvailable ? 'no_printer_found' : 'dtpweb_unavailable'),
     };
   }
 
@@ -206,6 +480,42 @@ export async function resolveLabelPrinter(
   }
 
   return { printer };
+}
+
+async function buildDtpWebPrinterDiagnostic(
+  api = getDtpWebApi(),
+): Promise<{ diagnostic: DtpWebPrinterDiagnostic; printerCandidates: PrinterCandidate[] }> {
+  const assistantAvailable = await probeDtpWebAssistant(3000);
+  const defaultPrinter = getDefaultPrinterDevice(api);
+  const printerCandidates = assistantAvailable ? await getAvailablePrinterCandidates(api) : [];
+  const printers = printerCandidates.map(diagnosticPrinter);
+  const availablePrinters = printerCandidates.map(({ printer }) => printer);
+  const selectedPrinter = pickLabelPrinter(api, availablePrinters);
+  const diagnostic: DtpWebPrinterDiagnostic = {
+    assistantAvailable,
+    defaultPrinter: defaultPrinter ? printerLabel(defaultPrinter) : null,
+    printers,
+    selectedPrinter: selectedPrinter ? printerLabel(selectedPrinter) : null,
+    error: !assistantAvailable ? 'dtpweb_unavailable' : printers.length === 0 ? 'no_printer_found' : undefined,
+  };
+
+  return { diagnostic, printerCandidates };
+}
+
+export async function getDtpWebPrinterDiagnostic(api = getDtpWebApi()): Promise<DtpWebPrinterDiagnostic> {
+  return (await buildDtpWebPrinterDiagnostic(api)).diagnostic;
+}
+
+if (typeof window !== 'undefined') {
+  window.erpDtpPrinterCheck = async () => {
+    const diagnostic = await getDtpWebPrinterDiagnostic();
+    logPrinterDiagnostic(diagnostic);
+    return diagnostic;
+  };
+  window.erpDtpPrintTestLabel = async (orderId = 'ERP-TEST') => {
+    const api = getDtpWebApi();
+    return printOrderIdsViaDtpWeb(api, [orderId]);
+  };
 }
 
 export async function printOrderIdsViaDtpWeb(
