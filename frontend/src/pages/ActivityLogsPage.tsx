@@ -1,14 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
 import { ActivityLogRequestInfo } from '@/src/components/activity/ActivityLogRequestInfo';
 import { ActivityLogValueDisplay } from '@/src/components/activity/ActivityLogValueDisplay';
 import {
   activityLogActorLabel,
+  formatActivityLogAction,
   formatActivityLogFieldName,
   getActivityLogChanges,
   getActivityLogContextItems,
   getActivityLogOrderId,
   getActivityLogStatusSummary,
+  mergeActivityLogActionOptions,
 } from '@/src/lib/activityLogDisplay';
 import { DEFAULT_PAGE_SIZE, parsePaginationMeta, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
 import { fetchJson } from '../lib/api';
@@ -82,54 +84,6 @@ function getActionTone(action: string): 'emerald' | 'cyan' | 'rose' | 'amber' | 
   if (a.includes('delete') || a.includes('remove')) return 'rose';
   if (a.includes('login') || a.includes('logout')) return 'amber';
   return 'neutral';
-}
-
-function getHumanReadableAction(action: string): string {
-  const actionMap: Record<string, string> = {
-    'users.create': 'User Created',
-    'users.update': 'User Updated',
-    'users.delete': 'User Deleted',
-    'users.login': 'User Login',
-    'users.logout': 'User Logout',
-    'roles.create': 'Role Created',
-    'roles.update': 'Role Updated',
-    'roles.delete': 'Role Deleted',
-    'companies.create': 'Company Created',
-    'companies.update': 'Company Updated',
-    'companies.delete': 'Company Deleted',
-    'items.create': 'Item Created',
-    'items.update': 'Item Updated',
-    'items.delete': 'Item Deleted',
-    'folders.create': 'Folder Created',
-    'folders.update': 'Folder Updated',
-    'folders.delete': 'Folder Deleted',
-    'tags.create': 'Tag Created',
-    'tags.update': 'Tag Updated',
-    'tags.delete': 'Tag Deleted',
-    'erp_order.status_updated': 'Order Status Updated',
-    'erp_order.summary_table_locked': 'Summary Table Locked',
-    'erp_order.rough_summary_completed': 'Rough Summary Completed',
-    'order.marketplace_pushed': 'Pushed to Marketplace',
-    'order.marketplace_summary_row_updated': 'Marketplace Row Updated',
-  };
-  
-  // Check exact match first
-  if (actionMap[action]) return actionMap[action];
-  
-  // Try to parse action like "companies.update"
-  const parts = action.split('.');
-  if (parts.length === 2) {
-    const [model, operation] = parts;
-    const readableModel = model.charAt(0).toUpperCase() + model.slice(1);
-    const readableOp = operation.charAt(0).toUpperCase() + operation.slice(1);
-    return `${readableModel} ${readableOp}`;
-  }
-  
-  // Fallback: just capitalize the action
-  return action
-    .split(/[._]/)
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
 }
 
 function getHumanReadableModelName(entityType: string | null): string {
@@ -236,6 +190,34 @@ function getHumanReadableDescription(it: LogItem): string {
     if (it.action === 'erp_order.rough_summary_completed') {
       return `${actorName} completed rough summary for order ${orderLabel}`;
     }
+    if (it.action === 'erp_order.pickup_details_updated') {
+      return statusSummary
+        ? `${actorName} updated pickup details for order ${orderLabel}: ${statusSummary}`
+        : `${actorName} updated pickup details for order ${orderLabel}`;
+    }
+    if (it.action === 'erp_order.contact_updated') {
+      return statusSummary
+        ? `${actorName} updated contact details for order ${orderLabel}: ${statusSummary}`
+        : `${actorName} updated contact details for order ${orderLabel}`;
+    }
+    if (it.action === 'erp_order.pickup_photos_updated') {
+      const op = String(it.metadata?.operation ?? 'updated');
+      return `${actorName} ${op === 'remove' ? 'removed a pickup photo from' : 'added pickup photos to'} order ${orderLabel}`;
+    }
+    if (it.action === 'erp_order.certificates_updated') {
+      const op = String(it.metadata?.operation ?? 'updated');
+      return `${actorName} ${op === 'upload' ? 'uploaded certificates to' : 'updated certificates on'} order ${orderLabel}`;
+    }
+    if (it.action === 'erp_order.rough_summary_updated') {
+      return statusSummary
+        ? `${actorName} updated rough weight estimate for order ${orderLabel}: ${statusSummary}`
+        : `${actorName} updated rough weight estimate for order ${orderLabel}`;
+    }
+    if (it.action === 'erp_order.summary_table_updated') {
+      return statusSummary
+        ? `${actorName} updated summary table for order ${orderLabel}: ${statusSummary}`
+        : `${actorName} updated summary table for order ${orderLabel}`;
+    }
 
     return `${actorName} updated order ${orderLabel}`;
   }
@@ -266,6 +248,7 @@ export default function ActivityLogsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
+  const [actionOptions, setActionOptions] = useState<string[]>([]);
   const [selectedLog, setSelectedLog] = useState<LogItem | null>(null);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
 
@@ -280,6 +263,16 @@ export default function ActivityLogsPage() {
       );
     } catch {
       setUsers([]);
+    }
+  };
+
+  const loadActionOptions = async () => {
+    try {
+      const json = await fetchJson('/api/v1/admin/activity-logs/actions');
+      const fromApi = Array.isArray(json?.data) ? json.data.map((row: unknown) => String(row)) : [];
+      setActionOptions(mergeActivityLogActionOptions(fromApi));
+    } catch {
+      setActionOptions([]);
     }
   };
 
@@ -308,6 +301,7 @@ export default function ActivityLogsPage() {
 
   useEffect(() => {
     void loadUsers();
+    void loadActionOptions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -316,12 +310,10 @@ export default function ActivityLogsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, pageSize]);
 
-  const actionOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const it of items) {
-      if (it?.action) set.add(String(it.action));
-    }
-    return [...set].sort();
+  useEffect(() => {
+    const fromItems = items.map((it) => String(it.action ?? '')).filter(Boolean);
+    if (fromItems.length === 0) return;
+    setActionOptions((prev) => mergeActivityLogActionOptions(prev, fromItems));
   }, [items]);
 
   return (
@@ -333,69 +325,91 @@ export default function ActivityLogsPage() {
       ) : null}
 
       <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider pb-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search order ID, action…"
-              className="input-surface h-9 w-64 px-3 text-sm"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
+        <div className="border-b border-divider pb-4">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+            <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search order ID, action…"
+                className="input-surface h-9 w-full min-w-0 px-3 text-sm sm:col-span-2 xl:col-span-1"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setPage(1);
+                    void load(1, pageSize);
+                  }
+                }}
+              />
+              <select
+                value={action}
+                onChange={(e) => setAction(e.target.value)}
+                className="input-surface h-9 w-full min-w-0 px-3 text-sm"
+              >
+                <option value="">All actions</option>
+                {actionOptions.map((a) => (
+                  <option key={a} value={a}>
+                    {formatActivityLogAction(a)}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                className="input-surface h-9 w-full min-w-0 px-3 text-sm"
+              >
+                <option value="">All users</option>
+                {users.map((u) => (
+                  <option key={u.id} value={String(u.id)}>
+                    {u.name} ({u.email})
+                  </option>
+                ))}
+              </select>
+              <input
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                type="date"
+                aria-label="Date from"
+                className="input-surface h-9 w-full min-w-0 px-3 text-sm"
+              />
+              <input
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                type="date"
+                aria-label="Date to"
+                className="input-surface h-9 w-full min-w-0 px-3 text-sm"
+              />
+            </div>
+
+            <div className="flex shrink-0 items-center justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary h-9 px-3 text-xs"
+                onClick={() => {
+                  setQ('');
+                  setAction('');
+                  setUserId('');
+                  setDateFrom('');
+                  setDateTo('');
                   setPage(1);
                   void load(1, pageSize);
-                }
-              }}
-            />
-            <select value={action} onChange={(e) => setAction(e.target.value)} className="input-surface h-9 w-56 px-3 text-sm">
-              <option value="">All actions</option>
-              {actionOptions.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
-            <select value={userId} onChange={(e) => setUserId(e.target.value)} className="input-surface h-9 w-56 px-3 text-sm">
-              <option value="">All users</option>
-              {users.map((u) => (
-                <option key={u.id} value={String(u.id)}>
-                  {u.name} ({u.email})
-                </option>
-              ))}
-            </select>
-            <input value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} type="date" className="input-surface h-9 px-3 text-sm" />
-            <input value={dateTo} onChange={(e) => setDateTo(e.target.value)} type="date" className="input-surface h-9 px-3 text-sm" />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="btn-secondary h-9 px-3 text-xs"
-              onClick={() => {
-                setQ('');
-                setAction('');
-                setUserId('');
-                setDateFrom('');
-                setDateTo('');
-                setPage(1);
-                void load(1, pageSize);
-              }}
-              disabled={loading}
-            >
-              Reset
-            </button>
-            <button
-              type="button"
-              className="btn-primary h-9 px-3 text-xs"
-              onClick={() => {
-                setPage(1);
-                void load(1, pageSize);
-              }}
-              disabled={loading}
-            >
-              Apply
-            </button>
+                }}
+                disabled={loading}
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                className="btn-primary h-9 px-3 text-xs"
+                onClick={() => {
+                  setPage(1);
+                  void load(1, pageSize);
+                }}
+                disabled={loading}
+              >
+                Apply
+              </button>
+            </div>
           </div>
         </div>
 
@@ -445,7 +459,7 @@ export default function ActivityLogsPage() {
                                 getActionTone(it.action) === 'amber' && 'bg-amber',
                                 getActionTone(it.action) === 'neutral' && 'bg-muted'
                               )} />
-                              {getHumanReadableAction(it.action)}
+                              {formatActivityLogAction(it.action)}
                             </span>
                           </td>
                           <td className="px-3 sm:px-4 py-3 text-fg max-w-[200px] sm:max-w-md">
@@ -577,7 +591,7 @@ function ActivityDetailModal({
                 getActionTone(log.action) === 'amber' && 'bg-amber',
                 getActionTone(log.action) === 'neutral' && 'bg-muted'
               )} />
-              {getHumanReadableAction(log.action)}
+              {formatActivityLogAction(log.action)}
             </span>
           </div>
         </div>

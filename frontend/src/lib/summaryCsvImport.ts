@@ -495,7 +495,70 @@ export function parseSummaryCsvImport(text: string, fallbackOrderId: string): Su
     throw new Error('No valid inventory rows found in CSV.');
   }
 
+  validateCsvImportOrderIds(rows, fallbackOrderId);
+
   return { format, rows };
+}
+
+/** Base order id prefix for a summary line (e.g. HB058041-3 → HB058041). */
+export function extractSummaryOrderIdPrefix(orderId: string, sourceOrderId: string): string {
+  const raw = String(orderId ?? '').trim();
+  const src = String(sourceOrderId ?? '').trim();
+  if (!raw) return src;
+  const dash = raw.indexOf('-');
+  if (dash >= 0) {
+    return raw.slice(0, dash);
+  }
+  if (src) {
+    if (raw.toLowerCase() === src.toLowerCase()) {
+      return src;
+    }
+    if (raw.toLowerCase().startsWith(src.toLowerCase())) {
+      return src;
+    }
+  }
+  return raw;
+}
+
+export function csvImportOrderIdMatchesSource(orderId: string, sourceOrderId: string): boolean {
+  const src = String(sourceOrderId ?? '').trim();
+  if (!src) return true;
+  const id = String(orderId ?? '').trim();
+  if (!id) return true;
+  const prefix = extractSummaryOrderIdPrefix(id, src);
+  return prefix.toLowerCase() === src.toLowerCase();
+}
+
+export function collectCsvImportOrderIdMismatches(
+  rows: SummaryCsvImportRow[],
+  sourceOrderId: string,
+): string[] {
+  const src = String(sourceOrderId ?? '').trim();
+  if (!src) return [];
+  const mismatches: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const id = String(row.order_id ?? '').trim();
+    if (!id || csvImportOrderIdMatchesSource(id, src)) continue;
+    const key = id.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      mismatches.push(id);
+    }
+  }
+  return mismatches;
+}
+
+export function validateCsvImportOrderIds(rows: SummaryCsvImportRow[], sourceOrderId: string): void {
+  const expected = String(sourceOrderId ?? '').trim();
+  if (!expected) return;
+  const mismatches = collectCsvImportOrderIdMismatches(rows, expected);
+  if (mismatches.length === 0) return;
+  const preview = mismatches.slice(0, 8).join(', ');
+  const suffix = mismatches.length > 8 ? ` (+${mismatches.length - 8} more)` : '';
+  throw new Error(
+    `CSV order ID(s) do not match this order (${expected}): ${preview}${suffix}. Use order IDs for ${expected} or open the correct order.`,
+  );
 }
 
 export type SummaryCsvDeviceGroup = {

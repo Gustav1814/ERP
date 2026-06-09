@@ -111,4 +111,20 @@ class ActivityLogsController extends Controller
             ],
         ]);
     }
+
+    public function actions(): JsonResponse
+    {
+        $actions = ActivityLog::query()
+            ->select('action')
+            ->distinct()
+            ->orderBy('action')
+            ->pluck('action')
+            ->map(fn ($action) => (string) $action)
+            ->filter(fn (string $action) => $action !== '')
+            ->values();
+
+        return response()->json([
+            'data' => $actions,
+        ]);
+    }
 }

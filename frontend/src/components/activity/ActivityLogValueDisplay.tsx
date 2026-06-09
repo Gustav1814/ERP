@@ -95,6 +95,132 @@ function RoughSummaryTable({ lines }: { lines: RoughSummaryLinePayload[] }) {
   );
 }
 
+type SummaryAuditRow = Record<string, unknown>;
+
+function isSummaryTableAuditShape(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return Array.isArray(row.simple_rows) || Array.isArray(row.device_rows);
+}
+
+function isSummaryRowRecord(value: unknown): value is SummaryAuditRow {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function SummarySimpleRowsTable({ rows }: { rows: SummaryAuditRow[] }) {
+  if (!rows.length) {
+    return <p className="text-sm text-muted italic">No short-summary rows.</p>;
+  }
+
+  return (
+    <div className="overflow-x-auto rounded-xl border border-divider">
+      <table className="w-full min-w-[520px] text-sm">
+        <thead className="bg-subtle/50 text-left">
+          <tr>
+            <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Order #</th>
+            <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Device type</th>
+            <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted w-20">Count</th>
+            <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted w-28">Weight (lbs)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, idx) => (
+            <tr key={`${String(row.order_number ?? '')}-${idx}`} className="border-t border-divider/60">
+              <td className="px-3 py-2.5 font-mono text-fg">{String(row.order_number ?? '—')}</td>
+              <td className="px-3 py-2.5 font-medium text-fg">{String(row.device_type ?? '—')}</td>
+              <td className="px-3 py-2.5 tabular-nums text-fg">{String(row.count ?? '—')}</td>
+              <td className="px-3 py-2.5 tabular-nums text-fg">{String(row.weight_lbs ?? '—')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SummaryDeviceRowsTable({ rows }: { rows: SummaryAuditRow[] }) {
+  if (!rows.length) {
+    return <p className="text-sm text-muted italic">No per-unit summary rows.</p>;
+  }
+
+  return (
+    <div className="overflow-x-auto rounded-xl border border-divider">
+      <table className="w-full min-w-[640px] text-sm">
+        <thead className="bg-subtle/50 text-left">
+          <tr>
+            <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Order #</th>
+            <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Device type</th>
+            <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Serial #</th>
+            <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Location</th>
+            <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Part #</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, idx) => (
+            <tr key={`${String(row.order_id ?? '')}-${idx}`} className="border-t border-divider/60">
+              <td className="px-3 py-2.5 font-mono text-fg">{String(row.order_id ?? '—')}</td>
+              <td className="px-3 py-2.5 font-medium text-fg">{String(row.device_type ?? '—')}</td>
+              <td className="px-3 py-2.5 text-fg">{String(row.serial_number ?? '—')}</td>
+              <td className="px-3 py-2.5 text-fg">{String(row.location ?? '—')}</td>
+              <td className="px-3 py-2.5 text-fg">{String(row.part_number ?? '—')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SummaryTableAuditBlock({ data }: { data: Record<string, unknown> }) {
+  const layout = String(data.summary_layout ?? '').trim();
+  const simpleRows = Array.isArray(data.simple_rows)
+    ? data.simple_rows.filter(isSummaryRowRecord)
+    : [];
+  const deviceRows = Array.isArray(data.device_rows)
+    ? data.device_rows.filter(isSummaryRowRecord)
+    : [];
+
+  return (
+    <div className="space-y-4">
+      {layout ? (
+        <p className="text-sm text-muted">
+          <span className="font-semibold text-fg">Layout:</span> {layout === 'simple' ? 'Short summary' : layout === 'detailed' ? 'Full per-unit table' : layout}
+        </p>
+      ) : null}
+      {simpleRows.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Short summary rows</p>
+          <SummarySimpleRowsTable rows={simpleRows} />
+        </div>
+      ) : null}
+      {deviceRows.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Per-unit rows</p>
+          <SummaryDeviceRowsTable rows={deviceRows} />
+        </div>
+      ) : null}
+      {simpleRows.length === 0 && deviceRows.length === 0 ? (
+        <p className="text-sm text-muted italic">No summary rows recorded.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function FileNameList({ names }: { names: string[] }) {
+  if (!names.length) {
+    return <p className="text-sm text-muted italic">No files.</p>;
+  }
+  return (
+    <ul className="space-y-1 text-sm">
+      {names.map((name) => (
+        <li key={name} className="font-medium text-fg break-all">
+          {name}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function RoughSummaryBlock({ data }: { data: Record<string, unknown> }) {
   const { lines } = storedRoughSummaryPayload({ rough_summary: data });
   const audit = parseRoughSummaryAudit({ rough_summary: data });
@@ -154,6 +280,38 @@ export function ActivityLogValueDisplay({
     return (
       <div className={className}>
         <RoughSummaryBlock data={resolved as Record<string, unknown>} />
+      </div>
+    );
+  }
+
+  if (isSummaryTableAuditShape(resolved)) {
+    return (
+      <div className={className}>
+        <SummaryTableAuditBlock data={resolved as Record<string, unknown>} />
+      </div>
+    );
+  }
+
+  if (fieldKey === 'simple_rows' && Array.isArray(resolved)) {
+    return (
+      <div className={className}>
+        <SummarySimpleRowsTable rows={resolved.filter(isSummaryRowRecord)} />
+      </div>
+    );
+  }
+
+  if (fieldKey === 'device_rows' && Array.isArray(resolved)) {
+    return (
+      <div className={className}>
+        <SummaryDeviceRowsTable rows={resolved.filter(isSummaryRowRecord)} />
+      </div>
+    );
+  }
+
+  if (fieldKey === 'file_names' && Array.isArray(resolved)) {
+    return (
+      <div className={className}>
+        <FileNameList names={resolved.map((entry) => String(entry)).filter(Boolean)} />
       </div>
     );
   }

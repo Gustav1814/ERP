@@ -1232,6 +1232,7 @@ export function OrderInventoryDetailPanel({
         primary_contact_name: contactName.trim() || null,
         primary_email: contactEmail.trim() || null,
         primary_phone: contactPhone.trim() || null,
+        activity_context_order_id: order.id,
       }),
     });
     const json = await res.json().catch(() => ({}));
@@ -1286,6 +1287,7 @@ export function OrderInventoryDetailPanel({
     | { kind: 'simple'; rowId: string }
     | null
   >(null);
+  const [csvImportError, setCsvImportError] = useState<string | null>(null);
   const [csvImportConflict, setCsvImportConflict] = useState<{
     format: SummaryCsvImportFormat;
     rows: SummaryCsvImportRow[];
@@ -1437,6 +1439,7 @@ export function OrderInventoryDetailPanel({
     if (!file) return;
     setInventorySaveError('');
     setInventorySaveOk('');
+    setCsvImportError(null);
     try {
       const text = await file.text();
       const { format, rows } = parseSummaryCsvImport(text, String(order.source_order_id ?? ''));
@@ -1451,7 +1454,8 @@ export function OrderInventoryDetailPanel({
 
       applyCsvImport(format, rows, 'skip', conflictingOrderIds);
     } catch (error) {
-      setInventorySaveError(error instanceof Error ? error.message : 'Unable to import CSV.');
+      const message = error instanceof Error ? error.message : 'Unable to import CSV.';
+      setCsvImportError(message);
     }
   };
 
@@ -1896,10 +1900,22 @@ export function OrderInventoryDetailPanel({
     }
     window.location.hash = '#/settings';
   };
+  const commitInFlightSimpleRowEdit = (rows: SimpleSummaryRow[]): SimpleSummaryRow[] => {
+    if (!editingSimpleRowId || !simpleRowDraft) return rows;
+    return rows.map((row) => (row.id === editingSimpleRowId ? { ...simpleRowDraft } : row));
+  };
+
   const openAddDataModal = () => {
+    const rowsForFallback = commitInFlightSimpleRowEdit(simpleSummaryRows);
+    if (editingSimpleRowId && simpleRowDraft) {
+      setSummaryTableDirty(true);
+      setSimpleSummaryRows(rowsForFallback);
+      setEditingSimpleRowId(null);
+      setSimpleRowDraft(null);
+    }
     const fallbackType =
       deviceEntries[0]?.inventory_type ||
-      simpleSummaryRows[0]?.device_type ||
+      rowsForFallback[0]?.device_type ||
       deviceTypeOptions[0] ||
       '';
     setAddModalInventoryType(fallbackType);
@@ -2040,7 +2056,10 @@ export function OrderInventoryDetailPanel({
     return { inventoryType, count };
   };
 
-  const nextAutoSubOrderSuffix = (entries: InventoryDeviceEntry[]): number => {
+  const nextAutoSubOrderSuffix = (
+    entries: InventoryDeviceEntry[],
+    simpleRows: SimpleSummaryRow[] = [],
+  ): number => {
     const src = String(order.source_order_id ?? '');
     let maxSuffix = 0;
     for (const entry of entries) {
@@ -2051,7 +2070,63 @@ export function OrderInventoryDetailPanel({
         if (Number.isFinite(n) && n > maxSuffix) maxSuffix = n;
       }
     }
+    for (const row of simpleRows) {
+      const { prefix, suffix } = splitSummaryOrderId(row.order_number, src);
+      if (!prefix || prefix.toLowerCase() !== src.toLowerCase()) continue;
+      const n = Number.parseInt(suffix, 10);
+      if (Number.isFinite(n) && n > maxSuffix) maxSuffix = n;
+    }
     return maxSuffix + 1;
+  };
+
+  const appendSummariesFromAddModalToDeviceEntries = (
+    prev: InventoryDeviceEntry[],
+    inventoryType: string,
+    count: number,
+    subOrderIdMode: 'auto' | 'manual',
+  ): { entries: InventoryDeviceEntry[]; newRowKey: string | null } => {
+    const next = [...prev];
+    const idx = next.findIndex(
+      (entry) => entry.inventory_type.toLowerCase() === inventoryType.toLowerCase(),
+    );
+    const src = String(order.source_order_id ?? '');
+    const startSuffix = subOrderIdMode === 'auto' ? nextAutoSubOrderSuffix(next) : null;
+    const generated = Array.from({ length: count }).map((_, i) => {
+      const autoOrderId =
+        subOrderIdMode === 'auto' && startSuffix != null
+          ? joinSummaryOrderId(src, String(startSuffix + i))
+          : undefined;
+      return makeSummaryState(
+        {
+          device_type: inventoryType,
+          ...(autoOrderId ? { order_id: autoOrderId } : {}),
+        },
+        src,
+        inventoryType,
+      );
+    });
+    let newRowKey: string | null = null;
+    if (idx >= 0) {
+      const entry = next[idx]!;
+      const merged = sortSummariesBySubOrderId([...entry.summaries, ...generated]);
+      next[idx] = {
+        ...entry,
+        summaries: merged,
+        inventory_number: String(merged.length),
+      };
+      newRowKey = `${entry.id}-${merged.length - 1}`;
+    } else {
+      const id = `device-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const summaries = sortSummariesBySubOrderId(generated);
+      next.push({
+        id,
+        inventory_type: inventoryType,
+        inventory_number: String(count),
+        summaries,
+      });
+      newRowKey = `${id}-${summaries.length - 1}`;
+    }
+    return { entries: next, newRowKey };
   };
 
   const handleAddDetailedTableFromModal = () => {
@@ -2062,48 +2137,10 @@ export function OrderInventoryDetailPanel({
     setEditingSimpleRowId(null);
     setSimpleRowDraft(null);
     setSimpleSummaryRows([]);
-    setDeviceEntries((prev) => {
-      const next = [...prev];
-      const idx = next.findIndex(
-        (entry) => entry.inventory_type.toLowerCase() === inventoryType.toLowerCase(),
-      );
-      const src = String(order.source_order_id ?? '');
-      const startSuffix =
-        addModalSubOrderIdMode === 'auto'
-          ? nextAutoSubOrderSuffix(next)
-          : null;
-      const generated = Array.from({ length: count }).map((_, i) => {
-        const autoOrderId =
-          addModalSubOrderIdMode === 'auto' && startSuffix != null
-            ? joinSummaryOrderId(src, String(startSuffix + i))
-            : undefined;
-        return makeSummaryState(
-          {
-            device_type: inventoryType,
-            ...(autoOrderId ? { order_id: autoOrderId } : {}),
-          },
-          src,
-          inventoryType,
-        );
-      });
-      if (idx >= 0) {
-        const entry = next[idx]!;
-        const merged = sortSummariesBySubOrderId([...entry.summaries, ...generated]);
-        next[idx] = {
-          ...entry,
-          summaries: merged,
-          inventory_number: String(merged.length),
-        };
-      } else {
-        next.push({
-          id: `device-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          inventory_type: inventoryType,
-          inventory_number: String(count),
-          summaries: sortSummariesBySubOrderId(generated),
-        });
-      }
-      return next;
-    });
+    setDeviceEntries((prev) =>
+      appendSummariesFromAddModalToDeviceEntries(prev, inventoryType, count, addModalSubOrderIdMode)
+        .entries,
+    );
     setIsAddDataModalOpen(false);
   };
 
@@ -2112,18 +2149,58 @@ export function OrderInventoryDetailPanel({
     if (!parsed) return;
     const { inventoryType, count } = parsed;
     setSummaryTableDirty(true);
-    const newId = `simple-${Date.now()}`;
-    const newRow: SimpleSummaryRow = {
-      id: newId,
-      order_number: joinSummaryOrderId(String(order.source_order_id ?? ''), ''),
-      device_type: inventoryType,
-      count: String(count),
-      weight_lbs: '',
-    };
-    setDeviceEntries([]);
-    setSimpleSummaryRows([newRow]);
-    setEditingSimpleRowId(newId);
-    setSimpleRowDraft({ ...newRow });
+    const committedSimpleRows = commitInFlightSimpleRowEdit(simpleSummaryRows);
+
+    // Full per-unit table already has rows — append the next line(s), do not switch to simple layout.
+    if (committedSimpleRows.length === 0 && deviceEntries.length > 0) {
+      setEditingSimpleRowId(null);
+      setSimpleRowDraft(null);
+      let newRowKey: string | null = null;
+      setDeviceEntries((prev) => {
+        const result = appendSummariesFromAddModalToDeviceEntries(
+          prev,
+          inventoryType,
+          count,
+          addModalSubOrderIdMode,
+        );
+        newRowKey = result.newRowKey;
+        return result.entries;
+      });
+      if (newRowKey) {
+        queueMicrotask(() => setEditingSummaryRowKey(newRowKey));
+      }
+      setIsAddDataModalOpen(false);
+      return;
+    }
+
+    const src = String(order.source_order_id ?? '');
+    const startSuffix =
+      addModalSubOrderIdMode === 'auto'
+        ? nextAutoSubOrderSuffix(deviceEntries, committedSimpleRows)
+        : null;
+    const stamp = Date.now();
+    const rowsToAdd: SimpleSummaryRow[] =
+      addModalSubOrderIdMode === 'auto' && startSuffix != null
+        ? Array.from({ length: count }, (_, i) => ({
+            id: `simple-${stamp}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+            order_number: joinSummaryOrderId(src, String(startSuffix + i)),
+            device_type: inventoryType,
+            count: '1',
+            weight_lbs: '',
+          }))
+        : [
+            {
+              id: `simple-${stamp}-${Math.random().toString(36).slice(2, 6)}`,
+              order_number: joinSummaryOrderId(src, ''),
+              device_type: inventoryType,
+              count: String(count),
+              weight_lbs: '',
+            },
+          ];
+    setSimpleSummaryRows([...committedSimpleRows, ...rowsToAdd]);
+    const focusRow = rowsToAdd[rowsToAdd.length - 1]!;
+    setEditingSimpleRowId(focusRow.id);
+    setSimpleRowDraft({ ...focusRow });
     setIsAddDataModalOpen(false);
   };
   useEffect(() => {
@@ -7544,6 +7621,29 @@ export function OrderInventoryDetailPanel({
           />
         );
       })() : null}
+      {csvImportError ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-lg p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="csv-import-error-title">
+            <p id="csv-import-error-title" className="text-base font-semibold text-primary">
+              CSV import failed
+            </p>
+            <p className="mt-2 text-sm text-secondary">{csvImportError}</p>
+            <div className="mt-6 flex justify-end">
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => setCsvImportError(null)}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
       {csvImportConflict ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"

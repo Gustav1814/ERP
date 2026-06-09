@@ -178,6 +178,7 @@ Route::middleware(['auth:sanctum'])->prefix('v1/admin')->group(function () {
     });
 
     Route::middleware('permission:auditlogs.view,sanctum')->group(function () {
+        Route::get('/activity-logs/actions', [AdminActivityLogsController::class, 'actions']);
         Route::get('/activity-logs', [AdminActivityLogsController::class, 'index']);
     });
 });

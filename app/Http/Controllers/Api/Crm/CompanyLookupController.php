@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Crm\Company;
 use App\Models\Crm\CompanyAddress;
 use App\Models\Crm\CompanyUser;
+use App\Models\Crm\ErpOrder;
 use App\Services\ActivityLogger;
+use App\Services\Crm\OrderSectionActivityLogger;
 use App\Services\Crm\CompanyAccountManagerSyncService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -210,6 +212,7 @@ class CompanyLookupController extends Controller
             'users.*.id' => ['required_with:users', 'integer', 'min:1'],
             'users.*.pickup_address_ids' => ['nullable', 'array'],
             'users.*.pickup_address_ids.*' => ['integer', 'min:1'],
+            'activity_context_order_id' => ['nullable', 'integer', 'min:1'],
         ]);
 
         if (array_key_exists('customer_type', $data) && $data['customer_type'] === null) {
@@ -236,7 +239,7 @@ class CompanyLookupController extends Controller
         } else {
             $data['primary_contact_user_id'] = null;
         }
-        $company->update(collect($data)->except('addresses')->all());
+        $company->update(collect($data)->except(['addresses', 'activity_context_order_id'])->all());
         if (array_key_exists('project_manager', $data)) {
             app(CompanyAccountManagerSyncService::class)->propagateFromCompany(
                 $company->fresh(),
@@ -276,6 +279,27 @@ class CompanyLookupController extends Controller
             ],
             $request,
         );
+
+        $contextOrderId = (int) ($data['activity_context_order_id'] ?? 0);
+        if ($contextOrderId > 0) {
+            $contextOrder = ErpOrder::query()
+                ->where('id', $contextOrderId)
+                ->where('company_id', $company->id)
+                ->first();
+            if ($contextOrder) {
+                OrderSectionActivityLogger::logContactFromOrderContext(
+                    $contextOrder,
+                    OrderSectionActivityLogger::contactSnapshot($before),
+                    OrderSectionActivityLogger::contactSnapshot([
+                        'primary_contact_name' => (string) ($freshCompany->primary_contact_name ?? ''),
+                        'primary_email' => (string) ($freshCompany->primary_email ?? ''),
+                        'primary_phone' => (string) ($freshCompany->primary_phone ?? ''),
+                    ]),
+                    $request,
+                    $request->user()?->id,
+                );
+            }
+        }
 
         return response()->json([
             'status' => 'ok',

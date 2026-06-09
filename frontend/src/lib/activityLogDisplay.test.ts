@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatActivityLogAction,
   formatActivityLogActorLabel,
   getActivityLogChanges,
   getActivityLogOrderId,
   getActivityLogStatusSummary,
+  mergeActivityLogActionOptions,
   summarizeUserAgent,
 } from './activityLogDisplay';
 
@@ -52,6 +54,19 @@ describe('activityLogDisplay', () => {
 
     expect(summary).toMatch(/serialization/i);
     expect(summary).toMatch(/→/);
+  });
+
+  it('merges only recorded actions for the filter dropdown', () => {
+    const options = mergeActivityLogActionOptions(
+      ['erp_order.summary_table_updated'],
+      ['erp_order.rough_summary_updated', 'erp_order.summary_table_updated'],
+    );
+    expect(options).toEqual(['erp_order.rough_summary_updated', 'erp_order.summary_table_updated']);
+    expect(mergeActivityLogActionOptions()).toEqual([]);
+  });
+
+  it('formats erp order action labels', () => {
+    expect(formatActivityLogAction('erp_order.pickup_details_updated')).toBe('Pickup Details Updated');
   });
 
   it('summarizes a chrome linux user agent', () => {

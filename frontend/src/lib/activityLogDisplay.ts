@@ -195,6 +195,25 @@ const CONTEXT_FIELD_LABELS: Record<string, string> = {
   role: 'Role',
   email: 'Email',
   name: 'Name',
+  pickup_date: 'Pickup date',
+  pickup_address_id: 'Pickup address',
+  pickup_inbound_source: 'Inbound source',
+  pickup_inbound_count: 'Pallets / bins count',
+  pickup_total_weight_lbs: 'Total weight (lbs)',
+  pickup_by: 'Pickup by',
+  tracking_number: 'Tracking number',
+  account_manager: 'Account manager',
+  delivered_date: 'Completed date',
+  bol: 'BOL',
+  primary_contact_name: 'Contact name',
+  primary_email: 'Contact email',
+  primary_phone: 'Contact phone',
+  simple_rows: 'Short summary rows',
+  device_rows: 'Per-unit summary rows',
+  file_names: 'Files',
+  operation: 'Operation',
+  added_file_names: 'Added files',
+  removed_file_name: 'Removed file',
 };
 
 const HIDDEN_METADATA_KEYS = new Set([
@@ -272,6 +291,71 @@ export function getActivityLogContextRows(
     .map((item) => ({ label: item.label, value: item.value }));
 }
 
+const ACTIVITY_LOG_ACTION_LABELS: Record<string, string> = {
+  'users.create': 'User Created',
+  'users.update': 'User Updated',
+  'users.delete': 'User Deleted',
+  'users.login': 'User Login',
+  'users.logout': 'User Logout',
+  'roles.create': 'Role Created',
+  'roles.update': 'Role Updated',
+  'roles.delete': 'Role Deleted',
+  'companies.create': 'Company Created',
+  'companies.update': 'Company Updated',
+  'companies.delete': 'Company Deleted',
+  'items.create': 'Item Created',
+  'items.update': 'Item Updated',
+  'items.delete': 'Item Deleted',
+  'folders.create': 'Folder Created',
+  'folders.update': 'Folder Updated',
+  'folders.delete': 'Folder Deleted',
+  'tags.create': 'Tag Created',
+  'tags.update': 'Tag Updated',
+  'tags.delete': 'Tag Deleted',
+  'erp_order.status_updated': 'Order Status Updated',
+  'erp_order.summary_table_locked': 'Summary Table Locked',
+  'erp_order.summary_table_updated': 'Summary Table Updated',
+  'erp_order.rough_summary_completed': 'Rough Summary Completed',
+  'erp_order.rough_summary_updated': 'Rough Weight Updated',
+  'erp_order.pickup_details_updated': 'Pickup Details Updated',
+  'erp_order.contact_updated': 'Contact Details Updated',
+  'erp_order.pickup_photos_updated': 'Pickup Photos Updated',
+  'erp_order.certificates_updated': 'Certificates Updated',
+  'order.marketplace_pushed': 'Pushed to Marketplace',
+  'order.marketplace_summary_row_updated': 'Marketplace Row Updated',
+};
+
+export function formatActivityLogAction(action: string): string {
+  const key = String(action ?? '').trim();
+  if (!key) return '—';
+  if (ACTIVITY_LOG_ACTION_LABELS[key]) return ACTIVITY_LOG_ACTION_LABELS[key];
+
+  const parts = key.split('.');
+  if (parts.length === 2) {
+    const [model, operation] = parts;
+    const readableModel = model.charAt(0).toUpperCase() + model.slice(1);
+    const readableOp = operation.charAt(0).toUpperCase() + operation.slice(1);
+    return `${readableModel} ${readableOp}`;
+  }
+
+  return key
+    .split(/[._]/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+/** Distinct recorded actions for Activity Log filter dropdowns. */
+export function mergeActivityLogActionOptions(...groups: Array<Iterable<string>>): string[] {
+  const set = new Set<string>();
+  for (const group of groups) {
+    for (const action of group) {
+      const trimmed = String(action ?? '').trim();
+      if (trimmed) set.add(trimmed);
+    }
+  }
+  return [...set].sort((a, b) => formatActivityLogAction(a).localeCompare(formatActivityLogAction(b)));
+}
+
 export function formatActivityLogFieldName(field: string): string {
   return field
     .replace(/_/g, ' ')
@@ -285,6 +369,12 @@ export function formatActivityLogValue(field: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (field.toLowerCase().includes('status')) return formatStatusValue(value);
   if (Array.isArray(value)) {
+    if (field === 'simple_rows' || field === 'device_rows') {
+      return value.length > 0 ? `${value.length} row(s)` : '—';
+    }
+    if (field === 'file_names' || field === 'added_file_names') {
+      return value.map((entry) => String(entry)).filter(Boolean).join(', ') || '—';
+    }
     return value.map((entry) => formatStatusValue(entry)).join(', ') || '—';
   }
   if (typeof value === 'object') return '';

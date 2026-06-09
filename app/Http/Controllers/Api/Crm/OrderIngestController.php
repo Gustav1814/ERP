@@ -11,6 +11,7 @@ use App\Models\Crm\ErpOrder;
 use App\Models\Crm\ErpOrderDetail;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\Crm\OrderSectionActivityLogger;
 use App\Services\Crm\CompanyAccountManagerSyncService;
 use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\ErpOrderStatusService;
@@ -808,6 +809,8 @@ class OrderIngestController extends Controller
                 $nextPayload['current_status_activity'] = $statusActivity;
             }
 
+            $orderPickupBefore = OrderSectionActivityLogger::pickupDetailsSnapshot($order, $existingInventoryDetail);
+
             $order->update([
                 'title' => $data['title'] ?? $order->title,
                 'type_of_equipment' => $data['type_of_equipment'] ?? $order->type_of_equipment,
@@ -896,6 +899,18 @@ class OrderIngestController extends Controller
                 );
             }
 
+            OrderSectionActivityLogger::recordInventoryPatchSections(
+                $order,
+                $existingInventoryDetail,
+                $normalizedInventoryDetail,
+                $incomingInventoryDetail,
+                $data,
+                $orderPickupBefore,
+                OrderSectionActivityLogger::pickupDetailsSnapshot($order, $normalizedInventoryDetail),
+                $request,
+                $actingUser?->id,
+            );
+
             if ($shouldSyncAccountManager) {
                 $this->accountManagerSync->propagateFromOrder(
                     $order->fresh(),
@@ -970,9 +985,28 @@ class OrderIngestController extends Controller
 
         $validatedFiles = $validator->validated()['certificates'];
 
+        $certificatesBefore = OrderSectionActivityLogger::certificatesSnapshot(
+            (array) data_get($order->crm_payload_json, 'inventory_detail', []),
+        );
+
         $newRows = $this->certificateService->storeUploadedFiles($order, $validatedFiles);
 
         $result = $this->certificateService->persistNewCertificateRows($order, $newRows);
+        $freshOrder = $result['order']->fresh() ?? $result['order'];
+        $certificatesAfter = OrderSectionActivityLogger::certificatesSnapshot(
+            (array) data_get($freshOrder->crm_payload_json, 'inventory_detail', []),
+        );
+        OrderSectionActivityLogger::logCertificatesUpload(
+            $freshOrder,
+            $certificatesBefore,
+            $certificatesAfter,
+            array_values(array_filter(array_map(
+                fn (array $row): string => trim((string) ($row['name'] ?? '')),
+                $newRows,
+            ))),
+            $request,
+            $request->user()?->id,
+        );
 
         return response()->json([
             'status' => 'ok',
@@ -1093,7 +1127,26 @@ class OrderIngestController extends Controller
             ];
         }
 
+        $certificatesBefore = OrderSectionActivityLogger::certificatesSnapshot(
+            (array) data_get($order->crm_payload_json, 'inventory_detail', []),
+        );
+
         $result = $this->certificateService->persistNewCertificateRows($order, $newRows);
+        $freshOrder = $result['order']->fresh() ?? $result['order'];
+        $certificatesAfter = OrderSectionActivityLogger::certificatesSnapshot(
+            (array) data_get($freshOrder->crm_payload_json, 'inventory_detail', []),
+        );
+        OrderSectionActivityLogger::logCertificatesUpload(
+            $freshOrder,
+            $certificatesBefore,
+            $certificatesAfter,
+            array_values(array_filter(array_map(
+                fn (array $row): string => trim((string) ($row['name'] ?? '')),
+                $newRows,
+            ))),
+            $request,
+            $request->user()?->id,
+        );
 
         return response()->json([
             'status' => 'ok',
@@ -1194,9 +1247,26 @@ class OrderIngestController extends Controller
 
         $validatedFiles = $validator->validated()['pickup_photos'];
 
+        $photosBefore = OrderSectionActivityLogger::pickupPhotosSnapshot($order);
+
         $newRows = $this->pickupPhotoService->storeUploadedFiles($order, $validatedFiles);
 
         $result = $this->pickupPhotoService->persistNewPhotoRows($order, $newRows);
+        $freshOrder = $result['order']->fresh() ?? $result['order'];
+        OrderSectionActivityLogger::logPickupPhotosChange(
+            $freshOrder,
+            $photosBefore,
+            OrderSectionActivityLogger::pickupPhotosSnapshot($freshOrder),
+            'upload',
+            $request,
+            $request->user()?->id,
+            [
+                'added_file_names' => array_values(array_filter(array_map(
+                    fn (array $row): string => trim((string) ($row['name'] ?? '')),
+                    $newRows,
+                ))),
+            ],
+        );
 
         return response()->json([
             'status' => 'ok',
@@ -1325,7 +1395,24 @@ class OrderIngestController extends Controller
             ];
         }
 
+        $photosBefore = OrderSectionActivityLogger::pickupPhotosSnapshot($order);
+
         $result = $this->pickupPhotoService->persistNewPhotoRows($order, $newRows);
+        $freshOrder = $result['order']->fresh() ?? $result['order'];
+        OrderSectionActivityLogger::logPickupPhotosChange(
+            $freshOrder,
+            $photosBefore,
+            OrderSectionActivityLogger::pickupPhotosSnapshot($freshOrder),
+            'upload',
+            $request,
+            $request->user()?->id,
+            [
+                'added_file_names' => array_values(array_filter(array_map(
+                    fn (array $row): string => trim((string) ($row['name'] ?? '')),
+                    $newRows,
+                ))),
+            ],
+        );
 
         return response()->json([
             'status' => 'ok',
@@ -1334,8 +1421,13 @@ class OrderIngestController extends Controller
         ], 201);
     }
 
-    public function deletePickupPhoto(ErpOrder $order, int $photoIndex)
+    public function deletePickupPhoto(Request $request, ErpOrder $order, int $photoIndex)
     {
+        $photosBefore = OrderSectionActivityLogger::pickupPhotosSnapshot($order);
+        $removedName = OrderSectionActivityLogger::fileNamesFromRows(
+            (array) ($order->pickup_photos_json ?? []),
+        )[$photoIndex] ?? '';
+
         try {
             $result = $this->pickupPhotoService->removePhotoAtIndex($order, $photoIndex);
         } catch (\RuntimeException $e) {
@@ -1351,6 +1443,17 @@ class OrderIngestController extends Controller
                 'message' => 'Unable to remove pickup photo.',
             ], 500);
         }
+
+        $freshOrder = $result['order']->fresh() ?? $result['order'];
+        OrderSectionActivityLogger::logPickupPhotosChange(
+            $freshOrder,
+            $photosBefore,
+            OrderSectionActivityLogger::pickupPhotosSnapshot($freshOrder),
+            'remove',
+            $request,
+            $request->user()?->id,
+            ['removed_file_name' => $removedName],
+        );
 
         return response()->json([
             'status' => 'ok',
