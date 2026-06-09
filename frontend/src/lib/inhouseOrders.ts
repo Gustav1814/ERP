@@ -10,6 +10,7 @@ import {
   stagesForService,
   type InhouseService,
   type InhouseStage,
+  type InhouseTabStage,
 } from './inhouseNav';
 import { normalizeManualServices } from './crmManualServices';
 
@@ -60,13 +61,11 @@ function orderMatchesItadSerializationQueue(row: InhouseOrderRow, stage: Inhouse
   return derived === stage;
 }
 
-export function orderMatchesInhouseQueue(
+function orderMatchesInhouseQueueForStage(
   row: InhouseOrderRow,
   service: InhouseService,
   stage: InhouseStage,
 ): boolean {
-  if (!stagesForService(service).includes(stage)) return false;
-
   if (service === 'itad_serialization') {
     return orderMatchesItadSerializationQueue(row, stage);
   }
@@ -81,4 +80,19 @@ export function orderMatchesInhouseQueue(
   }
 
   return statusMatchesStage(service, stage, current[service]);
+}
+
+export function orderMatchesInhouseQueue(
+  row: InhouseOrderRow,
+  service: InhouseService,
+  stage: InhouseTabStage,
+): boolean {
+  if (stage === 'all') {
+    return stagesForService(service).some((workflowStage) =>
+      orderMatchesInhouseQueueForStage(row, service, workflowStage),
+    );
+  }
+
+  if (!stagesForService(service).includes(stage)) return false;
+  return orderMatchesInhouseQueueForStage(row, service, stage);
 }

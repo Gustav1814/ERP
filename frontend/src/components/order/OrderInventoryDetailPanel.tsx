@@ -16,6 +16,7 @@ import {
   MapPin,
   Package,
   Phone,
+  Download,
   Lock,
   Plus,
   Printer,
@@ -27,9 +28,11 @@ import {
   formatSummaryWipeDate,
   normalizeWipeCalendarValue,
   parseSummaryCsvImport,
+  SUMMARY_CSV_ERP_HEADERS,
   type SummaryCsvImportFormat,
   type SummaryCsvImportRow,
 } from '@/src/lib/summaryCsvImport';
+import { deviceEntriesToErpCsv, downloadSummaryCsv } from '@/src/lib/summaryCsvExport';
 import {
   collectCsvImportConflicts,
   mergeCsvImportIntoDeviceEntries,
@@ -844,32 +847,6 @@ export function OrderInventoryDetailPanel({
     'C',
     'D',
   ];
-  const csvTemplateHeaders = [
-    'inventory_type',
-    'inventory_number',
-    'order_id',
-    'location',
-    'part_number',
-    'serial_number',
-    'model_type',
-    'processor',
-    'gpu',
-    'ram',
-    'storage',
-    'os',
-    'battery_health',
-    'display',
-    'touch',
-    'cosmetic_condition_grade',
-    'notes',
-    'data_wipe_enabled',
-    'data_wipe_calendar',
-    'hdd_model',
-    'hdd_serial_number',
-    'secondary_hdd_model',
-    'secondary_hdd_serial_number',
-    'next_step',
-  ];
   const payload = ((order as ErpOrder & { crm_payload_json?: any }).crm_payload_json ?? {}) as Record<string, any>;
   const inventoryDetail = (payload.inventory_detail ?? {}) as Record<string, any>;
   const manual = (payload.manual ?? {}) as Record<string, any>;
@@ -1446,16 +1423,19 @@ export function OrderInventoryDetailPanel({
       '',
       '',
     ];
-    const csv = `${csvTemplateHeaders.join(',')}\n${sampleLine.join(',')}\n`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', 'inventory_summary_template.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    const csv = `${SUMMARY_CSV_ERP_HEADERS.join(',')}\n${sampleLine.join(',')}\n`;
+    downloadSummaryCsv(csv, 'inventory_summary_template.csv');
+  };
+
+  const handleExportSummaryCsv = () => {
+    try {
+      const csv = deviceEntriesToErpCsv(deviceEntries);
+      const orderId = String(order.source_order_id ?? 'order').trim() || 'order';
+      downloadSummaryCsv(csv, `inventory_summary_${orderId}.csv`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to export CSV.';
+      setInventorySaveError(message);
+    }
   };
 
   const csvImportRowToSummaryState = (row: SummaryCsvImportRow): SummaryFormState => ({
@@ -6290,6 +6270,17 @@ export function OrderInventoryDetailPanel({
               >
                 <Printer size={14} aria-hidden />
                 {printingSummaryStickers ? 'Printing…' : 'Print Sticker'}
+              </button>
+            ) : null}
+            {!isMarketplaceView && !isSimpleInventoryView && summaryRows.length > 0 && canViewSummaryTableSection ? (
+              <button
+                type="button"
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                onClick={handleExportSummaryCsv}
+                title="Download summary table as ERP CSV (same format as Upload CSV)"
+              >
+                <Download size={14} aria-hidden />
+                Export CSV
               </button>
             ) : null}
             {summaryCanLock && canEditSummaryTableSection ? (

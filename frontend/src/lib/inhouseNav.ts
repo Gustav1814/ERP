@@ -5,6 +5,9 @@ export type InhouseService = 'itad_serialization' | 'data_wipe' | 'physical_dest
 
 export type InhouseStage = 'scheduled' | 'in_progress' | 'completed';
 
+/** Workflow stage tabs on ITAD Processing Center pages (includes All). */
+export type InhouseTabStage = InhouseStage | 'all';
+
 export type InhouseNavItem = {
   id: string;
   label: string;
@@ -18,12 +21,17 @@ export const INHOUSE_SERVICES: Array<{ id: InhouseService; label: string }> = [
   { id: 'buyback', label: 'Buyback' },
 ];
 
-export function stagesForService(service: InhouseService): InhouseStage[] {
+export function stagesForService(_service: InhouseService): InhouseStage[] {
   return ['scheduled', 'in_progress', 'completed'];
 }
 
+export function inhouseTabStagesForService(_service: InhouseService): InhouseTabStage[] {
+  return ['all', 'scheduled', 'in_progress', 'completed'];
+}
+
 /** Sidebar / tab label for workflow stage (scheduled → Pending). */
-export function inhouseStageLabel(stage: InhouseStage): string {
+export function inhouseStageLabel(stage: InhouseTabStage): string {
+  if (stage === 'all') return 'All';
   if (stage === 'scheduled') return 'Pending';
   if (stage === 'in_progress') return 'In Progress';
   return 'Completed';
@@ -37,16 +45,19 @@ export function inhouseStatusFor(service: InhouseService, stage: InhouseStage): 
   return `${service}_${stage}` as ErpOrderStatus;
 }
 
-export function inhouseQueueNavId(service: InhouseService, stage: InhouseStage): string {
-  const serviceSeg = service.replace(/_/g, '-');
-  const stageSeg = stage === 'in_progress' ? 'in-progress' : stage;
-  return `inhouse-${serviceSeg}-${stageSeg}`;
+function inhouseStageRouteSegment(stage: InhouseTabStage): string {
+  if (stage === 'in_progress') return 'in-progress';
+  return stage;
 }
 
-export function inhouseHashPrefix(service: InhouseService, stage: InhouseStage): string {
+export function inhouseQueueNavId(service: InhouseService, stage: InhouseTabStage): string {
   const serviceSeg = service.replace(/_/g, '-');
-  const stageSeg = stage === 'in_progress' ? 'in-progress' : stage;
-  return `inhouse/${serviceSeg}/${stageSeg}`;
+  return `inhouse-${serviceSeg}-${inhouseStageRouteSegment(stage)}`;
+}
+
+export function inhouseHashPrefix(service: InhouseService, stage: InhouseTabStage): string {
+  const serviceSeg = service.replace(/_/g, '-');
+  return `inhouse/${serviceSeg}/${inhouseStageRouteSegment(stage)}`;
 }
 
 export function isInhouseHashRoute(route: string): boolean {
@@ -64,10 +75,11 @@ export function parseInhouseServiceFromRoute(route: string): InhouseService {
   return 'data_wipe';
 }
 
-export function parseInhouseStageFromRoute(route: string): InhouseStage {
+export function parseInhouseStageFromRoute(route: string): InhouseTabStage {
   const parts = route.split('/').filter(Boolean);
   if (parts[0] !== 'inhouse' || parts.length < 3) return 'scheduled';
   const seg = parts[2];
+  if (seg === 'all') return 'all';
   if (seg === 'in-progress') return 'in_progress';
   if (seg === 'completed') return 'completed';
   if (/^\d+$/.test(seg)) return 'scheduled';
@@ -76,17 +88,17 @@ export function parseInhouseStageFromRoute(route: string): InhouseStage {
 
 export type InhouseQueueConfig = {
   service: InhouseService;
-  stage: InhouseStage;
+  stage: InhouseTabStage;
   statusFilter: ErpOrderStatus | null;
   navId: string;
   usesCustomFilter: boolean;
 };
 
 export const INHOUSE_QUEUE_CONFIGS: InhouseQueueConfig[] = INHOUSE_SERVICES.flatMap((svc) =>
-  stagesForService(svc.id).map((stage) => ({
+  inhouseTabStagesForService(svc.id).map((stage) => ({
     service: svc.id,
     stage,
-    statusFilter: inhouseStatusFor(svc.id, stage),
+    statusFilter: stage === 'all' ? null : inhouseStatusFor(svc.id, stage),
     navId: inhouseQueueNavId(svc.id, stage),
     usesCustomFilter: svc.id === 'itad_serialization',
   })),
@@ -112,13 +124,19 @@ export function inhouseQueueConfigFromRoute(route: string): InhouseQueueConfig |
   return INHOUSE_QUEUE_CONFIGS.find((c) => c.service === service && c.stage === stage) ?? null;
 }
 
-export function inhousePageTitle(service: InhouseService, stage: InhouseStage): string {
+export function inhousePageTitle(service: InhouseService, stage: InhouseTabStage): string {
   const svc = INHOUSE_SERVICES.find((s) => s.id === service)?.label ?? service;
   return `${svc} · ${inhouseStageLabel(stage)}`;
 }
 
-export function inhousePageDescription(service: InhouseService, stage: InhouseStage): string {
+export function inhousePageDescription(service: InhouseService, stage: InhouseTabStage): string {
   const svc = INHOUSE_SERVICES.find((s) => s.id === service)?.label ?? service;
+  if (stage === 'all') {
+    if (service === 'itad_serialization') {
+      return 'All orders in ITAD serialization (pending, in progress, and completed).';
+    }
+    return `All orders in ${svc.toLowerCase()} (pending, in progress, and completed).`;
+  }
   if (service === 'itad_serialization') {
     switch (stage) {
       case 'scheduled':

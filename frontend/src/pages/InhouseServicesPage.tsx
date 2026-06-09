@@ -11,9 +11,9 @@ import {
   parseInhouseStageFromRoute,
   inhouseHashPrefix,
   inhouseStageLabel,
-  stagesForService,
+  inhouseTabStagesForService,
   type InhouseService,
-  type InhouseStage,
+  type InhouseTabStage,
 } from '@/src/lib/inhouseNav';
 
 function getHashRoute(): string {
@@ -37,7 +37,7 @@ export default function InhouseServicesPage() {
     return 'itad_serialization';
   });
 
-  const [stage, setStage] = useState<InhouseStage>(() => {
+  const [stage, setStage] = useState<InhouseTabStage>(() => {
     const hash = getHashRoute();
     if (isInhouseHashRoute(hash)) return parseInhouseStageFromRoute(hash);
     return 'scheduled';
@@ -59,7 +59,7 @@ export default function InhouseServicesPage() {
   const serviceLabel = INHOUSE_SERVICES.find((s) => s.id === service)?.label ?? service;
   const queueNavId = inhouseQueueNavId(service, stage);
   const hashListRoute = inhouseHashPrefix(service, stage);
-  const stages = stagesForService(service);
+  const stages = inhouseTabStagesForService(service);
 
   return (
     <div className="space-y-6">

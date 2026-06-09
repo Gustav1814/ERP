@@ -31,6 +31,34 @@ export type SummaryCsvImportRow = {
 
 export type SummaryCsvImportFormat = 'erp' | 'aiken';
 
+/** ERP template column order — must match Download CSV Template and round-trip export. */
+export const SUMMARY_CSV_ERP_HEADERS = [
+  'inventory_type',
+  'inventory_number',
+  'order_id',
+  'location',
+  'part_number',
+  'serial_number',
+  'model_type',
+  'processor',
+  'gpu',
+  'ram',
+  'storage',
+  'os',
+  'battery_health',
+  'display',
+  'touch',
+  'cosmetic_condition_grade',
+  'notes',
+  'data_wipe_enabled',
+  'data_wipe_calendar',
+  'hdd_model',
+  'hdd_serial_number',
+  'secondary_hdd_model',
+  'secondary_hdd_serial_number',
+  'next_step',
+] as const;
+
 export type SummaryCsvImportResult = {
   format: SummaryCsvImportFormat;
   rows: SummaryCsvImportRow[];
