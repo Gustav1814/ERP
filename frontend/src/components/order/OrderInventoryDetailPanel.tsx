@@ -6272,7 +6272,7 @@ export function OrderInventoryDetailPanel({
                 {printingSummaryStickers ? 'Printing…' : 'Print Sticker'}
               </button>
             ) : null}
-            {!isMarketplaceView && !isSimpleInventoryView && summaryRows.length > 0 && canViewSummaryTableSection ? (
+            {!isSimpleInventoryView && summaryRows.length > 0 && (isMarketplaceView || canViewSummaryTableSection) ? (
               <button
                 type="button"
                 className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
