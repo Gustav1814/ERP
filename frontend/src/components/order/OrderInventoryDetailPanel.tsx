@@ -2157,7 +2157,18 @@ export function OrderInventoryDetailPanel({
 
   const detailedSnapshotRows = useMemo(() => {
     if (simpleSummaryRows.length > 0 || deviceEntries.length === 0) return null;
-    return deviceEntries.map((entry) => {
+    const grouped = new Map<
+      string,
+      {
+        id: string;
+        deviceType: string;
+        lineCount: number;
+        unitCount: number;
+        weightLbs: number;
+        unknown: boolean;
+      }
+    >();
+    for (const entry of deviceEntries) {
       const m = Math.max(1, entry.summaries.length);
       const qtyPerRow = quantityPerSummaryRow(entry.inventory_number, m);
       const parsedInv = Number.parseInt(String(entry.inventory_number || '').trim(), 10);
@@ -2175,17 +2186,30 @@ export function OrderInventoryDetailPanel({
         weightLbs += qtyPerRow * prof.weightLbs;
       }
       const label = String(entry.inventory_type || entry.summaries[0]?.device_type || '').trim() || '—';
-      const resolved = inventoryProfiles.size > 0;
-      return {
-        id: entry.id,
-        deviceType: label,
-        lineCount: m,
-        unitCount: unitTotal,
-        weightLbs:
-          !resolved || unknown ? null : Math.round(weightLbs * 100) / 100,
-        unknown,
-      };
-    });
+      const key = label.toLowerCase();
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.lineCount += m;
+        existing.unitCount += unitTotal;
+        existing.weightLbs += weightLbs;
+        existing.unknown = existing.unknown || unknown;
+      } else {
+        grouped.set(key, {
+          id: `snapshot-${key || grouped.size}`,
+          deviceType: label,
+          lineCount: m,
+          unitCount: unitTotal,
+          weightLbs,
+          unknown,
+        });
+      }
+    }
+    const resolved = inventoryProfiles.size > 0;
+    return Array.from(grouped.values()).map((row) => ({
+      ...row,
+      weightLbs:
+        !resolved || row.unknown ? null : Math.round(row.weightLbs * 100) / 100,
+    }));
   }, [simpleSummaryRows.length, deviceEntries, inventoryProfiles]);
 
   const roughTotalLbs = useMemo(() => {
