@@ -20,6 +20,8 @@ import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
 import { ModalFrame, PageLoader, PaginationBar, Pill, TableCellPopover } from '@/src/components/ui';
+import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import { confirmDeleteRecord, confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { DiaTextReveal } from '@/src/components/ui/dia-text-reveal';
 import { useClientPagination } from '@/src/lib/pagination';
 import { sortCompaniesNewestFirst, sortOrdersNewestFirst } from '@/src/lib/sortByRecency';
@@ -92,6 +94,7 @@ function getCompanyOverallVolumeLbs(company: Company, weights: Map<string, numbe
 }
 
 export default function CompaniesPage({ showDeleteColumn = false }: { showDeleteColumn?: boolean } = {}) {
+  const confirmAction = useConfirmAction();
   const canEditCompany = readStoredPermissions().includes('companies.edit');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
@@ -131,6 +134,17 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
   const [deletingCompanyId, setDeletingCompanyId] = useState<number | null>(null);
 
   const softDeleteCompany = async (companyId: number) => {
+    const company = companiesData.find((c) => c.id === companyId);
+    if (
+      !(await confirmAction(
+        confirmDeleteRecord(
+          `"${company?.name ?? 'this company'}" and all its orders`,
+          'This can be restored from the database.',
+        ),
+      ))
+    ) {
+      return;
+    }
     setDeletingCompanyId(companyId);
     try {
       const res = await fetchWithFallback(`/api/v1/crm/companies/${companyId}`, {
@@ -515,9 +529,7 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
                             disabled={deletingCompanyId === company.id}
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (window.confirm(`Delete "${company.name}" and all its orders? This can be restored from the database.`)) {
-                                void softDeleteCompany(company.id);
-                              }
+                              void softDeleteCompany(company.id);
                             }}
                             className="flex h-6 w-6 items-center justify-center rounded-md text-muted/40 opacity-0 transition-all hover:bg-rose/10 hover:text-rose group-hover:opacity-100 group-hover:text-muted disabled:cursor-not-allowed"
                             title="Soft delete company + orders"
@@ -591,6 +603,7 @@ function CompanyDetail({
   onCompanyUpdated: (company: Company) => void;
   onOpenOrder: (orderId: number) => void;
 }) {
+  const confirmAction = useConfirmAction();
   const canEditCompany = readStoredPermissions().includes('companies.edit');
   const { inventoryWeightByType, industryTypeNames, accountManagerNames } = useCrmSharedData();
   const billingAddress = company.addresses.find((address) => address.kind === 'billing') ?? null;
@@ -721,6 +734,7 @@ function CompanyDetail({
   }, [company.id]);
 
   const handleEditSave = async () => {
+    if (!(await confirmAction(confirmUpdateRecord('company details')))) return;
     setIsSaving(true);
     setEditError('');
     try {
@@ -769,6 +783,7 @@ function CompanyDetail({
   };
 
   const handleAttributesSave = async () => {
+    if (!(await confirmAction(confirmUpdateRecord('account attributes')))) return;
     setIsSavingAttributes(true);
     setAttributesEditError('');
     try {
@@ -804,6 +819,7 @@ function CompanyDetail({
   };
 
   const handleBillingAddressSave = async () => {
+    if (!(await confirmAction(confirmUpdateRecord('billing address')))) return;
     setIsSavingBillingAddress(true);
     setBillingEditError('');
     try {
@@ -850,6 +866,7 @@ function CompanyDetail({
   };
 
   const handlePickupAddressesSave = async () => {
+    if (!(await confirmAction(confirmUpdateRecord('pickup addresses')))) return;
     setIsSavingPickupAddresses(true);
     setPickupEditError('');
     try {

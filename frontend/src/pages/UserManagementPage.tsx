@@ -1,6 +1,8 @@
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
+import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { DEFAULT_PAGE_SIZE, parsePaginationMeta, useClientPagination, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
 import { fetchJson, fetchWithFallback } from '../lib/api';
 import { formatPermissionLabel, groupPermissionsForEditor, normalizeRolePermissionsForEditor } from '@/src/lib/erpPermissions';
@@ -86,6 +88,7 @@ function PremiumModalShell({
 }
 
 export default function UserManagementPage() {
+  const confirmAction = useConfirmAction();
   const [tab, setTab] = useState<'users' | 'roles'>('users');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -276,6 +279,7 @@ export default function UserManagementPage() {
     if (creating) {
       if (!role || !formTempPassword.trim()) return;
     } else if (!editingSelf && !role) return;
+    if (!creating && !(await confirmAction(confirmUpdateRecord('this user')))) return;
 
     const patchBody = editingSelf
       ? {
@@ -363,6 +367,7 @@ export default function UserManagementPage() {
     const name = roleName.trim();
     if (!name) return;
     const creating = editingRoleId == null;
+    if (!creating && !(await confirmAction(confirmUpdateRecord('this role')))) return;
     const res = await fetchWithFallback(creating ? '/api/v1/admin/roles' : `/api/v1/admin/roles/${editingRoleId}`, {
       method: creating ? 'POST' : 'PATCH',
       headers: { 'Content-Type': 'application/json' },

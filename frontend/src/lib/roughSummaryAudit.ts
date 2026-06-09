@@ -54,8 +54,8 @@ export function formatRoughSummaryLockedLabel(audit: RoughSummaryAudit): string 
   if (!when) return null;
   const who = audit.lockedByName?.trim();
   return who
-    ? `Inbound asset processing completed by ${who} on ${when}`
-    : `Inbound asset processing completed on ${when}`;
+    ? `Rough weight locked by ${who} on ${when}`
+    : `Rough weight locked on ${when}`;
 }
 
 export type RoughSummaryLinePayload = {

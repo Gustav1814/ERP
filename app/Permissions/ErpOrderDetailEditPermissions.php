@@ -39,9 +39,11 @@ final class ErpOrderDetailEditPermissions
         ],
         self::ROUGH_WEIGHT_EDIT => [
             'complete_serialization',
+            'lock_rough_summary',
         ],
         'orders.detail.sorting.edit' => [
             'complete_serialization',
+            'lock_rough_summary',
         ],
         self::SUMMARY_TABLE_EDIT => [
             'lock_summary_table',

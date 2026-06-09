@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { ChevronRight, Check, Copy, Download, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2, Store } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
 import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
+import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import { confirmDeleteRecord, confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { useClientPagination } from '@/src/lib/pagination';
 import {
   sortCompaniesNewestFirst,
@@ -306,6 +308,7 @@ export default function OrdersPage({
   afterDockMetrics,
   marketplaceMode = false,
 }: OrdersPageProps = {}) {
+  const confirmAction = useConfirmAction();
   const listRoute = marketplaceMode ? 'marketplace' : (hashListRouteProp ?? queueNavId ?? 'orders');
   const inhouseQueue = inhouseQueueConfigFromNavId(queueNavId);
   const isCompletedInhouseQueue = inhouseQueue?.stage === 'completed';
@@ -379,6 +382,17 @@ export default function OrdersPage({
   const [marketplacePushError, setMarketplacePushError] = useState('');
 
   const softDeleteOrder = async (orderId: number) => {
+    const row = rows.find((r) => r.id === orderId);
+    if (
+      !(await confirmAction(
+        confirmDeleteRecord(
+          `order ${row?.source_order_id || `#${orderId}`}`,
+          'This can be restored from the database.',
+        ),
+      ))
+    ) {
+      return;
+    }
     setDeletingOrderId(orderId);
     try {
       const res = await fetchWithFallback(`/api/v1/crm/orders/${orderId}`, {
@@ -598,6 +612,7 @@ export default function OrdersPage({
       setStatusPatchError('You do not have permission to update this status.');
       return;
     }
+    if (!(await confirmAction(confirmUpdateRecord('order status')))) return;
     setStatusPatchSaving(true);
     setStatusPatchError('');
     try {
@@ -642,6 +657,7 @@ export default function OrdersPage({
       setStatusPatchError('You do not have permission to update this status.');
       return;
     }
+    if (!(await confirmAction(confirmUpdateRecord('order status')))) return;
     setStatusPatchSaving(true);
     setStatusPatchError('');
     try {
@@ -1526,9 +1542,7 @@ export default function OrdersPage({
                       disabled={deletingOrderId === r.id}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (window.confirm(`Delete order ${r.source_order_id || `#${r.id}`}? This can be restored from the database.`)) {
-                          void softDeleteOrder(r.id);
-                        }
+                        void softDeleteOrder(r.id);
                       }}
                       className="flex h-6 w-6 items-center justify-center rounded-md text-muted/40 opacity-0 transition-all hover:bg-rose/10 hover:text-rose group-hover:opacity-100 group-hover:text-muted disabled:cursor-not-allowed"
                       title="Soft delete"

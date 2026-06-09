@@ -8,7 +8,6 @@ import {
 import { normalizeErpOrderStatus, type ErpOrderStatus } from '@/src/lib/erpOrderStatus';
 import type { OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
-import { isRoughSummaryLocked } from '@/src/lib/roughSummaryAudit';
 import { orderHasArrivedAtSerialization } from '@/src/lib/scheduledOrders';
 import {
   parseServicesSelectionAudit,
@@ -110,7 +109,7 @@ export function sortingInProgressPatchForSummarySave(
 
 /**
  * When the API returns `crm_payload_json` but omits top-level `current_statuses`, infer sorting-workflow
- * transitions (track key `serialization`) from services lock, summary save, or rough lock so queues update.
+ * transitions (track key `serialization`) from services lock or summary table lock so queues update.
  */
 export function enrichOrderSavedPatch(order: OrderLike, patch: OrderSavedPatch): OrderSavedPatch {
   const patchSerialization = patch.current_statuses?.serialization;
@@ -127,16 +126,6 @@ export function enrichOrderSavedPatch(order: OrderLike, patch: OrderSavedPatch):
       : undefined;
 
   if (inventoryDetail && isSummaryTableLocked(inventoryDetail)) {
-    return {
-      ...patch,
-      current_statuses: {
-        ...(order.current_statuses ?? {}),
-        serialization: 'serialization_completed',
-      },
-    };
-  }
-
-  if (inventoryDetail && isRoughSummaryLocked(inventoryDetail)) {
     return {
       ...patch,
       current_statuses: {

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PageHeader, Card, Pill, Empty, ModalFrame, PageLoader, PaginationBar } from '../components/ui';
+import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { useClientPagination } from '@/src/lib/pagination';
 import { fetchJson, fetchWithFallback } from '../lib/api';
 import { ACCENT_OPTIONS, normalizeAccentId } from '../theme';
@@ -96,6 +98,7 @@ export default function SettingsPage({
   accentId: string;
   onAccentChange: (id: string) => void;
 }) {
+  const confirmAction = useConfirmAction();
   const { refresh: refreshSharedCrmData } = useCrmSharedData();
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
@@ -223,6 +226,7 @@ export default function SettingsPage({
   const saveIndustryType = async () => {
     const trimmed = industryName.trim();
     if (!trimmed) return;
+    if (industryEditing && !(await confirmAction(confirmUpdateRecord('this industry type')))) return;
     setSaving(true);
     setError('');
     try {
@@ -322,6 +326,7 @@ export default function SettingsPage({
   const submitService = async () => {
     const name = serviceName.trim();
     if (!name) return;
+    if (serviceEditing && !(await confirmAction(confirmUpdateRecord('this service')))) return;
     setSaving(true);
     setError('');
     const res = await fetchWithFallback(
@@ -474,6 +479,7 @@ export default function SettingsPage({
   const submitPickupBy = async () => {
     const name = pickupByName.trim();
     if (!name) return;
+    if (pickupByEditing && !(await confirmAction(confirmUpdateRecord('this pickup by option')))) return;
     setSaving(true);
     setError('');
     const res = await fetchWithFallback(
@@ -507,6 +513,7 @@ export default function SettingsPage({
   const submitNextStep = async () => {
     const name = nextStepName.trim();
     if (!name) return;
+    if (nextStepEditing && !(await confirmAction(confirmUpdateRecord('this next step option')))) return;
     setSaving(true);
     setError('');
     const res = await fetchWithFallback(
@@ -540,6 +547,12 @@ export default function SettingsPage({
   const submitMarketplacePkStatus = async () => {
     const name = marketplacePkStatusName.trim();
     if (!name) return;
+    if (
+      marketplacePkStatusEditing &&
+      !(await confirmAction(confirmUpdateRecord('this PK status option')))
+    ) {
+      return;
+    }
     setSaving(true);
     setError('');
     const res = await fetchWithFallback(
@@ -575,6 +588,7 @@ export default function SettingsPage({
   const submitIndustryType = async () => {
     const name = industryName.trim();
     if (!name) return;
+    if (industryEditing && !(await confirmAction(confirmUpdateRecord('this industry type')))) return;
     setSaving(true);
     setError('');
     const res = await fetchWithFallback(
@@ -608,6 +622,7 @@ export default function SettingsPage({
   const submitAccountManager = async () => {
     const name = accountManagerName.trim();
     if (!name) return;
+    if (accountManagerEditing && !(await confirmAction(confirmUpdateRecord('this account manager')))) return;
     setSaving(true);
     setError('');
     const res = await fetchWithFallback(
@@ -641,6 +656,7 @@ export default function SettingsPage({
   const submitInventoryType = async () => {
     const name = inventoryName.trim();
     if (!name) return;
+    if (inventoryEditing && !(await confirmAction(confirmUpdateRecord('this inventory type')))) return;
     const isDimensionsType = name.toLowerCase() === 'dimensions';
     const weight = inventoryWeight.trim();
     const length = inventoryLength.trim();
