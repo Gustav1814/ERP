@@ -6908,7 +6908,7 @@ export function OrderInventoryDetailPanel({
                             label="ASIN"
                             value={
                               isEditingMarketplacePk
-                                ? String(s.asin ?? '').trim()
+                                ? String(s.asin ?? '')
                                 : String(s.asin ?? '').trim() || marketplaceCells?.asin
                             }
                             editable={isEditingMarketplacePk}
@@ -6919,7 +6919,7 @@ export function OrderInventoryDetailPanel({
                             label="PK Team Notes"
                             value={
                               isEditingMarketplacePk
-                                ? String(s.pk_team_notes ?? '').trim()
+                                ? String(s.pk_team_notes ?? '')
                                 : String(s.pk_team_notes ?? '').trim() || marketplaceCells?.pkTeamNotes
                             }
                             editable={isEditingMarketplacePk}
@@ -8473,8 +8473,9 @@ function MarketplacePkTableCell({
   variant?: 'text' | 'select' | 'date' | 'multiline';
   pkStatusAllowedNames?: string[];
 }) {
-  const raw = String(value ?? '').trim();
-  const display = raw === '—' ? '' : raw;
+  const raw = String(value ?? '');
+  const trimmed = raw.trim();
+  const display = editable ? (trimmed === '—' ? '' : raw) : trimmed === '—' || trimmed === '' ? '' : trimmed;
   const resolvedVariant = variant === 'multiline' || multiline ? 'multiline' : variant;
   if (!editable) {
     const readOnly =

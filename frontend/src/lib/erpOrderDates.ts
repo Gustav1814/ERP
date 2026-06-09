@@ -15,12 +15,14 @@ export function todayIsoLocal(): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-/** Calendar year used as the minimum for all date pickers. */
+const CALENDAR_YEAR_LOOKBACK = 5;
+
+/** Earliest calendar year in date pickers: current year minus five (e.g. 2021 when today is 2026). */
 export function minYear(): number {
-  return new Date().getFullYear();
+  return new Date().getFullYear() - CALENDAR_YEAR_LOOKBACK;
 }
 
-/** Earliest selectable date for scheduling pickers: January 1 of the current year. */
+/** Earliest selectable date for scheduling pickers: January 1 of the minimum calendar year. */
 export function minDateIso(): string {
   return `${minYear()}-01-01`;
 }
