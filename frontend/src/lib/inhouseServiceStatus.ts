@@ -44,10 +44,29 @@ export function canSelectInhouseServiceStatus(
   return inhouseServiceStatusRank(target) >= inhouseServiceStatusRank(current);
 }
 
+export function itadSerializationCompletedBlockMessage(): string {
+  return 'Lock the summary table before marking ITAD Serialization completed.';
+}
+
+export function isItadSerializationCompletedBlocked(
+  track: InhouseStatusTrack,
+  target: ErpOrderStatus,
+  summaryTableLocked: boolean,
+): boolean {
+  return track === 'itad_serialization' && target === 'itad_serialization_completed' && !summaryTableLocked;
+}
+
 export function inhouseServiceStatusSelectionError(
   target: ErpOrderStatus,
   current: ErpOrderStatus | null,
+  options?: { track?: InhouseStatusTrack; summaryTableLocked?: boolean },
 ): string | null {
+  if (
+    options?.track != null &&
+    isItadSerializationCompletedBlocked(options.track, target, options.summaryTableLocked === true)
+  ) {
+    return itadSerializationCompletedBlockMessage();
+  }
   if (inhouseServiceStatusLocked(current)) {
     return 'This service is completed and cannot be changed.';
   }

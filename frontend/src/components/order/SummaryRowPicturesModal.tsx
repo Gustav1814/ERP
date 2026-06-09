@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { ImageIcon, ImagePlus, X } from 'lucide-react';
 import { ModalFrame } from '@/src/components/ui';
+import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import { confirmRemoveRecord } from '@/src/lib/confirmAction';
 import {
   extractApiErrorMessage,
   fetchWithFallback,
@@ -40,6 +42,7 @@ export function SummaryRowPicturesModal({
   canEdit,
   onPicturesSaved,
 }: Props) {
+  const confirmAction = useConfirmAction();
   const [photos, setPhotos] = useState<SummaryRowPhotoItem[]>(() => normalizeSummaryRowPhotos(picturesProp));
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -225,6 +228,7 @@ export function SummaryRowPicturesModal({
 
   const removePhotoAt = async (photoIndex: number) => {
     if (!canEdit) return;
+    if (!(await confirmAction(confirmRemoveRecord('this device photo')))) return;
     setError('');
     setRemovingIndex(photoIndex);
     try {

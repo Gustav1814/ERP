@@ -33,6 +33,8 @@ import { flattenErpOrderCurrentStatuses, normalizeErpOrderCurrentStatuses } from
 import { queuePageDescription, queuePageTitle } from '@/src/lib/queueNav';
 import { orderIsInScheduledQueue, SCHEDULED_QUEUE_NAV_ID } from '@/src/lib/scheduledOrders';
 import { canUpdatePageStatus, readStoredPermissions } from '@/src/lib/erpPermissions';
+import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { computeVolumeLbsFromOrderPayload } from '@/src/lib/orderInventoryVolume';
 import {
   buildDockWorkflowMetricsCards,
@@ -154,6 +156,7 @@ export default function ScheduledPage({
   /** Rendered directly under KPI cards (e.g. serialization stage pills). */
   afterDockMetrics?: ReactNode;
 } = {}) {
+  const confirmAction = useConfirmAction();
   const listRoute = hashListRouteProp ?? SCHEDULED_QUEUE_NAV_ID;
   // Dock Received status updates require the inbound.dock_received.update permission.
   const canUpdateActiveStatus = canUpdatePageStatus(readStoredPermissions(), 'dock-serialization-scheduled');
@@ -315,6 +318,7 @@ export default function ScheduledPage({
       setStatusPatchError('You do not have permission to update this status.');
       return;
     }
+    if (!(await confirmAction(confirmUpdateRecord('order status')))) return;
     setStatusPatchSaving(true);
     setStatusPatchError('');
     try {

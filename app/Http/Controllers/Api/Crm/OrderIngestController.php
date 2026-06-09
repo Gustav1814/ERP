@@ -271,6 +271,7 @@ class OrderIngestController extends Controller
                 'record_services_selection_update' => ['nullable', 'boolean'],
                 'lock_services_selection' => ['nullable', 'boolean'],
                 'complete_serialization' => ['nullable', 'boolean'],
+                'lock_rough_summary' => ['nullable', 'boolean'],
                 'lock_summary_table' => ['nullable', 'boolean'],
                 'devices' => ['nullable', 'array'],
                 'devices.*.order_seq' => ['nullable', 'string'],
@@ -450,9 +451,10 @@ class OrderIngestController extends Controller
             }
         }
         $lockSummaryTable = ! empty($data['lock_summary_table']);
+        $lockRoughSummary = ! empty($data['lock_rough_summary']);
         $roughCompleteSerialization = ! empty($data['complete_serialization']);
         $completeSerialization = $roughCompleteSerialization || $lockSummaryTable;
-        if ($roughCompleteSerialization) {
+        if ($roughCompleteSerialization || $lockRoughSummary) {
             $existingInventoryDetailForRough = (array) data_get($order->crm_payload_json, 'inventory_detail', []);
             $existingRoughNormalized = $this->normalizeRoughSummary((array) ($existingInventoryDetailForRough['rough_summary'] ?? []));
             $existingRoughLocked = trim((string) ($existingRoughNormalized['locked_at'] ?? '')) !== '';
@@ -480,7 +482,21 @@ class OrderIngestController extends Controller
                 ], 422);
             }
         }
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin) {
+        if (array_key_exists('current_statuses', $data) && is_array($data['current_statuses'])) {
+            $requestedItad = trim((string) ($data['current_statuses'][ErpOrderStatusService::TRACK_ITAD_SERIALIZATION] ?? ''));
+            if ($requestedItad === ErpOrderStatus::ItadSerializationCompleted->value && empty($data['lock_summary_table'])) {
+                $existingInventoryDetailForItad = (array) data_get($order->crm_payload_json, 'inventory_detail', []);
+                $summaryLockForItad = $this->normalizeSummaryTableLock((array) ($existingInventoryDetailForItad['summary_table_lock'] ?? []));
+                $summaryLockedForItad = trim((string) ($summaryLockForItad['locked_at'] ?? '')) !== '';
+                if (! $summaryLockedForItad) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Lock the summary table before marking ITAD Serialization completed.',
+                    ], 422);
+                }
+            }
+        }
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockRoughSummary, $lockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin) {
             if ($completeSerialization) {
                 $data['current_statuses'] = array_merge(
                     is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
@@ -627,7 +643,7 @@ class OrderIngestController extends Controller
                 $normalizedRoughSummary = $existingRoughNormalized;
             } elseif (array_key_exists('rough_summary', $incomingInventoryDetail)) {
                 $incomingRoughNormalized = $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []));
-                $normalizedRoughSummary = $roughCompleteSerialization
+                $normalizedRoughSummary = ($roughCompleteSerialization || $lockRoughSummary)
                     ? $this->lockRoughSummary($incomingRoughNormalized, $actingUser)
                     : $incomingRoughNormalized;
             } else {
@@ -1924,6 +1940,7 @@ class OrderIngestController extends Controller
             'statuses',
             'current_statuses',
             'complete_serialization',
+            'lock_rough_summary',
             'lock_summary_table',
             'lock_services_selection',
         ];
@@ -2079,6 +2096,14 @@ class OrderIngestController extends Controller
                 return response()->json([
                     'status' => 'error',
                     'message' => 'You do not have permission to update this status.',
+                ], 403);
+            }
+        }
+        if (! empty($data['lock_rough_summary'])) {
+            if (! ErpOrderDetailEditPermissions::userCanEditRoughWeight($user)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'You do not have permission to lock rough weight.',
                 ], 403);
             }
         }

@@ -38,6 +38,8 @@ import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { Card, Empty, KpiTile, PageHeader, PageLoader, PaginationBar, TableShell, Td, Th } from '@/src/components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
 import { ERP_NAV_PERMISSIONS, readStoredPermissions } from '@/src/lib/erpPermissions';
+import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import { confirmDeleteRecord } from '@/src/lib/confirmAction';
 import { cn } from '@/src/lib/utils';
 import {
   REPORT_DIMENSIONS,
@@ -416,6 +418,7 @@ function ReportChart({
 }
 
 export default function DynamicReportingPage() {
+  const confirmAction = useConfirmAction();
   const { companies, companiesLoaded, refreshCompanies } = useCompaniesSync();
   const canEditReports = readStoredPermissions().includes(ERP_NAV_PERMISSIONS.reportingEdit);
   const [dataset, setDataset] = useState<ReportDatasetId>('orders');
@@ -576,8 +579,10 @@ export default function DynamicReportingPage() {
     setVisualization(view.visualization);
   };
 
-  const deleteSavedView = () => {
+  const deleteSavedView = async () => {
     if (!canEditReports || !savedViewId) return;
+    const view = savedViews.find((item) => item.id === savedViewId);
+    if (!(await confirmAction(confirmDeleteRecord(`saved view "${view?.name ?? 'this view'}"`)))) return;
     const next = savedViews.filter((view) => view.id !== savedViewId);
     setSavedViews(next);
     persistSavedViews(next);
@@ -670,7 +675,7 @@ export default function DynamicReportingPage() {
               <button
                 type="button"
                 disabled={!canEditReports || !savedViewId}
-                onClick={deleteSavedView}
+                onClick={() => void deleteSavedView()}
                 className="flex h-10 w-10 items-center justify-center rounded-xl border border-divider text-muted transition-colors hover:border-rose/30 hover:text-rose disabled:opacity-40"
                 aria-label={canEditReports ? 'Delete saved view' : 'Reporting edit permission required'}
                 title={canEditReports ? 'Delete saved view' : 'Reporting edit permission required'}

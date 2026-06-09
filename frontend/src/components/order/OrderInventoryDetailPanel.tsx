@@ -41,6 +41,7 @@ import {
   canSelectInhouseServiceStatus,
   inhouseServiceStatusLocked,
   inhouseServiceStatusSelectionError,
+  isItadSerializationCompletedBlocked,
   normalizeInhouseStatusForSelect,
 } from '@/src/lib/inhouseServiceStatus';
 import {
@@ -65,6 +66,13 @@ import {
   pickupInventoryDetailPatch,
 } from '@/src/lib/pickupBy';
 import { Empty, ModalFrame, ModalFrameSplit, ThemedSelect } from '@/src/components/ui';
+import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import {
+  confirmClearRecord,
+  confirmDeleteRecord,
+  confirmRemoveRecord,
+  confirmUpdateRecord,
+} from '@/src/lib/confirmAction';
 import { ErpCardActivityLog } from '@/src/components/ui/ErpCardActivityLog';
 import { cardActivityWhoWhenDetail } from '@/src/lib/cardActivityDetail';
 import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
@@ -804,6 +812,7 @@ export function OrderInventoryDetailPanel({
   onPushToMarketplace?: () => void;
   pushToMarketplaceLoading?: boolean;
 }) {
+  const confirmAction = useConfirmAction();
   const isMarketplaceView = viewMode === 'marketplace';
   const storedPermissions = readStoredPermissions();
   const isSuperAdmin = readStoredIsSuperAdmin();
@@ -1176,11 +1185,13 @@ export function OrderInventoryDetailPanel({
   const [servicesLockError, setServicesLockError] = useState('');
   const [savingInhouseStatusTrack, setSavingInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
   const [inhouseStatusSaveError, setInhouseStatusSaveError] = useState('');
+  const [inhouseStatusAlert, setInhouseStatusAlert] = useState<string | null>(null);
   const [inhouseMenuAnchor, setInhouseMenuAnchor] = useState<{
     track: InhouseStatusTrack;
     el: HTMLElement;
   } | null>(null);
-  const [inboundProcessingStatusSaveError, setInboundProcessingStatusSaveError] = useState('');
+  const [inboundStageDraft, setInboundStageDraft] = useState<InboundAssetProcessingStage | null>(null);
+  const [inboundStageAlert, setInboundStageAlert] = useState<string | null>(null);
   const [inboundMenuAnchor, setInboundMenuAnchor] = useState<HTMLElement | null>(null);
   const [savingInboundProcessingStatus, setSavingInboundProcessingStatus] = useState(false);
   const inhouseServicesRef = useRef<HTMLDivElement | null>(null);
@@ -1222,6 +1233,7 @@ export function OrderInventoryDetailPanel({
   };
 
   const saveContact = async () => {
+    if (!(await confirmAction(confirmUpdateRecord('contact details')))) return;
     setIsSavingContact(true);
     setContactSaveError('');
     const res = await fetchWithFallback(`/api/v1/crm/companies/${company.id}`, {
@@ -1278,6 +1290,7 @@ export function OrderInventoryDetailPanel({
     parseRoughSummaryLines(inventoryDetail as Record<string, unknown>),
   );
   const [summaryLockConfirmOpen, setSummaryLockConfirmOpen] = useState(false);
+  const [clearTableConfirmOpen, setClearTableConfirmOpen] = useState(false);
   const [summaryPicturesModal, setSummaryPicturesModal] = useState<{
     deviceId: string;
     summaryIdx: number;
@@ -1591,6 +1604,16 @@ export function OrderInventoryDetailPanel({
     }
   };
 
+  const confirmClearSummaryTable = () => {
+    setClearTableConfirmOpen(false);
+    setSummaryTableDirty(true);
+    setDeviceEntries([]);
+    setSimpleSummaryRows([]);
+    setEditingSimpleRowId(null);
+    setSimpleRowDraft(null);
+    setEditingSummaryRowKey(null);
+  };
+
   const isSimpleInventoryView = simpleSummaryRows.length > 0;
   const summaryRows = useMemo(() => {
     if (isSimpleInventoryView) return [];
@@ -1797,9 +1820,16 @@ export function OrderInventoryDetailPanel({
       reloadFromResponse?: boolean;
       refreshFingerprint?: boolean;
       keepSavingState?: boolean;
+      skipConfirm?: boolean;
     },
   ) => {
     if (!canEditMarketplacePkFields) return;
+    if (
+      !options?.skipConfirm &&
+      !(await confirmAction(confirmUpdateRecord('marketplace row fields')))
+    ) {
+      return;
+    }
     const rowKey = `${deviceId}-${summaryIdx}`;
     if (!options?.keepSavingState) {
       setSavingMarketplacePkRowKey(rowKey);
@@ -1862,6 +1892,15 @@ export function OrderInventoryDetailPanel({
       setEditingMarketplacePkRowKey(null);
       return;
     }
+    if (
+      !(await confirmAction(
+        confirmUpdateRecord(
+          toSave.length === 1 ? 'marketplace row fields' : `${toSave.length} marketplace rows`,
+        ),
+      ))
+    ) {
+      return;
+    }
     setSavingMarketplacePkRowKey('__batch__');
     setMarketplacePkSaveError('');
     try {
@@ -1873,6 +1912,7 @@ export function OrderInventoryDetailPanel({
           reloadFromResponse: isLast,
           refreshFingerprint: isLast,
           keepSavingState: true,
+          skipConfirm: true,
         });
       }
       setEditingMarketplacePkRowKey(null);
@@ -2450,6 +2490,7 @@ export function OrderInventoryDetailPanel({
   };
 
   const savePickupDetails = async () => {
+    if (!(await confirmAction(confirmUpdateRecord('pickup details')))) return;
     setIsSavingPickupDetails(true);
     setPickupDetailsError('');
     try {
@@ -2620,9 +2661,21 @@ export function OrderInventoryDetailPanel({
     [effectiveSerializationServices],
   );
 
+  const summaryTableLocked = useMemo(
+    () => isSummaryTableLocked(inventoryDetail as Record<string, unknown>),
+    [inventoryDetailSig],
+  );
+
+  const roughSummaryLocked = useMemo(
+    () => isRoughSummaryLocked(inventoryDetail as Record<string, unknown>),
+    [inventoryDetailSig],
+  );
+
   const showSortingEntry = servicesSelectionLocked && !isMarketplaceView;
   const showRoughWeightSection = showSortingEntry;
-  const showSummaryTableSection = showSortingEntry && !inboundIsSummaryOnly;
+  /** Per-unit summary orders: summary table unlocks after rough weight is locked. */
+  const showSummaryTableSection =
+    showSortingEntry && !inboundIsSummaryOnly && roughSummaryLocked;
 
   const servicesSelectionLockedDetail = useMemo(
     () =>
@@ -2671,10 +2724,6 @@ export function OrderInventoryDetailPanel({
   const activeInhouseTracks = useMemo(() => tracksForServices(selectedServices), [selectedServices]);
   const serializationCompleted =
     (order.current_statuses?.serialization ?? null) === 'serialization_completed';
-  const summaryTableLocked = useMemo(
-    () => isSummaryTableLocked(inventoryDetail as Record<string, unknown>),
-    [inventoryDetailSig],
-  );
 
   const summaryTableAudit = useMemo(
     () => parseSummaryTableAudit(inventoryDetail as Record<string, unknown>),
@@ -2691,10 +2740,6 @@ export function OrderInventoryDetailPanel({
     [summaryTableAudit.lockedAt, summaryTableAudit.lockedByName],
   );
 
-  const roughSummaryLocked = useMemo(
-    () => isRoughSummaryLocked(inventoryDetail as Record<string, unknown>),
-    [inventoryDetailSig],
-  );
   const roughLockedForEdit = roughSummaryLocked && !isSuperAdmin;
   const summaryLockedForEdit = summaryTableLocked && !isSuperAdmin;
   const roughWeightReadOnly = roughLockedForEdit || !canEditRoughWeightSection;
@@ -2709,7 +2754,7 @@ export function OrderInventoryDetailPanel({
       cardActivityWhoWhenDetail(
         roughSummaryAudit.lockedByName,
         formatServicesSelectionUpdatedAt(roughSummaryAudit.lockedAt),
-        { verb: 'completed', subject: 'Inbound asset processing' },
+        { verb: 'locked' },
       ),
     [roughSummaryAudit.lockedAt, roughSummaryAudit.lockedByName],
   );
@@ -2768,6 +2813,22 @@ export function OrderInventoryDetailPanel({
     !marketplacePushed &&
     marketplaceWorkflowReady &&
     typeof onPushToMarketplace === 'function';
+
+  const handlePushToMarketplace = async () => {
+    if (!onPushToMarketplace) return;
+    if (
+      !(await confirmAction({
+        title: 'Push to Marketplace?',
+        message:
+          'Are you sure you want to push this order to Marketplace? Order summary data will be published.',
+        confirmLabel: 'Push',
+      }))
+    ) {
+      return;
+    }
+    onPushToMarketplace();
+  };
+
   const itadSerializationStatusSelected = useMemo(
     () =>
       selectedSerializationServices.length > 0 &&
@@ -2804,22 +2865,39 @@ export function OrderInventoryDetailPanel({
     [order.current_statuses?.serialization, order.statuses],
   );
 
-  const requestInboundAssetProcessingStatus = (stage: InboundAssetProcessingStage) => {
-    setInboundProcessingStatusSaveError('');
+  const selectedInboundProcessingStage = inboundStageDraft ?? inboundProcessingStage;
+  const inboundStageDirty = selectedInboundProcessingStage !== inboundProcessingStage;
+
+  useEffect(() => {
+    setInboundStageDraft(null);
+  }, [order.id, inboundProcessingStage]);
+
+  const applyInboundStageUpdate = async () => {
+    const stage = selectedInboundProcessingStage;
+    setInboundStageAlert(null);
     setInboundMenuAnchor(null);
-    if (stage === inboundProcessingStage) {
+    if (!inboundStageDirty) {
       return;
     }
     const sequenceError = inboundProcessingStageSelectionError(stage, inboundProcessingStage);
     if (sequenceError) {
-      setInboundProcessingStatusSaveError(sequenceError);
+      setInboundStageAlert(sequenceError);
       return;
     }
     if (stage === 'serialization_completed') {
+      if (!showRoughWeightSection) {
+        setInboundStageAlert('Lock services above to enable rough weight entry.');
+        return;
+      }
+      if (!roughSummaryLocked) {
+        setInboundStageAlert('First lock the rough weight estimate.');
+        return;
+      }
       setInboundCompleteConfirmOpen(true);
       return;
     }
-    void saveInboundAssetProcessingStatus(stage);
+    if (!(await confirmAction(confirmUpdateRecord('inbound asset processing status')))) return;
+    await saveInboundAssetProcessingStatus(stage);
   };
 
   const confirmInboundSortingComplete = async () => {
@@ -2830,7 +2908,7 @@ export function OrderInventoryDetailPanel({
   const saveInboundAssetProcessingStatus = async (stage: InboundAssetProcessingStage) => {
     if (!canUpdateInboundProcessingStage(storedPermissions, stage)) return;
     setSavingInboundProcessingStatus(true);
-    setInboundProcessingStatusSaveError('');
+    setInboundStageAlert(null);
     setInboundMenuAnchor(null);
     try {
       const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
@@ -2846,8 +2924,9 @@ export function OrderInventoryDetailPanel({
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
       }
+      setInboundStageDraft(null);
     } catch (e) {
-      setInboundProcessingStatusSaveError(
+      setInboundStageAlert(
         e instanceof Error ? e.message : 'Unable to update inbound asset processing status.',
       );
     } finally {
@@ -2855,19 +2934,31 @@ export function OrderInventoryDetailPanel({
     }
   };
 
-  const requestInhouseStatus = (track: InhouseStatusTrack, status: ErpOrderStatus, current: ErpOrderStatus | null) => {
+  const requestInhouseStatus = async (
+    track: InhouseStatusTrack,
+    status: ErpOrderStatus,
+    current: ErpOrderStatus | null,
+  ) => {
     setInhouseStatusSaveError('');
     if (status === current) return;
     if (!canUpdateInhouseTrackStatus(storedPermissions, track) || !canUpdateStatus(storedPermissions, status)) {
       setInhouseStatusSaveError('You do not have permission to update this status.');
       return;
     }
-    const sequenceError = inhouseServiceStatusSelectionError(status, current);
+    const sequenceError = inhouseServiceStatusSelectionError(status, current, {
+      track,
+      summaryTableLocked,
+    });
     if (sequenceError) {
-      setInhouseStatusSaveError(sequenceError);
+      if (isItadSerializationCompletedBlocked(track, status, summaryTableLocked)) {
+        setInhouseStatusAlert(sequenceError);
+      } else {
+        setInhouseStatusSaveError(sequenceError);
+      }
       return;
     }
-    void saveInhouseStatus(track, status);
+    if (!(await confirmAction(confirmUpdateRecord('ITAD processing status')))) return;
+    await saveInhouseStatus(track, status);
   };
 
   const saveInhouseStatus = async (track: InhouseStatusTrack, status: ErpOrderStatus) => {
@@ -2960,6 +3051,7 @@ export function OrderInventoryDetailPanel({
 
   const savePickupAddress = async () => {
     if (!addressDraft) return;
+    if (!(await confirmAction(confirmUpdateRecord('pickup address')))) return;
     setIsSavingAddress(true);
     setAddressSaveError('');
     try {
@@ -3419,6 +3511,7 @@ export function OrderInventoryDetailPanel({
   };
 
   const removePickupPhotoAt = async (photoIndex: number) => {
+    if (!(await confirmAction(confirmRemoveRecord('this pickup photo')))) return;
     setPickupPhotoError('');
     setRemovingPickupPhotoIndex(photoIndex);
     try {
@@ -3611,6 +3704,7 @@ export function OrderInventoryDetailPanel({
 
   const saveRoughWeightTable = async () => {
     if (!canEditRoughWeightSection) return;
+    if (!(await confirmAction(confirmUpdateRecord('rough weight estimate')))) return;
     setIsSavingRoughTable(true);
     setRoughLockError('');
     setInventorySaveError('');
@@ -3686,10 +3780,7 @@ export function OrderInventoryDetailPanel({
           inventory_detail: {
             rough_summary: buildRoughSummaryPayloadFromState(),
           },
-          complete_serialization: true,
-          current_statuses: {
-            serialization: 'serialization_completed',
-          },
+          lock_rough_summary: true,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -3707,7 +3798,7 @@ export function OrderInventoryDetailPanel({
       }
       setRoughTableDirty(false);
       setRoughLockError('');
-      setInventorySaveOk('Sorting complete. Rough weight is locked.');
+      setInventorySaveOk('Rough weight is locked.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to lock rough weight.';
       setRoughLockError(message);
@@ -3724,6 +3815,9 @@ export function OrderInventoryDetailPanel({
     const requestId = ++saveInventoryDetailRequestRef.current;
 
     if (!options?.summaryTableOnly && !canEditFullOrder) return;
+
+    const saveLabel = options?.summaryTableOnly ? 'summary table' : 'inventory details';
+    if (!(await confirmAction(confirmUpdateRecord(saveLabel)))) return;
 
     if (hasBlockingUnknownTypes) {
       setInventorySaveError(
@@ -4185,7 +4279,7 @@ export function OrderInventoryDetailPanel({
                 type="button"
                 className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
                 disabled={pushToMarketplaceLoading}
-                onClick={() => onPushToMarketplace?.()}
+                onClick={() => void handlePushToMarketplace()}
               >
                 <Store size={14} aria-hidden />
                 {pushToMarketplaceLoading ? 'Pushing…' : 'Push to Marketplace'}
@@ -4232,7 +4326,7 @@ export function OrderInventoryDetailPanel({
                   type="button"
                   className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
                   disabled={pushToMarketplaceLoading}
-                  onClick={() => onPushToMarketplace?.()}
+                  onClick={() => void handlePushToMarketplace()}
                 >
                   <Store size={14} aria-hidden />
                   {pushToMarketplaceLoading ? 'Pushing…' : 'Push to Marketplace'}
@@ -4369,7 +4463,7 @@ export function OrderInventoryDetailPanel({
                       aria-label="Inbound asset processing status"
                     >
                       <span className="truncate">
-                        {inboundAssetProcessingStatusShortLabel(inboundProcessingStage)}
+                        {inboundAssetProcessingStatusShortLabel(selectedInboundProcessingStage)}
                       </span>
                       <ChevronDown
                         className={cn(
@@ -4388,7 +4482,7 @@ export function OrderInventoryDetailPanel({
                       aria-label="Inbound asset processing status"
                     >
                       {INBOUND_ASSET_PROCESSING_STATUS_OPTIONS.map((option) => {
-                        const selected = option.value === inboundProcessingStage;
+                        const selected = option.value === selectedInboundProcessingStage;
                         const sequenceBlocked =
                           inboundAssetProcessingStageRank(option.value) <
                           inboundAssetProcessingStageRank(inboundProcessingStage);
@@ -4402,7 +4496,6 @@ export function OrderInventoryDetailPanel({
                             data-selected={selected ? 'true' : undefined}
                             disabled={
                               savingInboundProcessingStatus ||
-                              selected ||
                               sequenceBlocked ||
                               !canUpdateInboundProcessingStage(storedPermissions, option.value)
                             }
@@ -4414,7 +4507,10 @@ export function OrderInventoryDetailPanel({
                                   ) ?? undefined)
                                 : option.label
                             }
-                            onClick={() => requestInboundAssetProcessingStatus(option.value)}
+                            onClick={() => {
+                              setInboundStageDraft(option.value);
+                              setInboundMenuAnchor(null);
+                            }}
                           >
                             <span>{option.label}</span>
                             {selected ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
@@ -4424,6 +4520,16 @@ export function OrderInventoryDetailPanel({
                     </FloatingPortalMenu>
                   </div>
                 )}
+                {!serializationCompleted && canUpdateAnyInboundProcessingStatus(storedPermissions) ? (
+                  <button
+                    type="button"
+                    className="btn-primary shrink-0 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => void applyInboundStageUpdate()}
+                    disabled={!inboundStageDirty || savingInboundProcessingStatus}
+                  >
+                    {savingInboundProcessingStatus ? 'Updating...' : 'Update'}
+                  </button>
+                ) : null}
                 <span
                   className="inhouse-service-card__indicator inbound-processing-indicator"
                   data-stage={inboundProcessingStageKey(inboundProcessingStage)}
@@ -4434,9 +4540,6 @@ export function OrderInventoryDetailPanel({
                   <span className="order-status-stepper__inbound-hint">
                     Rough weight locked — lock Summary Table to finalize serialization.
                   </span>
-                ) : null}
-                {inboundProcessingStatusSaveError ? (
-                  <span className="order-status-stepper__inbound-error">{inboundProcessingStatusSaveError}</span>
                 ) : null}
               </div>
               ) : null
@@ -5320,7 +5423,12 @@ export function OrderInventoryDetailPanel({
               <button
                 type="button"
                 className="btn-secondary px-3 py-1.5 text-xs"
-                onClick={() => setCertificates([])}
+                onClick={() =>
+                  void (async () => {
+                    if (!(await confirmAction(confirmClearRecord('all certificates')))) return;
+                    setCertificates([]);
+                  })()
+                }
               >
                 Clear All
               </button>
@@ -5362,7 +5470,10 @@ export function OrderInventoryDetailPanel({
                       type="button"
                       className="text-xs font-semibold text-rose hover:underline"
                       onClick={() =>
-                        setCertificates((prev) => prev.filter((_, itemIdx) => itemIdx !== idx))
+                        void (async () => {
+                          if (!(await confirmAction(confirmRemoveRecord('this certificate')))) return;
+                          setCertificates((prev) => prev.filter((_, itemIdx) => itemIdx !== idx));
+                        })()
                       }
                     >
                       Remove
@@ -5500,6 +5611,11 @@ export function OrderInventoryDetailPanel({
                         {options.map((option) => {
                           const isSelected = option.value === selectedValue;
                           const optionBlocked =
+                            isItadSerializationCompletedBlocked(
+                              row.key,
+                              option.value,
+                              summaryTableLocked,
+                            ) ||
                             !canSelectInhouseServiceStatus(option.value, row.status) ||
                             !canUpdateStatus(storedPermissions, option.value);
                           return (
@@ -5511,7 +5627,10 @@ export function OrderInventoryDetailPanel({
                               disabled={optionBlocked || isSelected}
                               title={
                                 optionBlocked
-                                  ? (inhouseServiceStatusSelectionError(option.value, row.status) ?? undefined)
+                                  ? (inhouseServiceStatusSelectionError(option.value, row.status, {
+                                      track: row.key,
+                                      summaryTableLocked,
+                                    }) ?? undefined)
                                   : undefined
                               }
                               onClick={() => {
@@ -5554,8 +5673,8 @@ export function OrderInventoryDetailPanel({
         <div className="glass-card p-5 sm:p-6">
           <p className="label-mono">Sorting</p>
           <p className="mt-2 text-sm text-muted">
-            Lock services above to start sorting. Rough weight and summary tables stay hidden until then. If you chose
-            Summary Only, only rough weight entry is shown after lock.
+            Lock services above to start sorting. Enter and lock rough weight first; the summary table unlocks after rough
+            weight is locked. Summary Only orders use rough weight only.
           </p>
         </div>
       ) : null}
@@ -5570,7 +5689,7 @@ export function OrderInventoryDetailPanel({
                 variant="milestone"
                 className="mt-3"
                 title="Rough weight locked"
-                badge="Sorting complete"
+                badge="Locked"
                 detail={roughSummaryLockedDetail}
               />
             ) : (
@@ -5977,6 +6096,15 @@ export function OrderInventoryDetailPanel({
       </>
       ) : null}
 
+      {canViewSummaryTableSection && showSortingEntry && !inboundIsSummaryOnly && !roughSummaryLocked ? (
+        <div className="glass-card p-6">
+          <p className="label-mono">Summary Table</p>
+          <p className="mt-2 text-sm text-muted">
+            First lock the rough weight estimate. Summary table entry unlocks after the rough weight estimate is locked.
+          </p>
+        </div>
+      ) : null}
+
       {isMarketplaceView || (showSummaryTableSection && canViewSummaryTableSection) ? (
       <div className="glass-card glass-card--scrollable-table overflow-visible p-6">
         <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -6075,14 +6203,7 @@ export function OrderInventoryDetailPanel({
                 <button
                   type="button"
                   className="btn-secondary px-3 py-1.5 text-xs text-rose"
-                  onClick={() => {
-                    setSummaryTableDirty(true);
-                    setDeviceEntries([]);
-                    setSimpleSummaryRows([]);
-                    setEditingSimpleRowId(null);
-                    setSimpleRowDraft(null);
-                    setEditingSummaryRowKey(null);
-                  }}
+                  onClick={() => setClearTableConfirmOpen(true)}
                 >
                   Clear Table
                 </button>
@@ -7509,6 +7630,52 @@ export function OrderInventoryDetailPanel({
           </div>
         </ModalFrame>
       ) : null}
+      {inhouseStatusAlert ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="inhouse-status-alert-title">
+            <p id="inhouse-status-alert-title" className="text-base font-semibold text-primary">
+              Cannot update ITAD status
+            </p>
+            <p className="mt-2 text-sm text-secondary">{inhouseStatusAlert}</p>
+            <div className="mt-6 flex justify-end">
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => setInhouseStatusAlert(null)}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
+      {inboundStageAlert ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="inbound-stage-alert-title">
+            <p id="inbound-stage-alert-title" className="text-base font-semibold text-primary">
+              Cannot update inbound stage
+            </p>
+            <p className="mt-2 text-sm text-secondary">{inboundStageAlert}</p>
+            <div className="mt-6 flex justify-end">
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => setInboundStageAlert(null)}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
       {inboundCompleteConfirmOpen ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"
@@ -7565,9 +7732,8 @@ export function OrderInventoryDetailPanel({
               Lock rough weight?
             </p>
             <p className="mt-2 text-sm text-secondary">
-              After locking, rough weight cannot be edited. If sorting is not already complete, the order will move to
-              Sorting Complete. You can push to marketplace when ready. This order will not use the ITAD serialization
-              queue.
+              After locking, rough weight cannot be edited. The summary table unlocks after rough weight is locked. Mark
+              sorting complete separately from the inbound stage when ready.
             </p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
@@ -7721,6 +7887,39 @@ export function OrderInventoryDetailPanel({
                 onClick={confirmRemoveSummaryRow}
               >
                 Delete
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
+      {clearTableConfirmOpen ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="clear-table-confirm-title">
+            <p id="clear-table-confirm-title" className="text-base font-semibold text-primary">
+              Clear summary table?
+            </p>
+            <p className="mt-2 text-sm text-secondary">
+              Are you sure you want to clear the table? All rows will be removed from this view. Save the table to
+              persist the change.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={() => setClearTableConfirmOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm text-rose"
+                onClick={confirmClearSummaryTable}
+              >
+                Yes, clear table
               </button>
             </div>
           </div>

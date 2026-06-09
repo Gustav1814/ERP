@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { Card, PageHeader } from '../components/ui';
+import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
+import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { fetchWithFallback } from '../lib/api';
 
 export default function ChangePasswordPage({ onDone }: { onDone: () => void }) {
+  const confirmAction = useConfirmAction();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -19,6 +22,7 @@ export default function ChangePasswordPage({ onDone }: { onDone: () => void }) {
       setError('Passwords do not match.');
       return;
     }
+    if (!(await confirmAction(confirmUpdateRecord('your password')))) return;
     setSaving(true);
     const res = await fetchWithFallback('/api/v1/auth/change-password', {
       method: 'POST',
