@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { createPortal } from 'react-dom';
 import { ChevronRight, Check, Copy, Download, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2, Store } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
-import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame } from '../components/ui';
+import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame, ThemedSelect } from '../components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmDeleteRecord, confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { useClientPagination } from '@/src/lib/pagination';
@@ -1034,10 +1034,11 @@ export default function OrdersPage({
                   <label className="mb-1.5 block text-sm font-medium text-fg">
                     Select Company <span className="text-rose">*</span>
                   </label>
-                  <select
+                  <ThemedSelect
+                    wrapperClassName="w-full"
+                    className="h-10 text-sm"
                     value={selectedCompanyId}
                     onChange={(e) => setSelectedCompanyId(e.target.value ? Number(e.target.value) : '')}
-                    className="input-surface w-full"
                   >
                     <option value="">— Choose a company —</option>
                     {companies.map((c) => (
@@ -1045,7 +1046,7 @@ export default function OrdersPage({
                         {c.name}
                       </option>
                     ))}
-                  </select>
+                  </ThemedSelect>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -1636,9 +1637,10 @@ export default function OrdersPage({
                 <label htmlFor={serializationStatusSelectId} className="mb-2 block text-sm font-medium text-fg">
                   New status
                 </label>
-                <select
+                <ThemedSelect
                   id={serializationStatusSelectId}
-                  className="input-surface w-full py-2.5 text-sm font-medium"
+                  wrapperClassName="w-full"
+                  className="h-10 text-sm font-medium"
                   value={statusSelectValue}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -1653,7 +1655,7 @@ export default function OrdersPage({
                       {opt.label}
                     </option>
                   ))}
-                </select>
+                </ThemedSelect>
                 <p className="mt-3 text-xs leading-relaxed text-muted">
                   {inhouseQueue
                     ? 'Updates this inhouse service stage. When inbound asset processing was completed, orders were routed here based on selected services (Data wipe, Physical destruction, Buyback).'

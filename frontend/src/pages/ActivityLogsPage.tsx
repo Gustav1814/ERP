@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
+import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar, ThemedSelect } from '../components/ui';
 import { ActivityLogRequestInfo } from '@/src/components/activity/ActivityLogRequestInfo';
 import { ActivityLogValueDisplay } from '@/src/components/activity/ActivityLogValueDisplay';
 import {
@@ -341,10 +341,11 @@ export default function ActivityLogsPage() {
                   }
                 }}
               />
-              <select
+              <ThemedSelect
+                wrapperClassName="w-full min-w-0"
+                className="h-9 text-sm"
                 value={action}
                 onChange={(e) => setAction(e.target.value)}
-                className="input-surface h-9 w-full min-w-0 px-3 text-sm"
               >
                 <option value="">All actions</option>
                 {actionOptions.map((a) => (
@@ -352,11 +353,12 @@ export default function ActivityLogsPage() {
                     {formatActivityLogAction(a)}
                   </option>
                 ))}
-              </select>
-              <select
+              </ThemedSelect>
+              <ThemedSelect
+                wrapperClassName="w-full min-w-0"
+                className="h-9 text-sm"
                 value={userId}
                 onChange={(e) => setUserId(e.target.value)}
-                className="input-surface h-9 w-full min-w-0 px-3 text-sm"
               >
                 <option value="">All users</option>
                 {users.map((u) => (
@@ -364,7 +366,7 @@ export default function ActivityLogsPage() {
                     {u.name} ({u.email})
                   </option>
                 ))}
-              </select>
+              </ThemedSelect>
               <input
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
@@ -820,4 +822,3 @@ function ActivityDetailModal({
     </ModalFrame>
   );
 }
-

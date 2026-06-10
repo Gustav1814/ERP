@@ -10,6 +10,7 @@ import {
   Pill,
   TableCellPopover,
   TableShell,
+  ThemedSelect,
   Td,
   Th,
 } from '@/src/components/ui';
@@ -696,9 +697,10 @@ export default function ScheduledPage({
                 <label htmlFor="scheduled-status-select" className="mb-2 block text-sm font-medium text-fg">
                   New status
                 </label>
-                <select
+                <ThemedSelect
                   id="scheduled-status-select"
-                  className="input-surface w-full py-2.5 text-sm font-medium"
+                  wrapperClassName="w-full"
+                  className="h-10 text-sm font-medium"
                   value={statusSelectValue}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -713,7 +715,7 @@ export default function ScheduledPage({
                       {opt.label}
                     </option>
                   ))}
-                </select>
+                </ThemedSelect>
                 <p className="mt-3 text-xs leading-relaxed text-muted">
                   <span className="font-medium text-fg">Pending Processing</span> moves the order to{' '}
                   <span className="font-medium text-fg">inbound asset processing pending</span> so the order moves into the

@@ -4689,7 +4689,8 @@ export function OrderInventoryDetailPanel({
                       open={!!inboundMenuAnchor}
                       anchor={inboundMenuAnchor}
                       onClose={() => setInboundMenuAnchor(null)}
-                      minWidth={280}
+                      minWidth={220}
+                      maxWidth={280}
                       estimatedHeight={240}
                       aria-label="Inbound asset processing status"
                     >
@@ -5816,7 +5817,8 @@ export function OrderInventoryDetailPanel({
                         open={isDropdownOpen && !isDisabled}
                         anchor={isDropdownOpen ? inhouseMenuAnchor?.el ?? null : null}
                         onClose={() => setInhouseMenuAnchor(null)}
-                        minWidth={240}
+                        minWidth={180}
+                        maxWidth={220}
                         estimatedHeight={220}
                         aria-label={`${row.label} status`}
                       >
@@ -5978,8 +5980,9 @@ export function OrderInventoryDetailPanel({
                 >
                   <td className="min-w-0 px-3 py-2.5">
                     {deviceTypeOptions.length > 0 ? (
-                      <select
-                        className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 pl-3 pr-9 text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-60"
+                      <ThemedSelect
+                        wrapperClassName="w-full max-w-[26rem] min-w-0"
+                        className="h-10 text-[13px] disabled:cursor-not-allowed disabled:opacity-60"
                         value={line.device_type}
                         disabled={roughWeightReadOnly}
                         onChange={(e) => {
@@ -6001,7 +6004,7 @@ export function OrderInventoryDetailPanel({
                             {opt}
                           </option>
                         ))}
-                      </select>
+                      </ThemedSelect>
                     ) : (
                       <input
                         className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 px-3 text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-60"
@@ -6525,8 +6528,9 @@ export function OrderInventoryDetailPanel({
                       <Td>
                         {isEditing ? (
                           deviceTypeOptions.length > 0 ? (
-                            <select
-                              className="input-surface min-w-[160px]"
+                            <ThemedSelect
+                              wrapperClassName="min-w-[160px]"
+                              className="h-10 text-[13px]"
                               value={d.device_type}
                               onChange={(e) => patchSimpleRowDraft({ device_type: e.target.value })}
                             >
@@ -6539,7 +6543,7 @@ export function OrderInventoryDetailPanel({
                                   {opt}
                                 </option>
                               ))}
-                            </select>
+                            </ThemedSelect>
                           ) : (
                             <input
                               className="input-surface min-w-[160px]"
@@ -7011,8 +7015,9 @@ export function OrderInventoryDetailPanel({
                         <Td className={isMarketplaceView ? 'erp-mkt-col-type' : undefined}>
                           {isEditing ? (
                             deviceTypeOptions.length > 0 ? (
-                              <select
-                                className="input-surface min-w-[140px]"
+                              <ThemedSelect
+                                wrapperClassName="min-w-[140px]"
+                                className="h-10 text-[13px]"
                                 value={typeSelectValue}
                                 onChange={(e) =>
                                   patchDeviceSummary(row.deviceId, row.summaryIdx, {
@@ -7029,7 +7034,7 @@ export function OrderInventoryDetailPanel({
                                     {opt}
                                   </option>
                                 ))}
-                              </select>
+                              </ThemedSelect>
                             ) : (
                               <input
                                 className="input-surface min-w-[140px]"
@@ -7242,8 +7247,9 @@ export function OrderInventoryDetailPanel({
                       {isSummaryColumnVisible('touch') ? (
                         <Td>
                           {isEditing ? (
-                            <select
-                              className="input-surface w-[90px]"
+                            <ThemedSelect
+                              wrapperClassName="w-[90px]"
+                              className="h-10 text-[13px]"
                               value={s.touch}
                               onChange={(e) =>
                                 patchDeviceSummary(row.deviceId, row.summaryIdx, { touch: e.target.value })
@@ -7251,7 +7257,7 @@ export function OrderInventoryDetailPanel({
                             >
                               <option value="Yes">Yes</option>
                               <option value="No">No</option>
-                            </select>
+                            </ThemedSelect>
                           ) : (
                             s.touch || 'No'
                           )}
@@ -7260,8 +7266,9 @@ export function OrderInventoryDetailPanel({
                       {isSummaryColumnVisible('cosmetic_condition_grade') ? (
                         <Td>
                           {isEditing ? (
-                            <select
-                              className="input-surface w-[90px]"
+                            <ThemedSelect
+                              wrapperClassName="w-[90px]"
+                              className="h-10 text-[13px]"
                               value={s.cosmetic_condition_grade}
                               onChange={(e) =>
                                 patchDeviceSummary(row.deviceId, row.summaryIdx, {
@@ -7275,7 +7282,7 @@ export function OrderInventoryDetailPanel({
                                   {gradeOption}
                                 </option>
                               ))}
-                            </select>
+                            </ThemedSelect>
                           ) : (
                             s.cosmetic_condition_grade || '—'
                           )}
@@ -7284,8 +7291,9 @@ export function OrderInventoryDetailPanel({
                       {isSummaryColumnVisible('data_wipe_enabled') ? (
                         <Td>
                           {isEditing ? (
-                            <select
-                              className="input-surface w-[90px]"
+                            <ThemedSelect
+                              wrapperClassName="w-[90px]"
+                              className="h-10 text-[13px]"
                               value={s.data_wipe_enabled ? 'Yes' : 'No'}
                               onChange={(e) =>
                                 patchDeviceSummary(row.deviceId, row.summaryIdx, {
@@ -7295,7 +7303,7 @@ export function OrderInventoryDetailPanel({
                             >
                               <option value="No">No</option>
                               <option value="Yes">Yes</option>
-                            </select>
+                            </ThemedSelect>
                           ) : (
                             s.data_wipe_enabled ? 'Yes' : 'No'
                           )}
@@ -7643,8 +7651,9 @@ export function OrderInventoryDetailPanel({
             <label className="block">
               <span className="label-mono">Type</span>
               {deviceTypeOptions.length > 0 ? (
-                <select
-                  className="input-surface mt-1 w-full"
+                <ThemedSelect
+                  wrapperClassName="mt-1 w-full"
+                  className="h-10 text-sm"
                   value={summaryRowModalDraft.device_type}
                   onChange={(event) => patchSummaryRowModalDraft({ device_type: event.target.value })}
                 >
@@ -7657,7 +7666,7 @@ export function OrderInventoryDetailPanel({
                       {option}
                     </option>
                   ))}
-                </select>
+                </ThemedSelect>
               ) : (
                 <input
                   className="input-surface mt-1 w-full"
@@ -7735,30 +7744,30 @@ export function OrderInventoryDetailPanel({
 
             <label className="block">
               <span className="label-mono">Touch</span>
-              <select className="input-surface mt-1 w-full" value={summaryRowModalDraft.touch} onChange={(event) => patchSummaryRowModalDraft({ touch: event.target.value })}>
+              <ThemedSelect wrapperClassName="mt-1 w-full" className="h-10 text-sm" value={summaryRowModalDraft.touch} onChange={(event) => patchSummaryRowModalDraft({ touch: event.target.value })}>
                 <option value="No">No</option>
                 <option value="Yes">Yes</option>
-              </select>
+              </ThemedSelect>
             </label>
 
             <label className="block">
               <span className="label-mono">Grade</span>
-              <select className="input-surface mt-1 w-full" value={summaryRowModalDraft.cosmetic_condition_grade} onChange={(event) => patchSummaryRowModalDraft({ cosmetic_condition_grade: event.target.value })}>
+              <ThemedSelect wrapperClassName="mt-1 w-full" className="h-10 text-sm" value={summaryRowModalDraft.cosmetic_condition_grade} onChange={(event) => patchSummaryRowModalDraft({ cosmetic_condition_grade: event.target.value })}>
                 <option value="">—</option>
                 {cosmeticGradeOptions.map((gradeOption) => (
                   <option key={gradeOption} value={gradeOption}>
                     {gradeOption}
                   </option>
                 ))}
-              </select>
+              </ThemedSelect>
             </label>
 
             <label className="block">
               <span className="label-mono">Data Wipe</span>
-              <select className="input-surface mt-1 w-full" value={summaryRowModalDraft.data_wipe_enabled ? 'Yes' : 'No'} onChange={(event) => patchSummaryRowModalDraft({ data_wipe_enabled: event.target.value === 'Yes' })}>
+              <ThemedSelect wrapperClassName="mt-1 w-full" className="h-10 text-sm" value={summaryRowModalDraft.data_wipe_enabled ? 'Yes' : 'No'} onChange={(event) => patchSummaryRowModalDraft({ data_wipe_enabled: event.target.value === 'Yes' })}>
                 <option value="No">No</option>
                 <option value="Yes">Yes</option>
-              </select>
+              </ThemedSelect>
             </label>
 
             <label className="block">
@@ -8337,8 +8346,9 @@ export function OrderInventoryDetailPanel({
               <label className="block">
                 <span className="label-mono">Device / inventory type</span>
                 {deviceTypeOptions.length > 0 ? (
-                  <select
-                    className="input-surface mt-2 w-full"
+                  <ThemedSelect
+                    wrapperClassName="mt-2 w-full"
+                    className="h-10 text-sm"
                     value={addModalInventoryType}
                     onChange={(e) => setAddModalInventoryType(e.target.value)}
                   >
@@ -8348,7 +8358,7 @@ export function OrderInventoryDetailPanel({
                         {item}
                       </option>
                     ))}
-                  </select>
+                  </ThemedSelect>
                 ) : (
                   <input
                     className="input-surface mt-2 w-full"

@@ -19,7 +19,7 @@ import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { type Company, type CompanyAddress, type ErpOrder } from '@/src/data/companies';
-import { ModalFrame, PageLoader, PaginationBar, Pill, TableCellPopover } from '@/src/components/ui';
+import { ModalFrame, PageLoader, PaginationBar, Pill, TableCellPopover, ThemedSelect } from '@/src/components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmDeleteRecord, confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { DiaTextReveal } from '@/src/components/ui/dia-text-reveal';
@@ -1759,10 +1759,11 @@ function EditableSelectField({
   return (
     <label className="block">
       <span className="label-mono">{label}</span>
-      <select
+      <ThemedSelect
+        wrapperClassName="mt-2 w-full"
+        className="h-10 text-sm"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="input-surface mt-2 w-full"
       >
         {placeholder ? (
           <option value="">{placeholder}</option>
@@ -1772,7 +1773,7 @@ function EditableSelectField({
             {getOptionLabel ? getOptionLabel(option) : toLabel(option)}
           </option>
         ))}
-      </select>
+      </ThemedSelect>
     </label>
   );
 }

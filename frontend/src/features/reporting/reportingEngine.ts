@@ -707,7 +707,7 @@ export function reportFilterOptions(records: ReportRecord[], fieldId: string, li
 }
 
 function groupDisplayValue(record: ReportRecord, dimensionId: string): string {
-  return displayText(record[dimensionId]);
+  return displayText(record[dimensionId], '');
 }
 
 export function aggregateReportRecords(
@@ -720,6 +720,9 @@ export function aggregateReportRecords(
     groups.set('All records', records);
   } else {
     for (const record of records) {
+      if (dimensionIds.some((id) => groupDisplayValue(record, id) === '')) {
+        continue;
+      }
       const values = dimensionIds.map((id) => groupDisplayValue(record, id));
       const key = JSON.stringify(values);
       const current = groups.get(key);

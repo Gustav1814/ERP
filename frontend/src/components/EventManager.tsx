@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect, type ReactNode } from 'react';
+import { ThemedSelect } from '@/src/components/ui';
 import { minDateTimeLocalValue } from '@/src/lib/erpOrderDates';
 import {
   ChevronLeft,
@@ -266,17 +267,18 @@ function SelectInput({
   options: { label: string; value: string }[];
 }) {
   return (
-    <select
+    <ThemedSelect
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value)}
-      className="erp-select input-surface w-full py-2 text-sm"
+      wrapperClassName="w-full"
+      className="h-10 text-sm"
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
         </option>
       ))}
-    </select>
+    </ThemedSelect>
   );
 }
 

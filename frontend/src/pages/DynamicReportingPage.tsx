@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import {
   BarChart3,
+  ChevronDown,
   Database,
   Download,
   FileSpreadsheet,
@@ -35,7 +36,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
-import { Card, Empty, KpiTile, PageHeader, PageLoader, PaginationBar, TableShell, Td, Th } from '@/src/components/ui';
+import { Card, Empty, KpiTile, PageHeader, PageLoader, PaginationBar, TableShell, Td, Th, ThemedSelect } from '@/src/components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
 import { ERP_NAV_PERMISSIONS, readStoredPermissions } from '@/src/lib/erpPermissions';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
@@ -77,7 +78,19 @@ type SavedReportView = {
 };
 
 const SAVED_REPORTS_KEY = 'erp_dynamic_reporting_views';
-const CHART_COLORS = ['var(--accent)', 'var(--sky)', 'var(--emerald)', 'var(--amber)', 'var(--rose)'];
+const FIXED_DIMENSION_ID = 'source_order_id';
+const CHART_COLORS = [
+  'var(--accent)',
+  'var(--sky)',
+  'var(--emerald)',
+  'var(--amber)',
+  'var(--rose)',
+  '#7c3aed',
+  '#0891b2',
+  '#65a30d',
+  '#db2777',
+  '#9333ea',
+];
 const DATASET_DETAILS: Record<ReportDatasetId, { label: string; description: string }> = {
   orders: {
     label: 'Orders',
@@ -106,6 +119,10 @@ function readSavedViews(): SavedReportView[] {
 function persistSavedViews(views: SavedReportView[]): void {
   if (typeof window === 'undefined') return;
   window.localStorage.setItem(SAVED_REPORTS_KEY, JSON.stringify(views));
+}
+
+function withFixedDimension(ids: string[]): string[] {
+  return [FIXED_DIMENSION_ID, ...ids.filter((id) => id !== FIXED_DIMENSION_ID)];
 }
 
 function setDragPayload(event: DragEvent, payload: DragPayload): void {
@@ -160,16 +177,55 @@ function FieldCard({
   );
 }
 
+function FieldCatalogGroup({
+  title,
+  count,
+  open,
+  onToggle,
+  children,
+}: {
+  key?: string;
+  title: string;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-divider bg-subtle/20">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-subtle/60"
+        aria-expanded={open}
+      >
+        <ChevronDown
+          size={14}
+          className={cn('shrink-0 text-muted transition-transform', open ? 'rotate-0' : '-rotate-90')}
+          aria-hidden
+        />
+        <span className="min-w-0 flex-1 truncate text-[11px] font-bold uppercase text-muted">{title}</span>
+        <span className="rounded-full border border-divider bg-bg px-2 py-0.5 text-[10px] font-semibold text-muted">
+          {count}
+        </span>
+      </button>
+      {open ? <div className="space-y-1 border-t border-divider bg-bg/45 p-2">{children}</div> : null}
+    </div>
+  );
+}
+
 function FieldPill({
   id,
   label,
   kind,
+  fixed = false,
   onRemove,
 }: {
   key?: string;
   id: string;
   label: string;
   kind: ReportFieldKind;
+  fixed?: boolean;
   onRemove: () => void;
 }) {
   return (
@@ -180,14 +236,16 @@ function FieldPill({
     >
       <GripVertical size={12} className="shrink-0 opacity-60" aria-hidden />
       <span className="truncate">{label}</span>
-      <button
-        type="button"
-        onClick={onRemove}
-        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md hover:bg-accent/15"
-        aria-label={`Remove ${label}`}
-      >
-        <X size={11} aria-hidden />
-      </button>
+      {fixed ? null : (
+        <button
+          type="button"
+          onClick={onRemove}
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md hover:bg-accent/15"
+          aria-label={`Remove ${label}`}
+        >
+          <X size={11} aria-hidden />
+        </button>
+      )}
     </div>
   );
 }
@@ -264,8 +322,9 @@ function FilterRow({
   return (
     <div className="rounded-xl border border-divider bg-subtle/30 p-2.5">
       <div className="grid gap-2 lg:grid-cols-[1fr_7rem_1fr_auto]">
-        <select
-          className="input-surface h-9 min-w-0 px-2 text-[12px]"
+        <ThemedSelect
+          wrapperClassName="w-full"
+          className="h-9 text-[12px]"
           value={filter.fieldId}
           onChange={(event) => {
             const nextField = dimensionById(event.target.value);
@@ -282,9 +341,10 @@ function FilterRow({
               {item.label}
             </option>
           ))}
-        </select>
-        <select
-          className="input-surface h-9 px-2 text-[12px]"
+        </ThemedSelect>
+        <ThemedSelect
+          wrapperClassName="w-full"
+          className="h-9 text-[12px]"
           value={filter.operator}
           onChange={(event) => onChange({ ...filter, operator: event.target.value as ReportFilter['operator'] })}
         >
@@ -293,7 +353,7 @@ function FilterRow({
               {operator.label}
             </option>
           ))}
-        </select>
+        </ThemedSelect>
         <div className="min-w-0">
           <input
             type={field?.type === 'date' ? 'date' : field?.type === 'number' ? 'number' : 'text'}
@@ -343,7 +403,8 @@ function ReportChart({
   const chartRows = rows.slice(0, 20);
   const dimensionId = dimensionIds[0];
   const measureId = measureIds[0];
-  const label = (row: (typeof rows)[number]) => String(dimensionId ? row[dimensionId] ?? 'Unassigned' : 'All records');
+  const label = (row: (typeof rows)[number]) => String(dimensionId ? row[dimensionId] ?? '' : 'All records');
+  const measureLabel = measureById(measureId ?? '')?.label ?? measureId;
 
   if (!measureId) {
     return <Empty label="Add a measure to draw a visualization." />;
@@ -371,50 +432,103 @@ function ReportChart({
 
   if (visualization === 'pie') {
     const pieData = chartRows.map((row) => ({ name: label(row), value: Number(row[measureId] ?? 0) }));
+    const pieTotal = pieData.reduce((total, item) => total + item.value, 0);
+    const shownLegend = pieData.slice(0, 10);
+    const remainingCount = Math.max(0, pieData.length - shownLegend.length);
     return (
-      <div className="h-[360px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={70} outerRadius={125} paddingAngle={2}>
-              {pieData.map((entry, index) => (
-                <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
-              ))}
-            </Pie>
-            <Tooltip formatter={(value) => formatMeasureValue(measureId, value)} />
-          </PieChart>
-        </ResponsiveContainer>
+      <div className="grid items-center gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="relative h-[360px] min-w-0">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={76} outerRadius={126} paddingAngle={2}>
+                {pieData.map((entry, index) => (
+                  <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                ))}
+              </Pie>
+              <Tooltip formatter={(value) => formatMeasureValue(measureId, value)} />
+            </PieChart>
+          </ResponsiveContainer>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className="text-center">
+              <p className="text-[10px] font-bold uppercase text-muted">{measureLabel}</p>
+              <p className="mt-1 text-2xl font-black text-fg">{formatMeasureValue(measureId, pieTotal)}</p>
+            </div>
+          </div>
+        </div>
+        <div className="min-w-0">
+          <p className="label-mono mb-2">Legend</p>
+          <div className="space-y-1.5">
+            {shownLegend.map((item, index) => {
+              const percent = pieTotal > 0 ? Math.round((item.value / pieTotal) * 100) : 0;
+              return (
+                <div key={`${item.name}-${index}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 text-[12px]">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: CHART_COLORS[index % CHART_COLORS.length] }} />
+                  <span className="truncate font-medium text-fg" title={item.name}>{item.name}</span>
+                  <span className="font-semibold tabular-nums text-muted">
+                    {formatMeasureValue(measureId, item.value)} · {percent}%
+                  </span>
+                </div>
+              );
+            })}
+            {remainingCount > 0 ? (
+              <p className="pt-1 text-[11px] font-medium text-muted">+ {remainingCount} more groups in chart</p>
+            ) : null}
+          </div>
+        </div>
       </div>
     );
   }
 
   const data = chartRows.map((row) => ({ ...row, __label: label(row) }));
   return (
-    <div className="h-[360px]">
-      <ResponsiveContainer width="100%" height="100%">
-        {visualization === 'line' ? (
-          <LineChart data={data}>
-            <CartesianGrid vertical={false} stroke="var(--divider)" strokeDasharray="3 3" opacity={0.5} />
-            <XAxis dataKey="__label" tick={{ fontSize: 10, fill: 'var(--muted)' }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 10, fill: 'var(--muted)' }} axisLine={false} tickLine={false} />
-            <Tooltip formatter={(value, name) => formatMeasureValue(String(name), value)} />
-            {measureIds.map((id, index) => (
-              <Line key={id} dataKey={id} type="monotone" stroke={CHART_COLORS[index % CHART_COLORS.length]} strokeWidth={2.5} dot={false} />
-            ))}
-          </LineChart>
-        ) : (
-          <BarChart data={data}>
-            <CartesianGrid vertical={false} stroke="var(--divider)" strokeDasharray="3 3" opacity={0.5} />
-            <XAxis dataKey="__label" tick={{ fontSize: 10, fill: 'var(--muted)' }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 10, fill: 'var(--muted)' }} axisLine={false} tickLine={false} />
-            <Tooltip formatter={(value, name) => formatMeasureValue(String(name), value)} />
-            {measureIds.map((id, index) => (
-              <Bar key={id} dataKey={id} fill={CHART_COLORS[index % CHART_COLORS.length]} radius={[5, 5, 0, 0]} />
-            ))}
-          </BarChart>
-        )}
-      </ResponsiveContainer>
+    <div>
+      <div className="mb-3 flex flex-wrap gap-3">
+        {measureIds.map((id, index) => (
+          <div key={id} className="inline-flex items-center gap-2 text-[12px] font-semibold text-muted">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: CHART_COLORS[index % CHART_COLORS.length] }} />
+            <span>{measureById(id)?.label ?? id}</span>
+          </div>
+        ))}
+      </div>
+      <div className="h-[360px]">
+        <ResponsiveContainer width="100%" height="100%">
+          {visualization === 'line' ? (
+            <LineChart data={data}>
+              <CartesianGrid vertical={false} stroke="var(--divider)" strokeDasharray="3 3" opacity={0.5} />
+              <XAxis dataKey="__label" tick={{ fontSize: 10, fill: 'var(--muted)' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 10, fill: 'var(--muted)' }} axisLine={false} tickLine={false} />
+              <Tooltip formatter={(value, name) => formatMeasureValue(String(name), value)} />
+              {measureIds.map((id, index) => (
+                <Line key={id} dataKey={id} type="monotone" stroke={CHART_COLORS[index % CHART_COLORS.length]} strokeWidth={2.5} dot={false} />
+              ))}
+            </LineChart>
+          ) : (
+            <BarChart data={data}>
+              <CartesianGrid vertical={false} stroke="var(--divider)" strokeDasharray="3 3" opacity={0.5} />
+              <XAxis dataKey="__label" tick={{ fontSize: 10, fill: 'var(--muted)' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 10, fill: 'var(--muted)' }} axisLine={false} tickLine={false} />
+              <Tooltip formatter={(value, name) => formatMeasureValue(String(name), value)} />
+              {measureIds.map((id, index) => (
+                <Bar key={id} dataKey={id} fill={CHART_COLORS[index % CHART_COLORS.length]} radius={[5, 5, 0, 0]} />
+              ))}
+            </BarChart>
+          )}
+        </ResponsiveContainer>
+      </div>
     </div>
   );
+}
+
+function quickFilterId(fieldId: string): string {
+  return `quick-${fieldId}`;
+}
+
+function isQuickFilterId(id: string): boolean {
+  return id.startsWith('quick-');
+}
+
+function isQuickFilterCandidate(fieldId: string): boolean {
+  return fieldId !== FIXED_DIMENSION_ID;
 }
 
 export default function DynamicReportingPage() {
@@ -422,11 +536,12 @@ export default function DynamicReportingPage() {
   const { companies, companiesLoaded, refreshCompanies } = useCompaniesSync();
   const canEditReports = readStoredPermissions().includes(ERP_NAV_PERMISSIONS.reportingEdit);
   const [dataset, setDataset] = useState<ReportDatasetId>('orders');
-  const [dimensions, setDimensions] = useState<string[]>(['company_name', 'status']);
+  const [dimensions, setDimensions] = useState<string[]>([FIXED_DIMENSION_ID]);
   const [measures, setMeasures] = useState<string[]>(['order_count']);
   const [filters, setFilters] = useState<ReportFilter[]>([]);
   const [visualization, setVisualization] = useState<ReportVisualization>('bar');
   const [fieldSearch, setFieldSearch] = useState('');
+  const [openCatalogGroups, setOpenCatalogGroups] = useState<Set<string>>(() => new Set());
   const [savedViews, setSavedViews] = useState<SavedReportView[]>(readSavedViews);
   const [savedViewId, setSavedViewId] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -449,6 +564,22 @@ export default function DynamicReportingPage() {
     () => aggregateReportRecords(filteredRecords, [], ['order_count'])[0] ?? { __key: 'stats', order_count: 0 },
     [filteredRecords],
   );
+  const quickFilterFields = useMemo(
+    () =>
+      dimensions
+        .filter(isQuickFilterCandidate)
+        .map((id) => dimensionById(id))
+        .filter((field): field is NonNullable<typeof field> => Boolean(field)),
+    [dimensions],
+  );
+  const manualFilters = useMemo(() => filters.filter((filter) => !isQuickFilterId(filter.id)), [filters]);
+  const quickFilterFieldIds = useMemo(() => new Set(quickFilterFields.map((field) => field.id)), [quickFilterFields]);
+
+  useEffect(() => {
+    setFilters((current) =>
+      current.filter((filter) => !isQuickFilterId(filter.id) || quickFilterFieldIds.has(filter.fieldId)),
+    );
+  }, [quickFilterFieldIds]);
 
   const {
     page,
@@ -492,6 +623,50 @@ export default function DynamicReportingPage() {
     }
     return [...groups.entries()];
   }, [availableMeasures]);
+  const catalogGroups = useMemo(
+    () => [
+      ...groupedDimensions.map(([category, fields]) => ({
+        id: `dimension:${category}`,
+        title: category,
+        kind: 'dimension' as const,
+        fields,
+      })),
+      ...groupedMeasures.map(([category, fields]) => ({
+        id: `measure:${category}`,
+        title: category,
+        kind: 'measure' as const,
+        fields,
+      })),
+    ],
+    [groupedDimensions, groupedMeasures],
+  );
+
+  useEffect(() => {
+    setOpenCatalogGroups((current) => {
+      const availableIds = catalogGroups.map((group) => group.id);
+      if (fieldSearch.trim()) {
+        return new Set(availableIds);
+      }
+
+      const next = new Set([...current].filter((id) => availableIds.includes(id)));
+      if (next.size === 0 && availableIds[0]) {
+        next.add(availableIds[0]);
+      }
+      return next;
+    });
+  }, [catalogGroups, fieldSearch]);
+
+  const toggleCatalogGroup = (id: string) => {
+    setOpenCatalogGroups((current) => {
+      const next = new Set(current);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
   const sourceExportColumnCount = useMemo(
     () => REPORT_SOURCE_COLUMNS.filter((column) => column.datasets.includes(dataset)).length,
     [dataset],
@@ -499,7 +674,7 @@ export default function DynamicReportingPage() {
 
   const addDimension = (id: string) => {
     if (!dimensionById(id)?.datasets.includes(dataset)) return;
-    setDimensions((current) => (current.includes(id) ? current : [...current, id]));
+    setDimensions((current) => (current.includes(id) ? withFixedDimension(current) : withFixedDimension([...current, id])));
   };
   const addMeasure = (id: string) => {
     if (!measureById(id)?.datasets.includes(dataset)) return;
@@ -519,15 +694,31 @@ export default function DynamicReportingPage() {
       },
     ]);
   };
+  const setQuickFilter = (fieldId: string, value: string) => {
+    const field = dimensionById(fieldId);
+    if (!field) return;
+    const id = quickFilterId(fieldId);
+    setFilters((current) => {
+      const withoutExisting = current.filter((filter) => filter.id !== id);
+      if (value.trim() === '') return withoutExisting;
+      return [
+        ...withoutExisting,
+        {
+          id,
+          fieldId,
+          operator: 'equals',
+          value,
+        },
+      ];
+    });
+  };
 
   const changeDataset = (nextDataset: ReportDatasetId) => {
     setDataset(nextDataset);
     setDimensions((current) => {
-      const allowed = current.filter((id) => dimensionById(id)?.datasets.includes(nextDataset));
+      const allowed = withFixedDimension(current.filter((id) => dimensionById(id)?.datasets.includes(nextDataset)));
       if (allowed.length > 0) return allowed;
-      if (nextDataset === 'devices') return ['inventory_type', 'status'];
-      if (nextDataset === 'rough_inventory') return ['rough_device_type', 'status'];
-      return ['company_name', 'status'];
+      return [FIXED_DIMENSION_ID];
     });
     setMeasures((current) => {
       const allowed = current.filter((id) => measureById(id)?.datasets.includes(nextDataset));
@@ -542,7 +733,7 @@ export default function DynamicReportingPage() {
 
   const resetReport = () => {
     setDataset('orders');
-    setDimensions(['company_name', 'status']);
+    setDimensions([FIXED_DIMENSION_ID]);
     setMeasures(['order_count']);
     setFilters([]);
     setVisualization('bar');
@@ -573,7 +764,7 @@ export default function DynamicReportingPage() {
     const view = savedViews.find((item) => item.id === id);
     if (!view) return;
     setDataset(view.dataset);
-    setDimensions(view.dimensions);
+    setDimensions(withFixedDimension(view.dimensions));
     setMeasures(view.measures);
     setFilters(view.filters);
     setVisualization(view.visualization);
@@ -647,23 +838,25 @@ export default function DynamicReportingPage() {
         <div className="grid gap-3 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
           <label className="block">
             <span className="label-mono">Dataset</span>
-            <select
+            <ThemedSelect
+              wrapperClassName="mt-2 w-full"
+              className="h-10 text-sm"
               value={dataset}
               onChange={(event) => changeDataset(event.target.value as ReportDatasetId)}
-              className="input-surface mt-2 h-10 w-full px-3 text-sm"
             >
               <option value="orders">Orders</option>
               <option value="devices">Detailed devices</option>
               <option value="rough_inventory">Rough inventory</option>
-            </select>
+            </ThemedSelect>
           </label>
           <label className="block">
             <span className="label-mono">Saved report views</span>
             <div className="mt-2 flex gap-2">
-              <select
+              <ThemedSelect
+                wrapperClassName="min-w-0 flex-1"
+                className="h-10 text-sm"
                 value={savedViewId}
                 onChange={(event) => loadView(event.target.value)}
-                className="input-surface h-10 min-w-0 flex-1 px-3 text-sm"
               >
                 <option value="">Unsaved report</option>
                 {savedViews.map((view) => (
@@ -671,7 +864,7 @@ export default function DynamicReportingPage() {
                     {view.name}
                   </option>
                 ))}
-              </select>
+              </ThemedSelect>
               <button
                 type="button"
                 disabled={!canEditReports || !savedViewId}
@@ -715,49 +908,35 @@ export default function DynamicReportingPage() {
                 <p className="text-[10px] text-muted">Drag or click fields to add them.</p>
               </div>
             </div>
-            <div className="relative mt-3">
-              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+            <div className="mt-3 flex h-10 items-center gap-2 rounded-xl border border-divider bg-subtle px-3 transition-all focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_15%,transparent)]">
+              <Search size={14} className="shrink-0 text-muted" aria-hidden />
               <input
                 value={fieldSearch}
                 onChange={(event) => setFieldSearch(event.target.value)}
-                className="input-surface h-9 w-full pl-9 pr-3 text-[12px]"
+                className="h-full min-w-0 flex-1 bg-transparent text-[12px] leading-5 text-fg placeholder:text-muted/75 focus:outline-none"
                 placeholder="Search fields"
               />
             </div>
-            <div className="mt-4 max-h-[58vh] space-y-4 overflow-y-auto pr-1">
-              {groupedDimensions.map(([category, fields]) => (
-                <div key={category}>
-                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">{category}</p>
-                  <div className="space-y-1">
-                    {fields.map((field) => (
-                      <FieldCard
-                        key={field.id}
-                        id={field.id}
-                        label={field.label}
-                        kind="dimension"
-                        selected={dimensions.includes(field.id)}
-                        onAdd={() => addDimension(field.id)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
-              {groupedMeasures.map(([category, fields]) => (
-                <div key={category}>
-                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">Measures / {category}</p>
-                  <div className="space-y-1">
-                    {fields.map((field) => (
-                      <FieldCard
-                        key={field.id}
-                        id={field.id}
-                        label={field.label}
-                        kind="measure"
-                        selected={measures.includes(field.id)}
-                        onAdd={() => addMeasure(field.id)}
-                      />
-                    ))}
-                  </div>
-                </div>
+            <div className="mt-4 max-h-[58vh] space-y-2 overflow-y-auto pr-1">
+              {catalogGroups.map((group) => (
+                <FieldCatalogGroup
+                  key={group.id}
+                  title={group.title}
+                  count={group.fields.length}
+                  open={openCatalogGroups.has(group.id)}
+                  onToggle={() => toggleCatalogGroup(group.id)}
+                >
+                  {group.fields.map((field) => (
+                    <FieldCard
+                      key={field.id}
+                      id={field.id}
+                      label={field.label}
+                      kind={group.kind}
+                      selected={group.kind === 'dimension' ? dimensions.includes(field.id) : measures.includes(field.id)}
+                      onAdd={() => (group.kind === 'dimension' ? addDimension(field.id) : addMeasure(field.id))}
+                    />
+                  ))}
+                </FieldCatalogGroup>
               ))}
             </div>
           </Card>
@@ -811,7 +990,8 @@ export default function DynamicReportingPage() {
                       id={id}
                       label={dimensionById(id)?.label ?? id}
                       kind="dimension"
-                      onRemove={() => setDimensions((current) => current.filter((item) => item !== id))}
+                      fixed={id === FIXED_DIMENSION_ID}
+                      onRemove={() => setDimensions((current) => withFixedDimension(current.filter((item) => item !== id)))}
                     />
                   ))
                 ) : (
@@ -874,9 +1054,38 @@ export default function DynamicReportingPage() {
                   </button>
                 </div>
               </div>
-              {filters.length > 0 ? (
+              {quickFilterFields.length > 0 ? (
+                <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                  {quickFilterFields.map((field) => {
+                    const filterId = quickFilterId(field.id);
+                    const activeFilter = filters.find((filter) => filter.id === filterId);
+                    const optionRecords = applyReportFilters(records, filters.filter((filter) => filter.fieldId !== field.id));
+                    const options = reportFilterOptions(optionRecords, field.id, 200);
+
+                    return (
+                      <label key={field.id} className="block min-w-0">
+                        <span className="label-mono">{field.label}</span>
+                        <ThemedSelect
+                          wrapperClassName="mt-1 w-full"
+                          className="h-10 rounded-xl text-[12px]"
+                          value={activeFilter?.value ?? ''}
+                          onChange={(event) => setQuickFilter(field.id, event.target.value)}
+                        >
+                          <option value="">All {field.label}</option>
+                          {options.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </ThemedSelect>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {manualFilters.length > 0 ? (
                 <div className="mt-3 space-y-2">
-                  {filters.map((filter) => (
+                  {manualFilters.map((filter) => (
                     <FilterRow
                       key={filter.id}
                       filter={filter}
@@ -955,7 +1164,7 @@ export default function DynamicReportingPage() {
                       {dimensions.map((id) => (
                         <Td key={id} className="max-w-[18rem]">
                           <span className="block truncate" title={String(row[id] ?? '')}>
-                            {String(row[id] ?? 'Unassigned')}
+                            {String(row[id] ?? '')}
                           </span>
                         </Td>
                       ))}

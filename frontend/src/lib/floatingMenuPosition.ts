@@ -17,6 +17,7 @@ export function computeFloatingMenuRect(
   options: {
     estimatedHeight: number;
     minWidth: number;
+    maxWidth?: number;
     gap?: number;
     padding?: number;
   },
@@ -24,7 +25,9 @@ export function computeFloatingMenuRect(
   const padding = options.padding ?? DEFAULT_PADDING;
   const gap = options.gap ?? DEFAULT_GAP;
   const estimatedHeight = options.estimatedHeight;
-  const width = Math.max(options.minWidth, anchor.width);
+  const width = options.maxWidth
+    ? Math.min(Math.max(options.minWidth, anchor.width), options.maxWidth)
+    : Math.max(options.minWidth, anchor.width);
 
   let left = anchor.left;
   if (left + width > window.innerWidth - padding) {

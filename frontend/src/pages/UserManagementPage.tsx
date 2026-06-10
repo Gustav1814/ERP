@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar } from '../components/ui';
+import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar, ThemedSelect } from '../components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { DEFAULT_PAGE_SIZE, parsePaginationMeta, useClientPagination, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
@@ -642,13 +642,18 @@ export default function UserManagementPage() {
                     <p className="mt-2 text-xs text-muted">This role is not displayed or assigned from this screen.</p>
                   </>
                 ) : (
-                  <select value={formRole} onChange={(e) => setFormRole(e.target.value)} className="input-surface mt-1 w-full">
+                  <ThemedSelect
+                    wrapperClassName="mt-1 w-full"
+                    className="h-10 text-sm"
+                    value={formRole}
+                    onChange={(e) => setFormRole(e.target.value)}
+                  >
                     {assignableRoleOptions.map((r) => (
                       <option key={r} value={r}>
                         {r}
                       </option>
                     ))}
-                  </select>
+                  </ThemedSelect>
                 )}
               </div>
             </div>
@@ -857,4 +862,3 @@ export default function UserManagementPage() {
     </div>
   );
 }
-

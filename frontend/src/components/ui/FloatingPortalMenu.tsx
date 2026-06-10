@@ -11,6 +11,7 @@ export function FloatingPortalMenu({
   children,
   estimatedHeight = 280,
   minWidth = 200,
+  maxWidth,
   className,
   role = 'listbox',
   'aria-label': ariaLabel,
@@ -21,6 +22,7 @@ export function FloatingPortalMenu({
   children: ReactNode;
   estimatedHeight?: number;
   minWidth?: number;
+  maxWidth?: number;
   className?: string;
   role?: string;
   'aria-label'?: string;
@@ -41,6 +43,7 @@ export function FloatingPortalMenu({
         computeFloatingMenuRect(rect, {
           estimatedHeight,
           minWidth,
+          maxWidth,
         }),
       );
     };
@@ -67,7 +70,7 @@ export function FloatingPortalMenu({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open, anchor, estimatedHeight, minWidth, onClose]);
+  }, [open, anchor, estimatedHeight, minWidth, maxWidth, onClose]);
 
   if (!open || !menuStyle) return null;
 

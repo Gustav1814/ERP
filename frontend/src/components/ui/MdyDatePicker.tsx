@@ -4,6 +4,7 @@ import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { computeFloatingMenuRect } from '@/src/lib/floatingMenuPosition';
 import { FLOATING_MENU_Z_INDEX } from '@/src/components/ui/FloatingPortalMenu';
+import { ThemedSelect } from '@/src/components/ui';
 import {
   dateToIsoLocal,
   formatIsoAsMdy,
@@ -258,8 +259,9 @@ export function MdyDatePicker({
                 </button>
 
                 <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-                  <select
-                    className="mdy-datepicker-select min-w-0 flex-1"
+                  <ThemedSelect
+                    wrapperClassName="min-w-0 flex-1"
+                    className="h-8 min-h-8 rounded-lg px-2 text-xs"
                     value={viewMonthIndex}
                     aria-label="Month"
                     onChange={(event) => setViewMonthIndex(Number.parseInt(event.target.value, 10))}
@@ -272,9 +274,10 @@ export function MdyDatePicker({
                         </option>
                       );
                     })}
-                  </select>
-                  <select
-                    className="mdy-datepicker-select mdy-datepicker-select--year shrink-0"
+                  </ThemedSelect>
+                  <ThemedSelect
+                    wrapperClassName="w-[5.25rem] shrink-0"
+                    className="h-8 min-h-8 rounded-lg px-2 text-xs"
                     value={viewYear}
                     aria-label="Year"
                     onChange={(event) => setViewYear(Number.parseInt(event.target.value, 10))}
@@ -284,7 +287,7 @@ export function MdyDatePicker({
                         {year}
                       </option>
                     ))}
-                  </select>
+                  </ThemedSelect>
                 </div>
 
                 <button
