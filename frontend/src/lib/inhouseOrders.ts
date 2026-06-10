@@ -43,7 +43,10 @@ function statusMatchesStage(service: InhouseService, stage: InhouseStage, actual
   if (!actual) return false;
   const expected = inhouseStatusFor(service, stage);
   if (expected && actual === expected) return true;
-  if (stage === 'scheduled' && actual === (`${service}_pending` as ErpOrderStatus)) return true;
+  if (stage === 'scheduled') {
+    if (actual === (`${service}_pending` as ErpOrderStatus)) return true;
+    if (actual === (`${service}_scheduled` as ErpOrderStatus)) return true;
+  }
   return false;
 }
 
