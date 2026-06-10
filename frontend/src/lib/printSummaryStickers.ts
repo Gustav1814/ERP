@@ -173,8 +173,9 @@ function stickerDtpErrorMessage(
   }
   if (reason === 'no_printer_found') {
     return (
-      'DTPWeb did not find the DP23 printer. Connect it, set it as the Windows default printer, ' +
-      'then run erpDtpPrinterCheck() in the browser console.'
+      'DTPWeb is running on this PC but did not find the DP23 printer.\n\n' +
+      'Confirm the printer is on, connected by USB or Bluetooth, and set as the Windows default printer.\n\n' +
+      'Open DevTools (F12) → Console and run: erpDtpPrinterCheck()'
     );
   }
   if (reason.startsWith('label_failed')) {
@@ -192,7 +193,7 @@ async function printViaDtpWebBitmapFallback(
   api: ReturnType<typeof getDtpWebApi>,
   orderIds: string[],
 ): Promise<{ ok: boolean; printed: number; error?: string }> {
-  const resolved = await resolveLabelPrinter(api);
+  const resolved = await resolveLabelPrinter(api, { assistantVerified: true });
   if (!resolved.printer) {
     return { ok: false, printed: 0, error: resolved.error ?? 'no_printer_found' };
   }
@@ -232,8 +233,8 @@ export async function printSummaryTableStickers(
   const api = await resolveWorkingDtpWebApi();
   if (!api) {
     const preview = window.confirm(
-      'DP23 print assistant (dtpweb.exe) is not running on this PC.\n\n' +
-        'Install DP23-PrnInst on the Windows laptop that prints, then try again.\n\n' +
+      'The browser could not reach DTPWeb (dtpweb.exe) on this PC.\n\n' +
+        'The DP23 USB/Bluetooth connection alone is not enough — install or start the DP23-PrnInst print assistant, then try again.\n\n' +
         'Open a browser print preview now to check label layout? (Does not send to the DP23.)',
     );
     if (preview) {
@@ -248,7 +249,7 @@ export async function printSummaryTableStickers(
     return;
   }
 
-  const vectorResult = await printOrderIdsViaDtpWeb(api, [orderId]);
+  const vectorResult = await printOrderIdsViaDtpWeb(api, [orderId], { assistantVerified: true });
   if (vectorResult.ok) {
     return;
   }

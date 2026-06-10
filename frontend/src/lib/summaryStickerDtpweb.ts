@@ -18,15 +18,16 @@ const LABEL_GAP_LENGTH_MM = 3;
 const LABEL_PRINTER_RE =
   /netum|detong|de[\s-]?tong|label|dp[\s-]?23|ylf23|thermal|barcode|sticker|qr|zebra|gprinter|xprinter|weida|wei da/i;
 
-/** Shown when the local DP23 / DTPWeb bridge is missing (install on the Windows PC that prints). */
+/** Shown when the browser cannot reach the local DTPWeb bridge (dtpweb.exe on this PC). */
 export const DP23_STICKER_SETUP_MESSAGE =
-  'Sticker printing uses the DP23 print assistant on this Windows laptop (not the ERP server).\n\n' +
-  '1. Install DP23-PrnInst (includes dtpweb.exe under C:\\Program Files (x86)\\DeTong\\DP23).\n' +
-  '2. Connect the DP23 by USB or Bluetooth and turn it on.\n' +
-  '3. Load 48×24 mm gap labels.\n' +
-  '4. Set the DP23 as the Windows default printer.\n' +
+  'The DP23 may be connected, but the browser could not reach the DTPWeb print assistant on this PC.\n\n' +
+  'ERP prints through dtpweb.exe (local software), not through USB/Bluetooth directly.\n\n' +
+  '1. Install DP23-PrnInst if missing (dtpweb.exe under C:\\Program Files (x86)\\DeTong\\DP23).\n' +
+  '2. Start the DeTong / DTPWeb print assistant (check the Windows system tray).\n' +
+  '3. Connect the DP23 by USB or Bluetooth and turn it on.\n' +
+  '4. Load 48×24 mm gap labels and set the DP23 as the Windows default printer.\n' +
   '5. Hard-refresh ERP and click Print Sticker again.\n\n' +
-  'If it still fails, open DevTools console and run: erpDtpPrinterCheck()';
+  'If it still fails, open DevTools (F12) → Console and run: erpDtpPrinterCheck()';
 
 export type DtpWebPrintResult = {
   ok: boolean;
@@ -486,8 +487,11 @@ export async function printBitmapViaDtpWeb(
 
 export async function resolveLabelPrinter(
   api: DTPWeb,
+  options?: { assistantVerified?: boolean },
 ): Promise<{ printer: LPA_DeviceInfo | null; error?: string }> {
-  const { diagnostic, printerCandidates } = await buildDtpWebPrinterDiagnostic(api);
+  const { diagnostic, printerCandidates } = await buildDtpWebPrinterDiagnostic(api, {
+    assistantAvailable: options?.assistantVerified,
+  });
   logPrinterDiagnostic(diagnostic);
 
   const printers = printerCandidates.map(({ printer }) => printer);
@@ -509,8 +513,10 @@ export async function resolveLabelPrinter(
 
 async function buildDtpWebPrinterDiagnostic(
   api = getDtpWebApi(),
+  options?: { assistantAvailable?: boolean },
 ): Promise<{ diagnostic: DtpWebPrinterDiagnostic; printerCandidates: PrinterCandidate[] }> {
-  const assistantAvailable = await probeDtpWebAssistant(3000);
+  const assistantAvailable =
+    options?.assistantAvailable ?? (await probeDtpWebAssistant(8000));
   const defaultPrinter = getDefaultPrinterDevice(api);
   const printerCandidates = assistantAvailable ? await getAvailablePrinterCandidates(api) : [];
   const printers = printerCandidates.map(diagnosticPrinter);
@@ -547,12 +553,13 @@ if (typeof window !== 'undefined') {
 export async function printOrderIdsViaDtpWeb(
   api: DTPWeb,
   orderIds: string[],
+  options?: { assistantVerified?: boolean },
 ): Promise<DtpWebPrintResult> {
   if (orderIds.length === 0) {
     return { ok: false, printed: 0, error: 'no_order_ids' };
   }
 
-  const resolved = await resolveLabelPrinter(api);
+  const resolved = await resolveLabelPrinter(api, options);
   if (!resolved.printer) {
     return { ok: false, printed: 0, error: resolved.error ?? 'no_printer_found' };
   }
