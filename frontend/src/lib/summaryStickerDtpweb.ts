@@ -16,7 +16,17 @@ export const LABEL_HEIGHT_MM = 24;
 const LABEL_GAP_LENGTH_MM = 3;
 
 const LABEL_PRINTER_RE =
-  /netum|label|dp[\s-]?23|thermal|barcode|sticker|qr|zebra|gprinter|xprinter|weida|wei da/i;
+  /netum|detong|de[\s-]?tong|label|dp[\s-]?23|ylf23|thermal|barcode|sticker|qr|zebra|gprinter|xprinter|weida|wei da/i;
+
+/** Shown when the local DP23 / DTPWeb bridge is missing (install on the Windows PC that prints). */
+export const DP23_STICKER_SETUP_MESSAGE =
+  'Sticker printing uses the DP23 print assistant on this Windows laptop (not the ERP server).\n\n' +
+  '1. Install DP23-PrnInst (includes dtpweb.exe under C:\\Program Files (x86)\\DeTong\\DP23).\n' +
+  '2. Connect the DP23 by USB or Bluetooth and turn it on.\n' +
+  '3. Load 48×24 mm gap labels.\n' +
+  '4. Set the DP23 as the Windows default printer.\n' +
+  '5. Hard-refresh ERP and click Print Sticker again.\n\n' +
+  'If it still fails, open DevTools console and run: erpDtpPrinterCheck()';
 
 export type DtpWebPrintResult = {
   ok: boolean;
@@ -45,16 +55,16 @@ declare global {
   }
 }
 
-export function getDtpWebApi(): DTPWeb {
-  return DTPWeb.getInstance({ https: true });
+export function getDtpWebApi(https = true): DTPWeb {
+  return DTPWeb.getInstance({ https });
 }
 
-export function probeDtpWebAssistant(timeoutMs = 8000): Promise<boolean> {
+function probeDtpWebAssistantMode(https: boolean, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     const timer = window.setTimeout(() => resolve(false), timeoutMs);
     try {
       DTPWeb.checkServer({
-        https: true,
+        https,
         recheck: true,
         timeout: timeoutMs,
         callback: (resp) => {
@@ -67,6 +77,21 @@ export function probeDtpWebAssistant(timeoutMs = 8000): Promise<boolean> {
       resolve(false);
     }
   });
+}
+
+export function probeDtpWebAssistant(timeoutMs = 8000): Promise<boolean> {
+  return probeDtpWebAssistantMode(true, timeoutMs).then((ok) => ok || probeDtpWebAssistantMode(false, timeoutMs));
+}
+
+/** Prefer HTTPS DTPWeb; fall back to HTTP (some DP23 driver installs). */
+export async function resolveWorkingDtpWebApi(timeoutMs = 5000): Promise<DTPWeb | null> {
+  if (await probeDtpWebAssistantMode(true, timeoutMs)) {
+    return getDtpWebApi(true);
+  }
+  if (await probeDtpWebAssistantMode(false, timeoutMs)) {
+    return getDtpWebApi(false);
+  }
+  return null;
 }
 
 function printerLabel(device: LPA_DeviceInfo): string {
@@ -502,8 +527,9 @@ async function buildDtpWebPrinterDiagnostic(
   return { diagnostic, printerCandidates };
 }
 
-export async function getDtpWebPrinterDiagnostic(api = getDtpWebApi()): Promise<DtpWebPrinterDiagnostic> {
-  return (await buildDtpWebPrinterDiagnostic(api)).diagnostic;
+export async function getDtpWebPrinterDiagnostic(api?: DTPWeb): Promise<DtpWebPrinterDiagnostic> {
+  const resolvedApi = api ?? (await resolveWorkingDtpWebApi()) ?? getDtpWebApi();
+  return (await buildDtpWebPrinterDiagnostic(resolvedApi)).diagnostic;
 }
 
 if (typeof window !== 'undefined') {
@@ -513,7 +539,7 @@ if (typeof window !== 'undefined') {
     return diagnostic;
   };
   window.erpDtpPrintTestLabel = async (orderId = 'ERP-TEST') => {
-    const api = getDtpWebApi();
+    const api = (await resolveWorkingDtpWebApi()) ?? getDtpWebApi();
     return printOrderIdsViaDtpWeb(api, [orderId]);
   };
 }

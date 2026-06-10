@@ -1,13 +1,15 @@
 import QRCode from 'qrcode';
 import {
+  DP23_STICKER_SETUP_MESSAGE,
   getDtpWebApi,
   printBitmapViaDtpWeb,
   printOrderIdsViaDtpWeb,
   resolveLabelPrinter,
+  resolveWorkingDtpWebApi,
 } from '@/src/lib/summaryStickerDtpweb';
 
 /**
- * Physical label size — LabelIT "Basic QR" (48 × 24 mm).
+ * Physical label size — LabelIT "Basic QR" / DP23 48×24 mm gap labels.
  * One rendered bitmap = one label feed through DTPWeb.
  */
 export const SUMMARY_STICKER_WIDTH_MM = 48;
@@ -22,8 +24,8 @@ function mmToPx(mm: number): number {
 
 const STICKER_WIDTH_PX = mmToPx(SUMMARY_STICKER_WIDTH_MM);
 const STICKER_HEIGHT_PX = mmToPx(SUMMARY_STICKER_HEIGHT_MM);
-const QR_WIDTH_PX = mmToPx(18);
-const QR_HEIGHT_PX = mmToPx(12);
+/** Matches LabelIT `printBasicQrLabel` QR box (12×12 mm at x=15, y=2). */
+const QR_SIZE_PX = mmToPx(12);
 
 export function collectSummaryStickerOrderIds(
   deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
@@ -61,7 +63,7 @@ export async function renderStickerBitmap(orderId: string): Promise<string> {
   const qrDataUrl = await QRCode.toDataURL(orderId, {
     errorCorrectionLevel: 'M',
     margin: 0,
-    width: QR_WIDTH_PX,
+    width: QR_SIZE_PX,
     color: { dark: '#000000', light: '#ffffff' },
   });
   const qrImg = await loadImage(qrDataUrl);
@@ -79,7 +81,7 @@ export async function renderStickerBitmap(orderId: string): Promise<string> {
 
   const qrX = mmToPx(15);
   const qrY = mmToPx(2);
-  ctx.drawImage(qrImg, qrX, qrY, QR_WIDTH_PX, QR_HEIGHT_PX);
+  ctx.drawImage(qrImg, qrX, qrY, QR_SIZE_PX, QR_SIZE_PX);
 
   const textY = mmToPx(15);
   const maxTextWidth = STICKER_WIDTH_PX - mmToPx(2);
@@ -103,44 +105,59 @@ export async function renderStickerBitmap(orderId: string): Promise<string> {
   return canvas.toDataURL('image/png');
 }
 
-/**
- * Print the first summary-table order ID directly to the label printer (DTPWeb / Netum).
- * DTPWeb-only; no browser print dialog fallback.
- */
-export async function printSummaryTableStickers(
-  deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
-  simpleSummaryRows: Array<{ order_number: string }>,
-): Promise<void> {
-  const ids = collectSummaryStickerOrderIds(deviceEntries, simpleSummaryRows);
-  if (ids.length === 0) {
-    window.alert('Add at least one order ID in the summary table before printing stickers.');
-    return;
+/** Browser print preview when DP23 / DTPWeb is unavailable (layout test only). */
+export async function printSummaryStickersViaBrowser(orderIds: string[]): Promise<void> {
+  const bitmaps = await Promise.all(orderIds.map((id) => renderStickerBitmap(id)));
+  const w = SUMMARY_STICKER_WIDTH_MM;
+  const h = SUMMARY_STICKER_HEIGHT_MM;
+  const pages = bitmaps
+    .map(
+      (src) =>
+        `<section class="label-page"><img src="${src}" alt="" width="${STICKER_WIDTH_PX}" height="${STICKER_HEIGHT_PX}" /></section>`,
+    )
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html><head><meta charset="utf-8" /><title>ERP stickers</title>
+<style>
+  @page { size: ${w}mm ${h}mm; margin: 0; }
+  html, body { margin: 0; padding: 0; }
+  .label-page {
+    width: ${w}mm;
+    height: ${h}mm;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+  .label-page:last-child { page-break-after: auto; break-after: auto; }
+  img { display: block; width: ${w}mm; height: ${h}mm; }
+</style></head><body>${pages}</body></html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument;
+  const win = iframe.contentWindow;
+  if (!doc || !win) {
+    iframe.remove();
+    throw new Error('Unable to open print preview.');
   }
 
-  const orderId = ids[0];
-  const api = getDtpWebApi();
+  doc.open();
+  doc.write(html);
+  doc.close();
 
-  const resolved = await resolveLabelPrinter(api);
-  if (!resolved.printer) {
-    window.alert(stickerDtpErrorMessage({ printed: 0, error: resolved.error ?? 'no_printer_found' }, 1));
-    return;
-  }
+  await new Promise<void>((resolve) => {
+    const done = () => resolve();
+    iframe.onload = done;
+    window.setTimeout(done, 400);
+  });
 
-  try {
-    const bitmap = await renderStickerBitmap(orderId);
-    if (await printBitmapViaDtpWeb(api, resolved.printer, bitmap)) {
-      return;
-    }
-  } catch {
-    // Try the vector path below before showing an error.
-  }
-
-  const vectorResult = await printOrderIdsViaDtpWeb(api, [orderId]);
-  if (vectorResult.ok) {
-    return;
-  }
-
-  window.alert(stickerDtpErrorMessage(vectorResult, 1));
+  win.focus();
+  win.print();
+  window.setTimeout(() => iframe.remove(), 60_000);
 }
 
 function stickerDtpErrorMessage(
@@ -152,22 +169,100 @@ function stickerDtpErrorMessage(
     return `Printed ${result.printed} of ${total} sticker(s), then stopped (${reason}).`;
   }
   if (reason === 'dtpweb_unavailable') {
-    return (
-      'DTPWeb print assistant is not responding on this laptop. Install/start the Netum/DTPWeb assistant on the same Windows laptop that is opening ERP; installing it on the ERP server does not expose printers to the browser.'
-    );
+    return DP23_STICKER_SETUP_MESSAGE;
   }
   if (reason === 'no_printer_found') {
     return (
-      'DTPWeb did not return any printers. Connect the Netum printer, install/start the DTPWeb assistant, and set the printer as the Windows default printer.'
+      'DTPWeb did not find the DP23 printer. Connect it, set it as the Windows default printer, ' +
+      'then run erpDtpPrinterCheck() in the browser console.'
     );
   }
   if (reason.startsWith('label_failed')) {
     const id = reason.split(':')[1] ?? '';
-    return `DTPWeb could not print sticker${id ? ` for ${id}` : ''}. Confirm the Netum printer is online and visible in the DTPWeb assistant.`;
+    return `DTPWeb could not print sticker${id ? ` for ${id}` : ''}. Confirm 48×24 mm gap labels are loaded and the DP23 is online.`;
   }
   if (reason.startsWith('printer_open_failed')) {
     const name = reason.split(':')[1] ?? '';
     return `DTPWeb could not open printer${name ? ` "${name}"` : ''}. Check it is online and not busy, then try again.`;
   }
   return `DTPWeb could not print sticker (${reason}).`;
+}
+
+async function printViaDtpWebBitmapFallback(
+  api: ReturnType<typeof getDtpWebApi>,
+  orderIds: string[],
+): Promise<{ ok: boolean; printed: number; error?: string }> {
+  const resolved = await resolveLabelPrinter(api);
+  if (!resolved.printer) {
+    return { ok: false, printed: 0, error: resolved.error ?? 'no_printer_found' };
+  }
+
+  let printed = 0;
+  for (const orderId of orderIds) {
+    try {
+      const bitmap = await renderStickerBitmap(orderId);
+      if (!(await printBitmapViaDtpWeb(api, resolved.printer, bitmap))) {
+        return { ok: false, printed, error: `label_failed:${orderId}` };
+      }
+      printed += 1;
+    } catch {
+      return { ok: false, printed, error: `label_failed:${orderId}` };
+    }
+  }
+
+  return { ok: true, printed };
+}
+
+/**
+ * Print every summary-table order ID to the DP23 via DTPWeb (from DP23-PrnInst / dtpweb.exe).
+ * Printing runs on the Windows laptop that opens ERP — not on the ERP server.
+ */
+export async function printSummaryTableStickers(
+  deviceEntries: Array<{ summaries: Array<{ order_id: string }> }>,
+  simpleSummaryRows: Array<{ order_number: string }>,
+): Promise<void> {
+  const ids = collectSummaryStickerOrderIds(deviceEntries, simpleSummaryRows);
+  if (ids.length === 0) {
+    window.alert('Add at least one order ID in the summary table before printing stickers.');
+    return;
+  }
+
+  const api = await resolveWorkingDtpWebApi();
+  if (!api) {
+    const preview = window.confirm(
+      'DP23 print assistant (dtpweb.exe) is not running on this PC.\n\n' +
+        'Install DP23-PrnInst on the Windows laptop that prints, then try again.\n\n' +
+        'Open a browser print preview now to check label layout? (Does not send to the DP23.)',
+    );
+    if (preview) {
+      try {
+        await printSummaryStickersViaBrowser(ids);
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : 'Unable to open print preview.');
+      }
+    } else {
+      window.alert(DP23_STICKER_SETUP_MESSAGE);
+    }
+    return;
+  }
+
+  const vectorResult = await printOrderIdsViaDtpWeb(api, ids);
+  if (vectorResult.ok) {
+    return;
+  }
+
+  const bitmapResult = await printViaDtpWebBitmapFallback(api, ids.slice(vectorResult.printed));
+  if (bitmapResult.ok) {
+    return;
+  }
+
+  window.alert(
+    stickerDtpErrorMessage(
+      {
+        printed: vectorResult.printed + bitmapResult.printed,
+        error: bitmapResult.error ?? vectorResult.error,
+      },
+      ids.length,
+    ),
+  );
 }
