@@ -47,9 +47,11 @@ final class ErpOrderDetailEditPermissions
         ],
         self::SUMMARY_TABLE_EDIT => [
             'lock_summary_table',
+            'summary_row_baselines',
         ],
         'orders.detail.summary.edit' => [
             'lock_summary_table',
+            'summary_row_baselines',
         ],
         'orders.detail.pickup.edit' => [
             'pickup_address_id',
