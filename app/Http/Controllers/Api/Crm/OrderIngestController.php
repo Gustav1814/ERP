@@ -2989,6 +2989,10 @@ class OrderIngestController extends Controller
         array $baselines,
         array $summaryFields,
     ): array {
+        if ($incomingDevices === []) {
+            return [];
+        }
+
         $existingNormalized = [];
         foreach ($existingDevices as $index => $device) {
             if (! is_array($device)) {
@@ -3081,8 +3085,12 @@ class OrderIngestController extends Controller
      */
     private function mergeSimpleSummaryRows(array $existingRows, array $incomingRows, array $baselines): array
     {
-        $existingNormalized = $this->normalizeSimpleSummaryRows($existingRows);
         $incomingNormalized = $this->normalizeSimpleSummaryRows($incomingRows);
+        if ($incomingNormalized === []) {
+            return [];
+        }
+
+        $existingNormalized = $this->normalizeSimpleSummaryRows($existingRows);
 
         $incomingByKey = [];
         foreach ($incomingNormalized as $row) {

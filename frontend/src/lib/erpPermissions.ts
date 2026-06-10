@@ -110,6 +110,22 @@ export function isSuperAdminRole(roles: string[]): boolean {
 
 /** True when the signed-in user has the Super Admin role (may edit locked order-detail content). */
 export function readStoredIsSuperAdmin(): boolean {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(AUTH_ME_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { is_super_admin?: unknown };
+        if (parsed?.is_super_admin === true) {
+          return true;
+        }
+      }
+    } catch {
+      // fall through to role check
+    }
+  }
+  if (readStoredPermissions().includes(ERP_NAV_PERMISSIONS.ordersEdit)) {
+    return true;
+  }
   return isSuperAdminRole(readStoredRoles());
 }
 

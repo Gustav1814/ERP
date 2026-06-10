@@ -55,6 +55,7 @@ class AdminAuthController extends Controller
             'email' => strtolower((string) $user->email),
             'roles' => $roles,
             'permissions' => $permissions,
+            'is_super_admin' => $isSuperAdmin,
             'must_change_password' => (bool) ($user->must_change_password ?? false),
         ]);
     }

@@ -670,6 +670,7 @@ export default function App() {
       email: accountEmail,
       roles: Array.isArray(payload?.roles) ? payload.roles : [],
       permissions: Array.isArray(payload?.permissions) ? payload.permissions : [],
+      is_super_admin: !!payload?.is_super_admin,
       must_change_password: !!payload?.must_change_password,
     };
     setAuthMe(meData);

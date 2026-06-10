@@ -1103,6 +1103,9 @@ export function OrderInventoryDetailPanel({
   ): InventoryDeviceEntry[] => {
     if (simpleRows.length > 0) return [];
     const existing = Array.isArray(detail.devices) ? detail.devices : [];
+    if (existing.length === 0 && Array.isArray(detail.devices)) {
+      return [];
+    }
     if (existing.length > 0) {
       return regroupPersistedDeviceRows(existing, sourceOrderId);
     }
@@ -1745,6 +1748,7 @@ export function OrderInventoryDetailPanel({
   const confirmClearSummaryTable = () => {
     setClearTableConfirmOpen(false);
     summaryTableDirtyRef.current = true;
+    summaryRowBaselinesRef.current = {};
     setSummaryTableDirty(true);
     setDeviceEntries([]);
     setSimpleSummaryRows([]);
@@ -5891,7 +5895,7 @@ export function OrderInventoryDetailPanel({
       <div className="glass-card p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <p className="label-mono">Rough weight estimate</p>
+            <p className="label-mono">Summary Table</p>
             {roughSummaryLocked ? (
               <ErpCardActivityLog
                 variant="milestone"
@@ -6308,7 +6312,7 @@ export function OrderInventoryDetailPanel({
       <div className="glass-card glass-card--scrollable-table overflow-visible p-6">
         <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <p className="label-mono">Summary Table</p>
+            <p className="label-mono">Serialization Table</p>
             {summaryTableArrowScrollEnabled ? (
               <p className="mt-1 text-[11px] text-muted">
                 {isMarketplaceView
