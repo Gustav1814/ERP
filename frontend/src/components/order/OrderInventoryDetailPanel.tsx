@@ -49,6 +49,7 @@ import {
   canSelectInhouseServiceStatus,
   inhouseServiceStatusLocked,
   inhouseServiceStatusSelectionError,
+  isItadSerializationCompletedBlocked,
   normalizeInhouseStatusForSelect,
 } from '@/src/lib/inhouseServiceStatus';
 import {
@@ -1284,6 +1285,7 @@ export function OrderInventoryDetailPanel({
   const [servicesLockError, setServicesLockError] = useState('');
   const [savingInhouseStatusTrack, setSavingInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
   const [inhouseStatusSaveError, setInhouseStatusSaveError] = useState('');
+  const [inhouseStatusAlert, setInhouseStatusAlert] = useState<string | null>(null);
   const [inhouseMenuAnchor, setInhouseMenuAnchor] = useState<{
     track: InhouseStatusTrack;
     el: HTMLElement;
@@ -1428,6 +1430,7 @@ export function OrderInventoryDetailPanel({
   const [isSavingSummaryLock, setIsSavingSummaryLock] = useState(false);
   const [roughLockConfirmOpen, setRoughLockConfirmOpen] = useState(false);
   const [inboundCompleteConfirmOpen, setInboundCompleteConfirmOpen] = useState(false);
+  const [roughRequiredForSortingOpen, setRoughRequiredForSortingOpen] = useState(false);
   const [isSavingRoughLock, setIsSavingRoughLock] = useState(false);
   const [isSavingRoughTable, setIsSavingRoughTable] = useState(false);
   const [roughLockError, setRoughLockError] = useState('');
@@ -3067,6 +3070,11 @@ export function OrderInventoryDetailPanel({
         setInboundStageAlert('Lock services above to enable rough weight entry.');
         return;
       }
+      if (!roughSummaryLocked) {
+        setInboundStageAlert(null);
+        setRoughRequiredForSortingOpen(true);
+        return;
+      }
       setInboundCompleteConfirmOpen(true);
       return;
     }
@@ -3076,6 +3084,11 @@ export function OrderInventoryDetailPanel({
 
   const confirmInboundSortingComplete = async () => {
     setInboundCompleteConfirmOpen(false);
+    if (!roughSummaryLocked) {
+      setInboundStageAlert(null);
+      setRoughRequiredForSortingOpen(true);
+      return;
+    }
     await saveInboundAssetProcessingStatus('serialization_completed');
   };
 
@@ -3119,9 +3132,16 @@ export function OrderInventoryDetailPanel({
       setInhouseStatusSaveError('You do not have permission to update this status.');
       return;
     }
-    const sequenceError = inhouseServiceStatusSelectionError(status, current);
+    const sequenceError = inhouseServiceStatusSelectionError(status, current, {
+      track,
+      summaryTableLocked,
+    });
     if (sequenceError) {
-      setInhouseStatusSaveError(sequenceError);
+      if (isItadSerializationCompletedBlocked(track, status, summaryTableLocked)) {
+        setInhouseStatusAlert(sequenceError);
+      } else {
+        setInhouseStatusSaveError(sequenceError);
+      }
       return;
     }
     if (!(await confirmAction(confirmUpdateRecord('ITAD processing status')))) return;
@@ -5708,8 +5728,8 @@ export function OrderInventoryDetailPanel({
         ) : !serializationCompleted ? (
           <div className="mt-4 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-amber">
             {inboundIsSummaryOnly
-              ? 'Mark sorting complete from the inbound stage above when ready. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
-              : 'Mark sorting complete from the inbound stage above when ready. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
+              ? 'Lock rough weight below before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
+              : 'Lock rough weight before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
           </div>
         ) : null}
 
@@ -5799,6 +5819,11 @@ export function OrderInventoryDetailPanel({
                         {options.map((option) => {
                           const isSelected = option.value === selectedValue;
                           const optionBlocked =
+                            isItadSerializationCompletedBlocked(
+                              row.key,
+                              option.value,
+                              summaryTableLocked,
+                            ) ||
                             !canSelectInhouseServiceStatus(option.value, row.status) ||
                             !canUpdateStatus(storedPermissions, option.value);
                           return (
@@ -5810,7 +5835,10 @@ export function OrderInventoryDetailPanel({
                               disabled={optionBlocked || isSelected}
                               title={
                                 optionBlocked
-                                  ? (inhouseServiceStatusSelectionError(option.value, row.status) ?? undefined)
+                                  ? (inhouseServiceStatusSelectionError(option.value, row.status, {
+                                      track: row.key,
+                                      summaryTableLocked,
+                                    }) ?? undefined)
                                   : undefined
                               }
                               onClick={() => {
@@ -5874,7 +5902,8 @@ export function OrderInventoryDetailPanel({
               />
             ) : (
               <p className="mt-1 text-[12px] text-muted">
-                  Enter device lines and save. Lock rough weight when the estimate is final.
+                Enter device lines and save. Lock rough weight here before marking sorting complete from the inbound
+                stage above.
               </p>
             )}
             {showPushToMarketplace ? (
@@ -7821,6 +7850,29 @@ export function OrderInventoryDetailPanel({
           </div>
         </ModalFrame>
       ) : null}
+      {inhouseStatusAlert ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="inhouse-status-alert-title">
+            <p id="inhouse-status-alert-title" className="text-base font-semibold text-primary">
+              Cannot update ITAD status
+            </p>
+            <p className="mt-2 text-sm text-secondary">{inhouseStatusAlert}</p>
+            <div className="mt-6 flex justify-end">
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => setInhouseStatusAlert(null)}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
       {inboundStageAlert ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"
@@ -7844,6 +7896,31 @@ export function OrderInventoryDetailPanel({
           </div>
         </ModalFrameSplit>
       ) : null}
+      {roughRequiredForSortingOpen ? (
+        <ModalFrameSplit
+          backdropZClass="z-[55]"
+          shellZClass="z-[56]"
+          panelClassName="max-w-md p-6 shadow-xl"
+        >
+          <div role="alertdialog" aria-labelledby="rough-required-sorting-title">
+            <p id="rough-required-sorting-title" className="text-base font-semibold text-primary">
+              Lock rough weight first
+            </p>
+            <p className="mt-2 text-sm text-secondary">
+              Rough Weight Estimate must be locked before this order can move to Sorting Complete.
+            </p>
+            <div className="mt-6 flex justify-end">
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => setRoughRequiredForSortingOpen(false)}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </ModalFrameSplit>
+      ) : null}
       {inboundCompleteConfirmOpen ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"
@@ -7860,7 +7937,8 @@ export function OrderInventoryDetailPanel({
             </p>
             <div id="inbound-complete-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
               <p>
-                The order will move to <span className="font-semibold text-primary">Sorting Complete</span>.
+                The order will move to <span className="font-semibold text-primary">Sorting Complete</span>. Rough weight
+                must already be locked before this action.
               </p>
               <p>
                 The summary table is not changed by this action. Lock the summary table when it is ready for ITAD

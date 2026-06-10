@@ -410,6 +410,11 @@ class OrderIngestController extends Controller
             return $statusPermissionError;
         }
 
+        $sortingCompleteError = $this->enforceSortingCompleteRoughWeightLocked($order, $data);
+        if ($sortingCompleteError !== null) {
+            return $sortingCompleteError;
+        }
+
         $pickupDigitsError = $this->validateErpOptionalPickupPlainNumberInputs($request);
         if ($pickupDigitsError !== null) {
             return $pickupDigitsError;
@@ -513,6 +518,20 @@ class OrderIngestController extends Controller
                     'status' => 'error',
                     'message' => 'Add at least one complete summary table row before locking.',
                 ], 422);
+            }
+        }
+        if (array_key_exists('current_statuses', $data) && is_array($data['current_statuses'])) {
+            $requestedItad = trim((string) ($data['current_statuses'][ErpOrderStatusService::TRACK_ITAD_SERIALIZATION] ?? ''));
+            if ($requestedItad === ErpOrderStatus::ItadSerializationCompleted->value && empty($data['lock_summary_table'])) {
+                $existingInventoryDetailForItad = (array) data_get($order->crm_payload_json, 'inventory_detail', []);
+                $summaryLockForItad = $this->normalizeSummaryTableLock((array) ($existingInventoryDetailForItad['summary_table_lock'] ?? []));
+                $summaryLockedForItad = trim((string) ($summaryLockForItad['locked_at'] ?? '')) !== '';
+                if (! $summaryLockedForItad) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Lock the summary table before marking ITAD Serialization completed.',
+                    ], 422);
+                }
             }
         }
         DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockRoughSummary, $lockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin) {
@@ -2054,6 +2073,84 @@ class OrderIngestController extends Controller
             str_starts_with($status, 'itad_serialization_') => 'itad.serialization.update',
             default => null,
         };
+    }
+
+    /**
+     * Sorting Complete requires rough weight to be locked first.
+     */
+    private function enforceSortingCompleteRoughWeightLocked(ErpOrder $order, array $data): ?\Illuminate\Http\JsonResponse
+    {
+        $existing = $this->collectWorkflowStatusKeys($order);
+        $incoming = $this->collectIncomingWorkflowStatusKeys($data);
+
+        if (! isset($incoming['serialization_completed']) || isset($existing['serialization_completed'])) {
+            return null;
+        }
+
+        $roughSummary = $this->normalizeRoughSummary(
+            (array) data_get($order->crm_payload_json, 'inventory_detail.rough_summary', []),
+        );
+        if (trim((string) ($roughSummary['locked_at'] ?? '')) !== '') {
+            return null;
+        }
+
+        return response()->json([
+            'status' => 'error',
+            'message' => 'Rough Weight Estimate must be locked before this order can move to Sorting Complete.',
+        ], 422);
+    }
+
+    /** @return array<string, true> */
+    private function collectWorkflowStatusKeys(ErpOrder $order): array
+    {
+        $existing = [];
+        if (is_array($order->current_statuses)) {
+            foreach ($order->current_statuses as $v) {
+                if (is_string($v) && $v !== '') {
+                    $existing[$v] = true;
+                }
+            }
+        }
+        if (is_array($order->statuses)) {
+            foreach ($order->statuses as $v) {
+                if (is_string($v) && $v !== '') {
+                    $existing[$v] = true;
+                }
+            }
+        }
+        if ($order->status) {
+            $cur = $order->status instanceof ErpOrderStatus ? $order->status->value : (string) $order->status;
+            if ($cur !== '') {
+                $existing[$cur] = true;
+            }
+        }
+
+        return $existing;
+    }
+
+    /** @return array<string, true> */
+    private function collectIncomingWorkflowStatusKeys(array $data): array
+    {
+        $incoming = [];
+        if (array_key_exists('current_statuses', $data) && is_array($data['current_statuses'])) {
+            foreach ($data['current_statuses'] as $v) {
+                if (is_string($v) && $v !== '') {
+                    $incoming[$v] = true;
+                }
+            }
+        }
+        if (array_key_exists('statuses', $data) && is_array($data['statuses'])) {
+            foreach ($data['statuses'] as $v) {
+                if (is_string($v) && $v !== '') {
+                    $incoming[$v] = true;
+                }
+            }
+        }
+        if (array_key_exists('status', $data) && is_string($data['status'] ?? null) && $data['status'] !== '') {
+            $incoming[$data['status']] = true;
+        }
+
+        return $incoming;
     }
 
     /**
