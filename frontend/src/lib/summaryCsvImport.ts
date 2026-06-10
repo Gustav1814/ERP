@@ -415,14 +415,12 @@ function mapErpRow(
     'assettag',
     'asset tag',
   ]);
-  let orderId = orderIdFromSheet;
   const invNumCol = getCell(columns, headerIndex, ['inventory_number', 'inventory number']);
+  let orderId = orderIdFromSheet;
   if (!orderId && invNumCol && !/^\d+$/.test(invNumCol)) {
     orderId = invNumCol;
   }
-  if (!orderId) {
-    orderId = fallbackOrderId;
-  }
+  orderId = resolveImportOrderId(orderId, invNumCol, fallbackOrderId);
 
   return {
     inventory_type: inventoryType,
@@ -529,6 +527,43 @@ export function parseSummaryCsvImport(text: string, fallbackOrderId: string): Su
 }
 
 /** Base order id prefix for a summary line (e.g. HB058041-3 → HB058041). */
+/**
+ * Stable order_id for CSV import rows. Bare source IDs and suffix-only values (-1, 2)
+ * become HBxxxx-N so multiple lines do not collapse to one row on import.
+ */
+export function resolveImportOrderId(
+  rawOrderId: string,
+  inventoryNumber: string,
+  sourceOrderId: string,
+): string {
+  const src = String(sourceOrderId ?? '').trim();
+  const invNum = String(inventoryNumber ?? '').trim();
+  let orderId = String(rawOrderId ?? '').trim();
+
+  if (!orderId && invNum && /^\d+$/.test(invNum) && src) {
+    return `${src}-${invNum}`;
+  }
+  if (!orderId) {
+    return src;
+  }
+
+  if (src) {
+    const orderLower = orderId.toLowerCase();
+    const srcLower = src.toLowerCase();
+    if (orderLower === srcLower && invNum && /^\d+$/.test(invNum)) {
+      return `${src}-${invNum}`;
+    }
+    if (/^-?\d+$/.test(orderId)) {
+      const suffix = orderId.replace(/\D/g, '');
+      if (suffix) {
+        return `${src}-${suffix}`;
+      }
+    }
+  }
+
+  return orderId;
+}
+
 export function extractSummaryOrderIdPrefix(orderId: string, sourceOrderId: string): string {
   const raw = String(orderId ?? '').trim();
   const src = String(sourceOrderId ?? '').trim();

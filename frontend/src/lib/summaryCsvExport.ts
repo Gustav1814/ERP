@@ -128,7 +128,9 @@ export function summaryCsvRowsToErpCsv(rows: SummaryCsvImportRow[]): string {
 
   const lines = [
     [...SUMMARY_CSV_ERP_HEADERS].map(csvEscapeCell).join(','),
-    ...rows.map((row) => summaryCsvImportRowToErpCells(row).map(csvEscapeCell).join(',')),
+    ...rows.map((row, index) =>
+      summaryCsvImportRowToErpCells(row, String(index + 1)).map(csvEscapeCell).join(','),
+    ),
   ];
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }

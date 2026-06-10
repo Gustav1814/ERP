@@ -305,6 +305,7 @@ class OrderIngestController extends Controller
                 'complete_serialization' => ['nullable', 'boolean'],
                 'lock_rough_summary' => ['nullable', 'boolean'],
                 'lock_summary_table' => ['nullable', 'boolean'],
+                'summary_row_baselines' => ['nullable', 'array'],
                 'devices' => ['nullable', 'array'],
                 'devices.*.order_seq' => ['nullable', 'string'],
                 'devices.*.category' => ['nullable', 'string'],
@@ -514,20 +515,6 @@ class OrderIngestController extends Controller
                 ], 422);
             }
         }
-        if (array_key_exists('current_statuses', $data) && is_array($data['current_statuses'])) {
-            $requestedItad = trim((string) ($data['current_statuses'][ErpOrderStatusService::TRACK_ITAD_SERIALIZATION] ?? ''));
-            if ($requestedItad === ErpOrderStatus::ItadSerializationCompleted->value && empty($data['lock_summary_table'])) {
-                $existingInventoryDetailForItad = (array) data_get($order->crm_payload_json, 'inventory_detail', []);
-                $summaryLockForItad = $this->normalizeSummaryTableLock((array) ($existingInventoryDetailForItad['summary_table_lock'] ?? []));
-                $summaryLockedForItad = trim((string) ($summaryLockForItad['locked_at'] ?? '')) !== '';
-                if (! $summaryLockedForItad) {
-                    return response()->json([
-                        'status' => 'error',
-                        'message' => 'Lock the summary table before marking ITAD Serialization completed.',
-                    ], 422);
-                }
-            }
-        }
         DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockRoughSummary, $lockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin) {
             if ($completeSerialization) {
                 $data['current_statuses'] = array_merge(
@@ -601,26 +588,22 @@ class OrderIngestController extends Controller
                 $incomingDevices = (array) ($incomingInventoryDetail['devices'] ?? []);
                 $normalizedDevices = [];
                 if (array_key_exists('devices', $incomingInventoryDetail)) {
+                    $incomingNormalizedDevices = [];
                     foreach ($incomingDevices as $index => $device) {
-                        if (! is_array($device)) {
-                            continue;
+                        $normalizedDevice = $this->normalizeSummaryDeviceRow($device, $index, $summaryFields);
+                        if ($normalizedDevice !== null) {
+                            $incomingNormalizedDevices[] = $normalizedDevice;
                         }
-                        $incomingDeviceSummary = (array) ($device['summary'] ?? []);
-                        $normalizedDeviceSummary = $this->normalizeInventorySummary([], $incomingDeviceSummary, $summaryFields);
-                        $inventoryType = trim((string) ($device['inventory_type'] ?? $normalizedDeviceSummary['device_type'] ?? ''));
-                        $inventoryNumber = trim((string) ($device['inventory_number'] ?? ''));
-                        if ($inventoryType === '' && $inventoryNumber === '' && $normalizedDeviceSummary['order_id'] === '' && $normalizedDeviceSummary['serial_number'] === '') {
-                            continue;
-                        }
-                        $normalizedDeviceSummary['device_type'] = $normalizedDeviceSummary['device_type'] !== ''
-                            ? $normalizedDeviceSummary['device_type']
-                            : $inventoryType;
-                        $normalizedDevices[] = [
-                            'inventory_type' => $inventoryType,
-                            'inventory_number' => $inventoryNumber !== '' ? $inventoryNumber : (string) ($index + 1),
-                            'summary' => $normalizedDeviceSummary,
-                        ];
                     }
+                    $summaryRowBaselines = is_array($data['summary_row_baselines'] ?? null)
+                        ? (array) $data['summary_row_baselines']
+                        : [];
+                    $normalizedDevices = $this->mergeSummaryTableDevices(
+                        $existingDevices,
+                        $incomingNormalizedDevices,
+                        $summaryRowBaselines,
+                        $summaryFields,
+                    );
                 } else {
                     foreach ($existingDevices as $index => $device) {
                         if (! is_array($device)) {
@@ -643,6 +626,13 @@ class OrderIngestController extends Controller
                         ];
                     }
                 }
+                if ($normalizedDevices === [] && array_key_exists('devices', $incomingInventoryDetail)) {
+                    $normalizedSummary = $this->normalizeInventorySummary(
+                        [],
+                        (array) ($incomingInventoryDetail['summary'] ?? []),
+                        $summaryFields,
+                    );
+                }
                 $legacySummaryHasInventorySignal = $normalizedSummary['device_type'] !== ''
                     || $normalizedSummary['serial_number'] !== '';
                 if ($normalizedDevices === [] && ! array_key_exists('devices', $incomingInventoryDetail) && $legacySummaryHasInventorySignal) {
@@ -654,7 +644,11 @@ class OrderIngestController extends Controller
                 }
 
                 $normalizedSimpleSummary = array_key_exists('simple_summary', $incomingInventoryDetail)
-                    ? $this->normalizeSimpleSummaryRows((array) ($incomingInventoryDetail['simple_summary'] ?? []))
+                    ? $this->mergeSimpleSummaryRows(
+                        (array) ($existingInventoryDetail['simple_summary'] ?? []),
+                        $this->normalizeSimpleSummaryRows((array) ($incomingInventoryDetail['simple_summary'] ?? [])),
+                        is_array($data['summary_row_baselines'] ?? null) ? (array) $data['summary_row_baselines'] : [],
+                    )
                     : (array) ($existingInventoryDetail['simple_summary'] ?? []);
                 $summaryLayout = array_key_exists('summary_layout', $incomingInventoryDetail)
                     ? trim((string) ($incomingInventoryDetail['summary_layout'] ?? ''))
@@ -715,6 +709,12 @@ class OrderIngestController extends Controller
                 'summary_layout' => $summaryLayout,
                 'rough_summary' => $normalizedRoughSummary,
                 'summary_table_lock' => $summaryTableLock,
+                'summary_table_updated_at' => (
+                    array_key_exists('devices', $incomingInventoryDetail)
+                    || array_key_exists('simple_summary', $incomingInventoryDetail)
+                    || array_key_exists('summary_layout', $incomingInventoryDetail)
+                    || array_key_exists('summary', $incomingInventoryDetail)
+                ) ? now()->toIso8601String() : ($existingInventoryDetail['summary_table_updated_at'] ?? null),
             ]);
             if (($normalizedInventoryDetail['simple_summary'] ?? []) !== []) {
                 $normalizedInventoryDetail['devices'] = [];
@@ -2840,4 +2840,238 @@ class OrderIngestController extends Controller
 
         return $name;
     }
+    private function summaryRowMergeKey(array $summary, int $fallbackIndex = 0): string
+    {
+        $orderId = strtolower(trim((string) ($summary['order_id'] ?? '')));
+        if ($orderId !== '') {
+            return 'order:'.$orderId;
+        }
+        $serial = strtolower(trim((string) ($summary['serial_number'] ?? '')));
+        if ($serial !== '') {
+            return 'serial:'.$serial;
+        }
+
+        return 'idx:'.$fallbackIndex;
+    }
+
+    /**
+     * @return array{inventory_type: string, inventory_number: string, summary: array<string, mixed>}|null
+     */
+    private function normalizeSummaryDeviceRow(mixed $device, int $index, array $summaryFields): ?array
+    {
+        if (! is_array($device)) {
+            return null;
+        }
+        $incomingDeviceSummary = (array) ($device['summary'] ?? []);
+        $normalizedDeviceSummary = $this->normalizeInventorySummary([], $incomingDeviceSummary, $summaryFields);
+        $inventoryType = trim((string) ($device['inventory_type'] ?? $normalizedDeviceSummary['device_type'] ?? ''));
+        $inventoryNumber = trim((string) ($device['inventory_number'] ?? ''));
+        if ($inventoryType === '' && $inventoryNumber === '' && $normalizedDeviceSummary['order_id'] === '' && $normalizedDeviceSummary['serial_number'] === '') {
+            return null;
+        }
+        $normalizedDeviceSummary['device_type'] = $normalizedDeviceSummary['device_type'] !== ''
+            ? $normalizedDeviceSummary['device_type']
+            : $inventoryType;
+
+        return [
+            'inventory_type' => $inventoryType,
+            'inventory_number' => $inventoryNumber !== '' ? $inventoryNumber : (string) ($index + 1),
+            'summary' => $normalizedDeviceSummary,
+        ];
+    }
+
+    /**
+     * @param  array<int, mixed>  $existingDevices
+     * @param  array<int, array{inventory_type: string, inventory_number: string, summary: array<string, mixed>}>  $incomingDevices
+     * @param  array<string, string>  $baselines
+     * @return array<int, array{inventory_type: string, inventory_number: string, summary: array<string, mixed>}>
+     */
+    private function mergeSummaryTableDevices(
+        array $existingDevices,
+        array $incomingDevices,
+        array $baselines,
+        array $summaryFields,
+    ): array {
+        $existingNormalized = [];
+        foreach ($existingDevices as $index => $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $existingDeviceSummary = (array) ($device['summary'] ?? []);
+            $normalizedDeviceSummary = $this->normalizeInventorySummary($existingDeviceSummary, [], $summaryFields);
+            $inventoryType = trim((string) ($device['inventory_type'] ?? $normalizedDeviceSummary['device_type'] ?? ''));
+            $inventoryNumber = trim((string) ($device['inventory_number'] ?? ''));
+            if ($inventoryType === '' && $inventoryNumber === '' && $normalizedDeviceSummary['order_id'] === '' && $normalizedDeviceSummary['serial_number'] === '') {
+                continue;
+            }
+            $normalizedDeviceSummary['device_type'] = $normalizedDeviceSummary['device_type'] !== ''
+                ? $normalizedDeviceSummary['device_type']
+                : $inventoryType;
+            $existingNormalized[] = [
+                'inventory_type' => $inventoryType,
+                'inventory_number' => $inventoryNumber !== '' ? $inventoryNumber : (string) ($index + 1),
+                'summary' => $normalizedDeviceSummary,
+            ];
+        }
+
+        $incomingByKey = [];
+        foreach ($incomingDevices as $index => $device) {
+            $summary = (array) ($device['summary'] ?? []);
+            $key = $this->summaryRowMergeKey($summary, $index);
+            if (str_starts_with($key, 'idx:')) {
+                continue;
+            }
+            $incomingByKey[$key] = $device;
+        }
+
+        $merged = [];
+        $usedIncoming = [];
+
+        foreach ($existingNormalized as $index => $device) {
+            $summary = (array) ($device['summary'] ?? []);
+            $key = $this->summaryRowMergeKey($summary, $index);
+            if ($key !== '' && ! str_starts_with($key, 'idx:') && isset($incomingByKey[$key])) {
+                $incoming = $incomingByKey[$key];
+                $incomingSummary = (array) ($incoming['summary'] ?? []);
+                $baseline = trim((string) ($baselines[$key] ?? ''));
+                $incomingFingerprint = $this->summaryRowContentFingerprint($incomingSummary, $summaryFields);
+                $serverFingerprint = $this->summaryRowContentFingerprint($summary, $summaryFields);
+                if ($baseline !== '' && $incomingFingerprint === $baseline && $serverFingerprint !== $baseline) {
+                    $merged[] = $device;
+                } else {
+                    $merged[] = [
+                        'inventory_type' => trim((string) ($incoming['inventory_type'] ?? '')) !== ''
+                            ? trim((string) $incoming['inventory_type'])
+                            : trim((string) ($device['inventory_type'] ?? '')),
+                        'inventory_number' => trim((string) ($incoming['inventory_number'] ?? '')) !== ''
+                            ? trim((string) $incoming['inventory_number'])
+                            : trim((string) ($device['inventory_number'] ?? '')),
+                        'summary' => $this->normalizeInventorySummary($summary, $incomingSummary, $summaryFields),
+                    ];
+                }
+                $usedIncoming[$key] = true;
+            } else {
+                $baseline = trim((string) ($baselines[$key] ?? ''));
+                $serverFingerprint = $this->summaryRowContentFingerprint($summary, $summaryFields);
+                if ($baseline === '') {
+                    $merged[] = $device;
+                } elseif ($serverFingerprint === $baseline) {
+                    continue;
+                } else {
+                    $merged[] = $device;
+                }
+            }
+        }
+
+        foreach ($incomingDevices as $index => $device) {
+            $summary = (array) ($device['summary'] ?? []);
+            $key = $this->summaryRowMergeKey($summary, $index);
+            if ($key === '' || str_starts_with($key, 'idx:') || ! empty($usedIncoming[$key])) {
+                continue;
+            }
+            $merged[] = $device;
+            $usedIncoming[$key] = true;
+        }
+
+        return $merged;
+    }
+
+  /**
+     * @param  array<int, array<string, string>>  $existingRows
+     * @param  array<int, array<string, string>>  $incomingRows
+     * @param  array<string, string>  $baselines
+     * @return array<int, array<string, string>>
+     */
+    private function mergeSimpleSummaryRows(array $existingRows, array $incomingRows, array $baselines): array
+    {
+        $existingNormalized = $this->normalizeSimpleSummaryRows($existingRows);
+        $incomingNormalized = $this->normalizeSimpleSummaryRows($incomingRows);
+
+        $incomingByKey = [];
+        foreach ($incomingNormalized as $row) {
+            $key = $this->simpleSummaryRowKey($row);
+            if ($key === '|') {
+                continue;
+            }
+            $incomingByKey[$key] = $row;
+        }
+
+        $merged = [];
+        $usedIncoming = [];
+
+        foreach ($existingNormalized as $row) {
+            $key = $this->simpleSummaryRowKey($row);
+            if ($key !== '|' && isset($incomingByKey[$key])) {
+                $incoming = $incomingByKey[$key];
+                $baseline = trim((string) ($baselines[$key] ?? ''));
+                $incomingFingerprint = $this->simpleSummaryRowFingerprint($incoming);
+                $serverFingerprint = $this->simpleSummaryRowFingerprint($row);
+                if ($baseline !== '' && $incomingFingerprint === $baseline && $serverFingerprint !== $baseline) {
+                    $merged[] = $row;
+                } else {
+                    $merged[] = $incoming;
+                }
+                $usedIncoming[$key] = true;
+            } else {
+                $baseline = trim((string) ($baselines[$key] ?? ''));
+                $serverFingerprint = $this->simpleSummaryRowFingerprint($row);
+                if ($baseline === '') {
+                    $merged[] = $row;
+                } elseif ($serverFingerprint === $baseline) {
+                    continue;
+                } else {
+                    $merged[] = $row;
+                }
+            }
+        }
+
+        foreach ($incomingNormalized as $row) {
+            $key = $this->simpleSummaryRowKey($row);
+            if ($key === '|' || ! empty($usedIncoming[$key])) {
+                continue;
+            }
+            $merged[] = $row;
+            $usedIncoming[$key] = true;
+        }
+
+        return $merged;
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     */
+    private function summaryRowContentFingerprint(array $summary, array $summaryFields): string
+    {
+        $payload = [];
+        foreach ($summaryFields as $field) {
+            $payload[$field] = trim((string) ($summary[$field] ?? ''));
+        }
+        $payload['data_wipe_enabled'] = (bool) ($summary['data_wipe_enabled'] ?? false);
+        $payload['data_wipe_calendar'] = (string) ($this->normalizeWipeCalendarDate($summary['data_wipe_calendar'] ?? null) ?? '');
+        ksort($payload);
+
+        return json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param  array<string, string>  $row
+     */
+    private function simpleSummaryRowKey(array $row): string
+    {
+        return strtolower(trim((string) ($row['device_type'] ?? ''))).'|'.strtolower(trim((string) ($row['order_number'] ?? '')));
+    }
+
+    /**
+     * @param  array<string, string>  $row
+     */
+    private function simpleSummaryRowFingerprint(array $row): string
+    {
+        return json_encode([
+            'order_number' => trim((string) ($row['order_number'] ?? '')),
+            'device_type' => trim((string) ($row['device_type'] ?? '')),
+            'count' => trim((string) ($row['count'] ?? '')),
+            'weight_lbs' => trim((string) ($row['weight_lbs'] ?? '')),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
 }

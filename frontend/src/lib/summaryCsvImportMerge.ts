@@ -5,6 +5,7 @@ import {
 
 export type CsvImportConflictStrategy = 'replace' | 'merge-notes' | 'skip';
 
+/** Blank suffix placeholder (`HB047486-`) matches bare id; suffixed lines (`HB047486-1`) stay distinct. */
 export function normalizeSummaryOrderIdKey(id: string): string {
   const t = String(id ?? '').trim().toLowerCase();
   if (!t) return '';

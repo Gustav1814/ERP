@@ -34,6 +34,11 @@ import {
 } from '@/src/lib/summaryCsvImport';
 import { deviceEntriesToErpCsv, downloadSummaryCsv } from '@/src/lib/summaryCsvExport';
 import {
+  buildSimpleSummaryRowBaselines,
+  buildSummaryRowBaselinesFromDevices,
+  buildSummaryRowBaselinesFromEntries,
+} from '@/src/lib/summaryTableConcurrency';
+import {
   collectCsvImportConflicts,
   mergeCsvImportIntoDeviceEntries,
   summarizeCsvImportApply,
@@ -44,7 +49,6 @@ import {
   canSelectInhouseServiceStatus,
   inhouseServiceStatusLocked,
   inhouseServiceStatusSelectionError,
-  isItadSerializationCompletedBlocked,
   normalizeInhouseStatusForSelect,
 } from '@/src/lib/inhouseServiceStatus';
 import {
@@ -1036,6 +1040,8 @@ export function OrderInventoryDetailPanel({
     pictures: normalizeSummaryRowPhotos(summary.pictures),
   });
 
+  const emptySummaryTableStub = (): SummaryFormState => makeSummaryState({}, '', '');
+
   /**
    * Save sends one API row per summary line (`inventory_number` 1..n within each device group).
    * Rebuild the in-memory grouped entries so the inventory snapshot stays aggregated like pre-save.
@@ -1072,7 +1078,7 @@ export function OrderInventoryDetailPanel({
       const summary = makeSummaryState(summaryRaw, sid, inventoryType || summaryType);
       const rowType = (inventoryType || String(summary.device_type ?? '').trim()).trim();
 
-      if (!current || rowType !== current.type || seq !== current.nextExpected) {
+      if (!current || rowType !== current.type) {
         flush();
         current = {
           type: rowType || '—',
@@ -1081,7 +1087,7 @@ export function OrderInventoryDetailPanel({
         };
       } else {
         current.summaries.push(summary);
-        current.nextExpected = seq + 1;
+        current.nextExpected = Math.max(current.nextExpected, seq + 1);
       }
     }
     flush();
@@ -1113,6 +1119,32 @@ export function OrderInventoryDetailPanel({
     }
     return [];
   };
+  const refreshSummaryRowBaselines = (
+    detail: Record<string, unknown>,
+    entries: InventoryDeviceEntry[],
+    simpleRows: SimpleSummaryRow[],
+  ) => {
+    if (simpleRows.length > 0) {
+      summaryRowBaselinesRef.current = buildSimpleSummaryRowBaselines(
+        simpleRows.map((row) => ({
+          order_number: row.order_number,
+          device_type: row.device_type,
+          count: row.count,
+          weight_lbs: row.weight_lbs,
+        })),
+      );
+      return;
+    }
+    const devices = Array.isArray(detail.devices) ? (detail.devices as Array<Record<string, unknown>>) : [];
+    if (devices.length > 0) {
+      summaryRowBaselinesRef.current = buildSummaryRowBaselinesFromDevices(
+        devices.map((device) => ({ summary: (device.summary ?? {}) as Record<string, unknown> })),
+      );
+      return;
+    }
+    summaryRowBaselinesRef.current = buildSummaryRowBaselinesFromEntries(entries);
+  };
+
   const initialSimpleRows = parseInitialSimpleRows(inventoryDetail, String(order.source_order_id ?? ''));
   const initialDeviceEntries = buildDeviceEntriesFromDetail(
     inventoryDetail,
@@ -1252,7 +1284,6 @@ export function OrderInventoryDetailPanel({
   const [servicesLockError, setServicesLockError] = useState('');
   const [savingInhouseStatusTrack, setSavingInhouseStatusTrack] = useState<InhouseStatusTrack | null>(null);
   const [inhouseStatusSaveError, setInhouseStatusSaveError] = useState('');
-  const [inhouseStatusAlert, setInhouseStatusAlert] = useState<string | null>(null);
   const [inhouseMenuAnchor, setInhouseMenuAnchor] = useState<{
     track: InhouseStatusTrack;
     el: HTMLElement;
@@ -1264,6 +1295,8 @@ export function OrderInventoryDetailPanel({
   const inhouseServicesRef = useRef<HTMLDivElement | null>(null);
   const inboundProcessingStatusRef = useRef<HTMLDivElement | null>(null);
   const saveInventoryDetailRequestRef = useRef(0);
+  const summaryTableDirtyRef = useRef(false);
+  const summaryRowBaselinesRef = useRef<Record<string, string>>({});
   const [certificates, setCertificates] = useState<Array<{ name: string; url?: string; path?: string | null }>>(() => {
     const fromPayload = Array.isArray(inventoryDetail.certificates) ? inventoryDetail.certificates : [];
     return normalizeCertificateItems(fromPayload);
@@ -1272,6 +1305,9 @@ export function OrderInventoryDetailPanel({
   const [inventorySaveError, setInventorySaveError] = useState('');
   const [inventorySaveOk, setInventorySaveOk] = useState('');
   const [summaryTableDirty, setSummaryTableDirty] = useState(false);
+  useEffect(() => {
+    summaryTableDirtyRef.current = summaryTableDirty;
+  }, [summaryTableDirty]);
   const [printingSummaryStickers, setPrintingSummaryStickers] = useState(false);
   const [isUploadingCertificates, setIsUploadingCertificates] = useState(false);
 
@@ -1390,7 +1426,6 @@ export function OrderInventoryDetailPanel({
     conflictingOrderIds: string[];
   } | null>(null);
   const [isSavingSummaryLock, setIsSavingSummaryLock] = useState(false);
-  const [roughRequiredForSortingOpen, setRoughRequiredForSortingOpen] = useState(false);
   const [roughLockConfirmOpen, setRoughLockConfirmOpen] = useState(false);
   const [inboundCompleteConfirmOpen, setInboundCompleteConfirmOpen] = useState(false);
   const [isSavingRoughLock, setIsSavingRoughLock] = useState(false);
@@ -1706,6 +1741,7 @@ export function OrderInventoryDetailPanel({
 
   const confirmClearSummaryTable = () => {
     setClearTableConfirmOpen(false);
+    summaryTableDirtyRef.current = true;
     setSummaryTableDirty(true);
     setDeviceEntries([]);
     setSimpleSummaryRows([]);
@@ -2280,16 +2316,17 @@ export function OrderInventoryDetailPanel({
       (entry) => entry.inventory_type.toLowerCase() === inventoryType.toLowerCase(),
     );
     const src = String(order.source_order_id ?? '');
-    const startSuffix = subOrderIdMode === 'auto' ? nextAutoSubOrderSuffix(next) : null;
+    const assignSuffixes = subOrderIdMode === 'auto' || count > 1;
+    const startSuffix = assignSuffixes ? nextAutoSubOrderSuffix(next) : null;
     const generated = Array.from({ length: count }).map((_, i) => {
-      const autoOrderId =
-        subOrderIdMode === 'auto' && startSuffix != null
+      const orderId =
+        assignSuffixes && startSuffix != null
           ? joinSummaryOrderId(src, String(startSuffix + i))
-          : undefined;
+          : joinSummaryOrderId(src, '');
       return makeSummaryState(
         {
           device_type: inventoryType,
-          ...(autoOrderId ? { order_id: autoOrderId } : {}),
+          order_id: orderId,
         },
         src,
         inventoryType,
@@ -2449,14 +2486,17 @@ export function OrderInventoryDetailPanel({
     const detail = (payload.inventory_detail ?? {}) as Record<string, any>;
     const sid = String(order.source_order_id ?? '');
     const simple = parseInitialSimpleRows(detail, sid);
-    setSimpleSummaryRows(simple);
     const entries = buildDeviceEntriesFromDetail(detail, sid, simple);
-    setDeviceEntries(entries);
-    setEditingSimpleRowId(null);
-    setSimpleRowDraft(null);
-    setEditingSummaryRowKey(null);
-    setEditingMarketplacePkRowKey(null);
-    setSummaryTableDirty(false);
+    refreshSummaryRowBaselines(detail as Record<string, unknown>, entries, simple);
+    if (!summaryTableDirtyRef.current) {
+      setSimpleSummaryRows(simple);
+      setDeviceEntries(entries);
+      setEditingSimpleRowId(null);
+      setSimpleRowDraft(null);
+      setEditingSummaryRowKey(null);
+      setEditingMarketplacePkRowKey(null);
+      setSummaryTableDirty(false);
+    }
     if (viewMode === 'marketplace') {
       setMarketplacePkSavedFingerprint(
         marketplacePkFingerprint(
@@ -2811,7 +2851,7 @@ export function OrderInventoryDetailPanel({
 
   const showSortingEntry = servicesSelectionLocked && !isMarketplaceView;
   const showRoughWeightSection = showSortingEntry;
-  /** Summary table can be entered after services/sorting are unlocked; rough lock is only required to complete sorting. */
+  /** Summary table can be entered after services are locked and sorting has started. */
   const showSummaryTableSection =
     showSortingEntry && !inboundIsSummaryOnly;
 
@@ -3027,11 +3067,6 @@ export function OrderInventoryDetailPanel({
         setInboundStageAlert('Lock services above to enable rough weight entry.');
         return;
       }
-      if (!roughSummaryLocked) {
-        setInboundStageAlert(null);
-        setRoughRequiredForSortingOpen(true);
-        return;
-      }
       setInboundCompleteConfirmOpen(true);
       return;
     }
@@ -3041,11 +3076,6 @@ export function OrderInventoryDetailPanel({
 
   const confirmInboundSortingComplete = async () => {
     setInboundCompleteConfirmOpen(false);
-    if (!roughSummaryLocked) {
-      setInboundStageAlert(null);
-      setRoughRequiredForSortingOpen(true);
-      return;
-    }
     await saveInboundAssetProcessingStatus('serialization_completed');
   };
 
@@ -3089,16 +3119,9 @@ export function OrderInventoryDetailPanel({
       setInhouseStatusSaveError('You do not have permission to update this status.');
       return;
     }
-    const sequenceError = inhouseServiceStatusSelectionError(status, current, {
-      track,
-      summaryTableLocked,
-    });
+    const sequenceError = inhouseServiceStatusSelectionError(status, current);
     if (sequenceError) {
-      if (isItadSerializationCompletedBlocked(track, status, summaryTableLocked)) {
-        setInhouseStatusAlert(sequenceError);
-      } else {
-        setInhouseStatusSaveError(sequenceError);
-      }
+      setInhouseStatusSaveError(sequenceError);
       return;
     }
     if (!(await confirmAction(confirmUpdateRecord('ITAD processing status')))) return;
@@ -3712,6 +3735,7 @@ export function OrderInventoryDetailPanel({
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         inventory_detail: sanitizeInventoryDetailForSave(inventoryDetailBody),
+        summary_row_baselines: summaryRowBaselinesRef.current,
         ...extraTopLevel,
       }),
     });
@@ -3802,8 +3826,7 @@ export function OrderInventoryDetailPanel({
         inventoryDetailBody = {
           summary_layout: 'detailed',
           summary:
-            normalizedEntries[0]?.summaries?.[0] ??
-            makeSummaryState({}, String(order.source_order_id ?? ''), ''),
+            normalizedEntries[0]?.summaries?.[0] ?? emptySummaryTableStub(),
           devices: normalizedEntries.flatMap((entry) =>
             entry.summaries.map((summary, idx) => ({
               inventory_type: String((summary.device_type || entry.inventory_type || '') as string).trim(),
@@ -4017,10 +4040,23 @@ export function OrderInventoryDetailPanel({
               weight_lbs: String(row.weight_lbs ?? '').trim(),
             })),
           });
+          if (patch.crm_payload_json) {
+            const savedDetail = (patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>;
+            const sid = String(order.source_order_id ?? '');
+            const mergedSimple = parseInitialSimpleRows(savedDetail, sid);
+            setSimpleSummaryRows(mergedSimple);
+            refreshSummaryRowBaselines(savedDetail, [], mergedSimple);
+          } else {
+            setSimpleSummaryRows(effectiveSimpleSummaryRows);
+            refreshSummaryRowBaselines(
+              (patch.crm_payload_json?.inventory_detail ?? {}) as Record<string, unknown>,
+              [],
+              effectiveSimpleSummaryRows,
+            );
+          }
           if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
             onInventoryDetailSaved(order.id, patch);
           }
-          setSimpleSummaryRows(effectiveSimpleSummaryRows);
           setEditingSimpleRowId(null);
           setSimpleRowDraft(null);
         } else {
@@ -4063,8 +4099,7 @@ export function OrderInventoryDetailPanel({
           const patch = await patchSummaryTableOnly({
             summary_layout: 'detailed',
             summary:
-              normalizedEntries[0]?.summaries?.[0] ??
-              makeSummaryState({}, String(order.source_order_id ?? ''), ''),
+              normalizedEntries[0]?.summaries?.[0] ?? emptySummaryTableStub(),
             devices: normalizedEntries.flatMap((entry) =>
               entry.summaries.map((summary, idx) => ({
                 inventory_type: String(
@@ -4081,7 +4116,9 @@ export function OrderInventoryDetailPanel({
             const sid = String(order.source_order_id ?? '');
             const simple = parseInitialSimpleRows(savedDetail, sid);
             setSimpleSummaryRows(simple);
-            setDeviceEntries(buildDeviceEntriesFromDetail(savedDetail, sid, simple));
+            const nextEntries = buildDeviceEntriesFromDetail(savedDetail, sid, simple);
+            setDeviceEntries(nextEntries);
+            refreshSummaryRowBaselines(savedDetail, nextEntries, simple);
           }
           if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
             onInventoryDetailSaved(order.id, patch);
@@ -4367,7 +4404,7 @@ export function OrderInventoryDetailPanel({
               trackingNumber,
             ),
             summary_layout: 'detailed',
-            summary: normalizedEntries[0]?.summaries?.[0] ?? makeSummaryState({}, String(order.source_order_id ?? ''), ''),
+            summary: normalizedEntries[0]?.summaries?.[0] ?? emptySummaryTableStub(),
             devices: normalizedEntries.flatMap((entry) =>
               entry.summaries.map((summary, idx) => ({
                 inventory_type: String(
@@ -5671,8 +5708,8 @@ export function OrderInventoryDetailPanel({
         ) : !serializationCompleted ? (
           <div className="mt-4 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-amber">
             {inboundIsSummaryOnly
-              ? 'Lock rough weight below before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
-              : 'Lock rough weight before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
+              ? 'Mark sorting complete from the inbound stage above when ready. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
+              : 'Mark sorting complete from the inbound stage above when ready. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
           </div>
         ) : null}
 
@@ -5762,11 +5799,6 @@ export function OrderInventoryDetailPanel({
                         {options.map((option) => {
                           const isSelected = option.value === selectedValue;
                           const optionBlocked =
-                            isItadSerializationCompletedBlocked(
-                              row.key,
-                              option.value,
-                              summaryTableLocked,
-                            ) ||
                             !canSelectInhouseServiceStatus(option.value, row.status) ||
                             !canUpdateStatus(storedPermissions, option.value);
                           return (
@@ -5778,10 +5810,7 @@ export function OrderInventoryDetailPanel({
                               disabled={optionBlocked || isSelected}
                               title={
                                 optionBlocked
-                                  ? (inhouseServiceStatusSelectionError(option.value, row.status, {
-                                      track: row.key,
-                                      summaryTableLocked,
-                                    }) ?? undefined)
+                                  ? (inhouseServiceStatusSelectionError(option.value, row.status) ?? undefined)
                                   : undefined
                               }
                               onClick={() => {
@@ -5845,8 +5874,7 @@ export function OrderInventoryDetailPanel({
               />
             ) : (
               <p className="mt-1 text-[12px] text-muted">
-                  Enter device lines and save. Lock rough weight here before marking sorting complete from the inbound stage
-                  above.
+                  Enter device lines and save. Lock rough weight when the estimate is final.
               </p>
             )}
             {showPushToMarketplace ? (
@@ -7793,29 +7821,6 @@ export function OrderInventoryDetailPanel({
           </div>
         </ModalFrame>
       ) : null}
-      {inhouseStatusAlert ? (
-        <ModalFrameSplit
-          backdropZClass="z-[55]"
-          shellZClass="z-[56]"
-          panelClassName="max-w-md p-6 shadow-xl"
-        >
-          <div role="alertdialog" aria-labelledby="inhouse-status-alert-title">
-            <p id="inhouse-status-alert-title" className="text-base font-semibold text-primary">
-              Cannot update ITAD status
-            </p>
-            <p className="mt-2 text-sm text-secondary">{inhouseStatusAlert}</p>
-            <div className="mt-6 flex justify-end">
-              <button
-                type="button"
-                className="btn-primary px-4 py-2 text-sm"
-                onClick={() => setInhouseStatusAlert(null)}
-              >
-                OK
-              </button>
-            </div>
-          </div>
-        </ModalFrameSplit>
-      ) : null}
       {inboundStageAlert ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"
@@ -7839,35 +7844,6 @@ export function OrderInventoryDetailPanel({
           </div>
         </ModalFrameSplit>
       ) : null}
-      {roughRequiredForSortingOpen ? (
-        <ModalFrameSplit
-          backdropZClass="z-[55]"
-          shellZClass="z-[56]"
-          panelClassName="max-w-md p-6 shadow-xl"
-        >
-          <div
-            role="alertdialog"
-            aria-labelledby="rough-required-for-sorting-title"
-            aria-describedby="rough-required-for-sorting-desc"
-          >
-            <p id="rough-required-for-sorting-title" className="text-base font-semibold text-primary">
-              Lock rough weight first
-            </p>
-            <p id="rough-required-for-sorting-desc" className="mt-2 text-sm text-secondary">
-              Rough Weight Estimate must be locked before this order can move to Sorting Complete.
-            </p>
-            <div className="mt-6 flex justify-end">
-              <button
-                type="button"
-                className="btn-primary px-4 py-2 text-sm"
-                onClick={() => setRoughRequiredForSortingOpen(false)}
-              >
-                OK
-              </button>
-            </div>
-          </div>
-        </ModalFrameSplit>
-      ) : null}
       {inboundCompleteConfirmOpen ? (
         <ModalFrameSplit
           backdropZClass="z-[55]"
@@ -7884,8 +7860,7 @@ export function OrderInventoryDetailPanel({
             </p>
             <div id="inbound-complete-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
               <p>
-                The order will move to <span className="font-semibold text-primary">Sorting Complete</span>. Rough weight
-                must already be locked before this action.
+                The order will move to <span className="font-semibold text-primary">Sorting Complete</span>.
               </p>
               <p>
                 The summary table is not changed by this action. Lock the summary table when it is ready for ITAD
