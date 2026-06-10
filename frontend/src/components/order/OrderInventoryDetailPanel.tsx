@@ -6339,14 +6339,10 @@ export function OrderInventoryDetailPanel({
                   });
                 }}
                 disabled={printingSummaryStickers}
-                title={`Print ${summaryStickerOrderIds.length} sticker(s) to the DP23 label printer (48×24 mm QR + order ID). Requires DP23-PrnInst / dtpweb.exe on this Windows laptop.`}
+                title={`Print first order ID (${summaryStickerOrderIds[0] ?? '—'}) to the DP23 label printer. 48×24 mm QR + order ID.`}
               >
                 <Printer size={14} aria-hidden />
-                {printingSummaryStickers
-                  ? 'Printing…'
-                  : summaryStickerOrderIds.length > 1
-                    ? `Print Stickers (${summaryStickerOrderIds.length})`
-                    : 'Print Sticker'}
+                {printingSummaryStickers ? 'Printing…' : 'Print Sticker'}
               </button>
             ) : null}
             {!isSimpleInventoryView && summaryRows.length > 0 && (isMarketplaceView || canViewSummaryTableSection) ? (

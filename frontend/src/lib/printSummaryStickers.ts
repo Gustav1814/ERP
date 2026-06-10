@@ -214,7 +214,7 @@ async function printViaDtpWebBitmapFallback(
 }
 
 /**
- * Print every summary-table order ID to the DP23 via DTPWeb (from DP23-PrnInst / dtpweb.exe).
+ * Print the first summary-table order ID to the DP23 via DTPWeb (from DP23-PrnInst / dtpweb.exe).
  * Printing runs on the Windows laptop that opens ERP — not on the ERP server.
  */
 export async function printSummaryTableStickers(
@@ -227,6 +227,8 @@ export async function printSummaryTableStickers(
     return;
   }
 
+  const orderId = ids[0]!;
+
   const api = await resolveWorkingDtpWebApi();
   if (!api) {
     const preview = window.confirm(
@@ -236,7 +238,7 @@ export async function printSummaryTableStickers(
     );
     if (preview) {
       try {
-        await printSummaryStickersViaBrowser(ids);
+        await printSummaryStickersViaBrowser([orderId]);
       } catch (error) {
         window.alert(error instanceof Error ? error.message : 'Unable to open print preview.');
       }
@@ -246,23 +248,15 @@ export async function printSummaryTableStickers(
     return;
   }
 
-  const vectorResult = await printOrderIdsViaDtpWeb(api, ids);
+  const vectorResult = await printOrderIdsViaDtpWeb(api, [orderId]);
   if (vectorResult.ok) {
     return;
   }
 
-  const bitmapResult = await printViaDtpWebBitmapFallback(api, ids.slice(vectorResult.printed));
+  const bitmapResult = await printViaDtpWebBitmapFallback(api, [orderId]);
   if (bitmapResult.ok) {
     return;
   }
 
-  window.alert(
-    stickerDtpErrorMessage(
-      {
-        printed: vectorResult.printed + bitmapResult.printed,
-        error: bitmapResult.error ?? vectorResult.error,
-      },
-      ids.length,
-    ),
-  );
+  window.alert(stickerDtpErrorMessage(bitmapResult.error ? bitmapResult : vectorResult, 1));
 }
