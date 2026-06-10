@@ -105,6 +105,7 @@ import {
   canUpdateInboundProcessingStage,
   canUpdateInhouseTrackStatus,
   canUpdateStatus,
+  canUploadPickupPhotos,
   canUploadSummaryRowPictures,
   ERP_NAV_PERMISSIONS,
   orderDetailAccess,
@@ -831,6 +832,7 @@ export function OrderInventoryDetailPanel({
   const canEditServicesSection = sectionAccess.edit('services');
   const canEditRoughWeightSection = sectionAccess.edit('rough_weight');
   const canEditSummaryTableSection = sectionAccess.edit('summary_table');
+  const canManagePickupPhotos = canUploadPickupPhotos(storedPermissions, isMarketplaceView);
   const canEditMarketplacePkFields =
     isMarketplaceView &&
     (
@@ -5139,7 +5141,7 @@ export function OrderInventoryDetailPanel({
                   Pickup signature
                 </button>
               ) : null}
-              {sectionAccess.edit('pickup') ? (
+              {canManagePickupPhotos ? (
                 <>
                   <input
                     ref={pickupPhotoFileInputRef}
@@ -5177,7 +5179,7 @@ export function OrderInventoryDetailPanel({
               onOpenInNewTab={(idx) => void openPickupPhoto(idx, false)}
               removingIndex={removingPickupPhotoIndex}
               busy={isUploadingPickupPhotos || isSavingPickupDetails}
-              allowRemove={sectionAccess.edit('pickup')}
+              allowRemove={canManagePickupPhotos}
               onError={(m) => setPickupPhotoError(m)}
             />
           )}

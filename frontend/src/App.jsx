@@ -123,6 +123,8 @@ function resolveActiveNavFromRoute(route) {
   if (inboundNavId) return inboundNavId;
   const itadServiceNavId = itadServiceNavIdFromRoute(route);
   if (itadServiceNavId) return itadServiceNavId;
+  const marketplaceNavId = marketplaceNavIdFromRoute(route);
+  if (marketplaceNavId) return marketplaceNavId;
   for (const queueId of QUEUE_NAV_IDS) {
     const legacyInboundNavId = inboundNavIdFromRoute(queueId);
     if (legacyInboundNavId && (route === queueId || route.startsWith(`${queueId}/`))) {
@@ -147,6 +149,28 @@ function resolveActiveNavFromRoute(route) {
     'calendar',
   ]);
   return validRoutes.has(section) ? section : DEFAULT_NAV;
+}
+
+function marketplaceNavIdFromRoute(route) {
+  const normalized = String(route ?? '').replace(/^#\/?/, '').trim().toLowerCase();
+  if (normalized === 'marketplace' || /^marketplace\/\d+$/.test(normalized)) return 'marketplace-pending-processing';
+  if (normalized === 'marketplace/pending-processing' || normalized.startsWith('marketplace/pending-processing/')) {
+    return 'marketplace-pending-processing';
+  }
+  if (normalized === 'marketplace/processed' || normalized.startsWith('marketplace/processed/')) {
+    return 'marketplace-processed';
+  }
+  if (normalized === 'marketplace/listed' || normalized.startsWith('marketplace/listed/')) {
+    return 'marketplace-listed';
+  }
+  return null;
+}
+
+function marketplaceHashRouteForNavId(navId) {
+  if (navId === 'marketplace-pending-processing') return 'marketplace/pending-processing';
+  if (navId === 'marketplace-processed') return 'marketplace/processed';
+  if (navId === 'marketplace-listed') return 'marketplace/listed';
+  return null;
 }
 
 /** First hash route the user is allowed to open (from visible sidebar items). */
@@ -597,6 +621,8 @@ export default function App() {
       if (typeof window !== 'undefined' && isInboundSidebarNavId(nextNav)) {
         window.sessionStorage.setItem('erp_inbound_last_nav', nextNav);
       }
+    } else if (marketplaceHashRouteForNavId(nextNav)) {
+      route = marketplaceHashRouteForNavId(nextNav);
     } else if (nextNav === 'inbound-asset-processing') {
       const rememberedInbound =
         typeof window !== 'undefined' ? window.sessionStorage.getItem('erp_inbound_last_nav') : null;
@@ -820,6 +846,9 @@ export default function App() {
         return <OrdersPage showDeleteColumn={showDelete} />;
       }
       case 'marketplace':
+      case 'marketplace-pending-processing':
+      case 'marketplace-processed':
+      case 'marketplace-listed':
         return <MarketplacePage />;
       case 'reporting':
         return <DynamicReportingPage />;

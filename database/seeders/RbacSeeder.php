@@ -28,6 +28,7 @@ class RbacSeeder extends Seeder
             'orders.create',
             'orders.edit',
             'orders.upload_certificates',
+            'orders.upload_pickup_photos',
             'orders.detail.contact.view',
             'orders.detail.contact.edit',
             'orders.detail.pickup.view',

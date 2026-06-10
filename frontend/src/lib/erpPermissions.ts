@@ -68,6 +68,7 @@ export const ERP_NAV_PERMISSIONS = {
   ordersCreate: 'orders.create',
   ordersEdit: 'orders.edit',
   uploadCertificates: 'orders.upload_certificates',
+  uploadPickupPhotos: 'orders.upload_pickup_photos',
 } as const;
 
 /** True when the user may create a new order (New Order button / POST /orders). */
@@ -167,6 +168,14 @@ export function canUploadSummaryRowPictures(permissions: string[], isMarketplace
     canViewAnyInboundPage(permissions) ||
     canEditOrderDetailSection(permissions, 'inbound') ||
     permissions.includes(ERP_NAV_PERMISSIONS.ordersView)
+  );
+}
+
+export function canUploadPickupPhotos(permissions: string[], isMarketplaceView: boolean): boolean {
+  if (isMarketplaceView) return false;
+  return (
+    permissions.includes(ERP_NAV_PERMISSIONS.ordersEdit) ||
+    permissions.includes(ERP_NAV_PERMISSIONS.uploadPickupPhotos)
   );
 }
 
@@ -313,6 +322,7 @@ const PERMISSION_ACTION_LABELS: Record<string, string> = {
   update: 'Update status',
   manage: 'Manage',
   upload_certificates: 'Upload certificates',
+  upload_pickup_photos: 'Upload pickup photos',
 };
 
 const PERMISSION_RESOURCE_LABELS: Record<string, string> = {

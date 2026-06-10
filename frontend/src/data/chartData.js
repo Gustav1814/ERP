@@ -3,7 +3,15 @@ export const navItems = [
   { id: 'companies', label: 'Companies', requireAnyPermission: ['companies.view'] },
   { id: 'orders', label: 'Orders', requireAnyPermission: ['orders.view'] },
   { id: 'reporting', label: 'Dynamic Reporting', requireAnyPermission: ['reporting.view', 'reporting.edit'] },
-  { id: 'marketplace', label: 'Marketplace' },
+  {
+    id: 'marketplace',
+    label: 'Marketplace',
+    children: [
+      { id: 'marketplace-pending-processing', label: 'Pending Processing' },
+      { id: 'marketplace-processed', label: 'Processed' },
+      { id: 'marketplace-listed', label: 'Listed' },
+    ],
+  },
   { id: 'users', label: 'User Management', requireAnyPermission: ['users.manage', 'roles.manage'] },
   { id: 'activity', label: 'Activity Logs', requireAnyPermission: ['auditlogs.view'] },
   // { id: 'calendar', label: 'Calendar' },

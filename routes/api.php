@@ -105,6 +105,8 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::post('/orders/{order}/certificates/presign', [OrderIngestController::class, 'presignCertificateUploads']);
         Route::post('/orders/{order}/certificates/register', [OrderIngestController::class, 'registerCertificates']);
         Route::post('/orders/{order}/certificates', [OrderIngestController::class, 'uploadCertificates']);
+    });
+    Route::middleware('permission:orders.edit|orders.upload_pickup_photos,sanctum')->group(function () {
         Route::post('/orders/{order}/pickup-photos/presign', [OrderIngestController::class, 'presignPickupPhotoUploads']);
         Route::post('/orders/{order}/pickup-photos/register', [OrderIngestController::class, 'registerPickupPhotos']);
         Route::post('/orders/{order}/pickup-photos', [OrderIngestController::class, 'uploadPickupPhotos']);

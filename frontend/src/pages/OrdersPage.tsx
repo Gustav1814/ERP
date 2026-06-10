@@ -92,6 +92,8 @@ type OrderRow = ErpOrder & {
   crm_payload_json?: Record<string, unknown> | null;
 };
 
+export type MarketplaceStage = 'pending-processing' | 'processed' | 'listed';
+
 function orderIdsMatch(left: unknown, right: unknown): boolean {
   const a = Number(left);
   const b = Number(right);
@@ -239,6 +241,52 @@ function completedDateFromPayload(crm: Record<string, unknown> | null | undefine
   return String(raw).trim();
 }
 
+function marketplacePkStatusesFromOrder(order: OrderRow): string[] {
+  const statuses: string[] = [];
+  const inventoryDetail = (order.crm_payload_json?.inventory_detail ?? {}) as Record<string, unknown>;
+  const pushStatus = (value: unknown) => {
+    const status = String(value ?? '').trim();
+    if (status) statuses.push(status);
+  };
+
+  pushStatus((inventoryDetail.summary as Record<string, unknown> | undefined)?.pk_status);
+
+  const devices = Array.isArray(inventoryDetail.devices) ? inventoryDetail.devices : [];
+  for (const device of devices) {
+    if (!device || typeof device !== 'object' || Array.isArray(device)) continue;
+    pushStatus(((device as Record<string, unknown>).summary as Record<string, unknown> | undefined)?.pk_status);
+  }
+
+  const detailRows = Array.isArray(order.detail_rows) ? order.detail_rows : [];
+  for (const detail of detailRows) {
+    if (!detail || typeof detail !== 'object' || Array.isArray(detail)) continue;
+    pushStatus((detail as Record<string, unknown>).pk_status);
+  }
+
+  return [...new Set(statuses)];
+}
+
+function marketplaceStatusIsListed(status: string): boolean {
+  const normalized = status.trim().toLowerCase();
+  return normalized.includes('listing created') || normalized.includes('listed');
+}
+
+function marketplaceStageForOrder(order: OrderRow): MarketplaceStage | null {
+  const pushed = order.marketplace_pushed_at != null && String(order.marketplace_pushed_at).trim() !== '';
+  if (!pushed) return null;
+
+  const statuses = marketplacePkStatusesFromOrder(order);
+  if (statuses.some(marketplaceStatusIsListed)) return 'listed';
+  if (statuses.length > 0) return 'processed';
+  return 'pending-processing';
+}
+
+function marketplaceStageLabel(stage: MarketplaceStage | undefined): string {
+  if (stage === 'listed') return 'Listed';
+  if (stage === 'processed') return 'Processed';
+  return 'Pending Processing';
+}
+
 const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
   label: string;
   value: ErpOrderStatus;
@@ -298,6 +346,8 @@ type OrdersPageProps = {
   afterDockMetrics?: ReactNode;
   /** Marketplace hub: only pushed orders, read-only inventory summary detail. */
   marketplaceMode?: boolean;
+  /** Marketplace sub-page. Pending = pushed with no PK status; processed = PK status but not listed; listed = listing-created/listed PK status. */
+  marketplaceStage?: MarketplaceStage;
 };
 
 export default function OrdersPage({
@@ -307,9 +357,10 @@ export default function OrdersPage({
   hashListRoute: hashListRouteProp,
   afterDockMetrics,
   marketplaceMode = false,
+  marketplaceStage = 'pending-processing',
 }: OrdersPageProps = {}) {
   const confirmAction = useConfirmAction();
-  const listRoute = marketplaceMode ? 'marketplace' : (hashListRouteProp ?? queueNavId ?? 'orders');
+  const listRoute = marketplaceMode ? (hashListRouteProp ?? `marketplace/${marketplaceStage}`) : (hashListRouteProp ?? queueNavId ?? 'orders');
   const inhouseQueue = inhouseQueueConfigFromNavId(queueNavId);
   const isCompletedInhouseQueue = inhouseQueue?.stage === 'completed';
   const isSerializationInhouseQueue = inhouseQueue?.service === 'itad_serialization';
@@ -326,7 +377,7 @@ export default function OrdersPage({
   const queueStatusFilter = inhouseQueue ? null : queueNavId ? queueStatusFilterForNav(queueNavId) : null;
   const isMainOrdersList = !queueNavId && !marketplaceMode;
   const queueDisplayTitle = marketplaceMode
-    ? 'Marketplace'
+    ? marketplaceStageLabel(marketplaceStage)
     : inhouseQueue
       ? inhousePageTitle(inhouseQueue.service, inhouseQueue.stage)
       : queueNavId
@@ -419,7 +470,7 @@ export default function OrdersPage({
 
   const queueRows = useMemo(() => {
     if (marketplaceMode) {
-      return rows.filter((r) => r.marketplace_pushed_at != null && String(r.marketplace_pushed_at).trim() !== '');
+      return rows.filter((r) => marketplaceStageForOrder(r) === marketplaceStage);
     }
     if (inhouseQueue) {
       return rows.filter((r) => orderMatchesInhouseQueue(r, inhouseQueue.service, inhouseQueue.stage));
@@ -429,7 +480,7 @@ export default function OrdersPage({
       const statusLabels = r.statuses?.length ? r.statuses : [r.status];
       return statusLabels.includes(queueStatusFilter);
     });
-  }, [rows, queueStatusFilter, inhouseQueue, marketplaceMode]);
+  }, [rows, queueStatusFilter, inhouseQueue, marketplaceMode, marketplaceStage]);
 
   const pushOrderToMarketplace = async (orderId: number) => {
     setPushingMarketplaceOrderId(orderId);
@@ -957,7 +1008,7 @@ export default function OrdersPage({
           title={queueDisplayTitle}
           description={
             marketplaceMode
-              ? 'Orders pushed to Marketplace with full inventory summary.'
+              ? `${marketplaceStageLabel(marketplaceStage)} marketplace orders with full inventory summary.`
               : queueNavId
                 ? queuePageDescription()
                 : 'View, search, and manage orders.'
@@ -1398,7 +1449,7 @@ export default function OrdersPage({
                   <a
                     href={
                       marketplaceMode
-                        ? `#/marketplace/${r.id}`
+                        ? `#/${listRoute}/${r.id}`
                         : isSerializationInhouseQueue
                           ? `#/${listRoute}/${r.id}`
                           : `#/orders/${r.id}`
