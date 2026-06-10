@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   collectCsvImportConflicts,
+  defaultMergeNotes,
   mergeCsvImportIntoDeviceEntries,
   normalizeSummaryOrderIdKey,
 } from './summaryCsvImportMerge';
@@ -60,6 +61,18 @@ describe('normalizeSummaryOrderIdKey', () => {
   });
 });
 
+describe('defaultMergeNotes', () => {
+  it('stacks identical notes on repeated import', () => {
+    expect(defaultMergeNotes('HELL', 'HELL')).toBe('HELL, HELL');
+    expect(defaultMergeNotes('HELL, HELL', 'HELL')).toBe('HELL, HELL, HELL');
+  });
+
+  it('joins distinct notes and skips duplicate segments already present earlier', () => {
+    expect(defaultMergeNotes('existing note', 'new note')).toBe('existing note, new note');
+    expect(defaultMergeNotes('foo, bar', 'foo')).toBe('foo, bar');
+  });
+});
+
 describe('mergeCsvImportIntoDeviceEntries', () => {
   it('appends multiple suffixed rows instead of collapsing them', () => {
     const result = mergeCsvImportIntoDeviceEntries(
@@ -80,5 +93,77 @@ describe('mergeCsvImportIntoDeviceEntries', () => {
   it('does not treat suffixed ids as conflicts with bare source id', () => {
     const conflicts = collectCsvImportConflicts(['HB057942'], [row('HB057942-1'), row('HB057942-2')]);
     expect(conflicts).toEqual([]);
+  });
+
+  it('overwrites all fields and merges notes for merge-notes strategy', () => {
+    const existing = {
+      order_id: 'HB057942-1',
+      notes: 'existing note',
+      serial_number: 'OLD-SERIAL',
+    };
+    const importRow = row('HB057942-1');
+    importRow.notes = 'new note';
+    importRow.serial_number = 'NEW-SERIAL';
+
+    const result = mergeCsvImportIntoDeviceEntries(
+      [{ id: 'd1', inventory_type: 'Server', inventory_number: '1', summaries: [existing] }],
+      [importRow],
+      'merge-notes',
+      (r) => ({
+        order_id: r.order_id,
+        notes: r.notes,
+        serial_number: r.serial_number,
+      }),
+    );
+
+    const updated = result[0]?.summaries[0];
+    expect(updated?.serial_number).toBe('NEW-SERIAL');
+    expect(updated?.notes).toBe('existing note, new note');
+  });
+
+  it('overwrites all fields including notes for replace strategy', () => {
+    const existing = {
+      order_id: 'HB057942-1',
+      notes: 'existing note',
+      serial_number: 'OLD-SERIAL',
+    };
+    const importRow = row('HB057942-1');
+    importRow.notes = 'new note';
+    importRow.serial_number = 'NEW-SERIAL';
+
+    const result = mergeCsvImportIntoDeviceEntries(
+      [{ id: 'd1', inventory_type: 'Server', inventory_number: '1', summaries: [existing] }],
+      [importRow],
+      'replace',
+      (r) => ({
+        order_id: r.order_id,
+        notes: r.notes,
+        serial_number: r.serial_number,
+      }),
+    );
+
+    const updated = result[0]?.summaries[0];
+    expect(updated?.serial_number).toBe('NEW-SERIAL');
+    expect(updated?.notes).toBe('new note');
+  });
+
+  it('stacks identical notes when re-importing the same CSV row', () => {
+    const importRow = row('HB057819-3');
+    importRow.notes = 'HELL';
+
+    const afterFirst = mergeCsvImportIntoDeviceEntries(
+      [],
+      [importRow],
+      'skip',
+      (r) => ({ order_id: r.order_id, notes: r.notes }),
+    );
+    const afterSecond = mergeCsvImportIntoDeviceEntries(
+      afterFirst,
+      [importRow],
+      'merge-notes',
+      (r) => ({ order_id: r.order_id, notes: r.notes }),
+    );
+
+    expect(afterSecond[0]?.summaries.find((s) => s.order_id === 'HB057819-3')?.notes).toBe('HELL, HELL');
   });
 });

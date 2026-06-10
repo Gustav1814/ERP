@@ -40,9 +40,16 @@ export function defaultMergeNotes(existing: string, imported: string): string {
   const b = imported.trim();
   if (!a) return b;
   if (!b) return a;
-  if (a === b) return a;
-  if (a.includes(b)) return a;
-  if (b.includes(a)) return b;
+
+  const segments = a.split(',').map((part) => part.trim()).filter(Boolean);
+  const last = segments[segments.length - 1] ?? '';
+  // Stack repeated imports (e.g. uploading the same CSV note twice → "HELL, HELL").
+  if (last === b) {
+    return `${a}, ${b}`;
+  }
+  if (segments.includes(b)) {
+    return a;
+  }
   return `${a}, ${b}`;
 }
 
@@ -115,10 +122,11 @@ export function mergeCsvImportIntoDeviceEntries<T extends { order_id: string; no
     }
     if (strategy === 'merge-notes') {
       const existing = next[deviceIdx]!.summaries[summaryIdx]!;
-      next[deviceIdx]!.summaries[summaryIdx] = {
-        ...existing,
-        notes: mergeNotes(String(existing.notes ?? ''), String(row.notes ?? '')),
-      };
+      const imported = mapRow(row);
+      next[deviceIdx]!.summaries[summaryIdx] = onReplace(existing, {
+        ...imported,
+        notes: mergeNotes(String(existing.notes ?? ''), String(imported.notes ?? '')),
+      });
       continue;
     }
     const existing = next[deviceIdx]!.summaries[summaryIdx]!;

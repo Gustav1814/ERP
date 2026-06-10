@@ -1303,6 +1303,9 @@ export function OrderInventoryDetailPanel({
   const inboundProcessingStatusRef = useRef<HTMLDivElement | null>(null);
   const saveInventoryDetailRequestRef = useRef(0);
   const summaryTableDirtyRef = useRef(false);
+  const csvImportConflictActiveRef = useRef(false);
+  const deviceEntriesRef = useRef(deviceEntries);
+  const simpleSummaryRowsRef = useRef(simpleSummaryRows);
   const summaryRowBaselinesRef = useRef<Record<string, string>>({});
   const [certificates, setCertificates] = useState<Array<{ name: string; url?: string; path?: string | null }>>(() => {
     const fromPayload = Array.isArray(inventoryDetail.certificates) ? inventoryDetail.certificates : [];
@@ -1315,6 +1318,12 @@ export function OrderInventoryDetailPanel({
   useEffect(() => {
     summaryTableDirtyRef.current = summaryTableDirty;
   }, [summaryTableDirty]);
+  useEffect(() => {
+    deviceEntriesRef.current = deviceEntries;
+  }, [deviceEntries]);
+  useEffect(() => {
+    simpleSummaryRowsRef.current = simpleSummaryRows;
+  }, [simpleSummaryRows]);
   const [printingSummaryStickers, setPrintingSummaryStickers] = useState(false);
   const [isUploadingCertificates, setIsUploadingCertificates] = useState(false);
 
@@ -1432,6 +1441,9 @@ export function OrderInventoryDetailPanel({
     rows: SummaryCsvImportRow[];
     conflictingOrderIds: string[];
   } | null>(null);
+  useEffect(() => {
+    csvImportConflictActiveRef.current = csvImportConflict !== null;
+  }, [csvImportConflict]);
   const [isSavingSummaryLock, setIsSavingSummaryLock] = useState(false);
   const [roughLockConfirmOpen, setRoughLockConfirmOpen] = useState(false);
   const [inboundCompleteConfirmOpen, setInboundCompleteConfirmOpen] = useState(false);
@@ -1524,18 +1536,33 @@ export function OrderInventoryDetailPanel({
 
   const collectExistingSummaryOrderIds = (): string[] => {
     const ids: string[] = [];
-    for (const entry of deviceEntries) {
+    for (const entry of deviceEntriesRef.current) {
       for (const summary of entry.summaries) {
         const id = String(summary.order_id ?? '').trim();
         if (id) ids.push(id);
       }
     }
-    for (const row of simpleSummaryRows) {
+    for (const row of simpleSummaryRowsRef.current) {
       const id = String(row.order_number ?? '').trim();
       if (id) ids.push(id);
     }
     return ids;
   };
+
+  const csvImportOnReplace = (existing: SummaryFormState, imported: SummaryFormState): SummaryFormState => ({
+    ...imported,
+    pk_status: existing.pk_status,
+    pk_date: existing.pk_date,
+    asin: existing.asin,
+    pk_team_notes: existing.pk_team_notes,
+    pictures: existing.pictures,
+  });
+
+  const normalizeDeviceEntriesAfterCsvImport = (entries: InventoryDeviceEntry[]): InventoryDeviceEntry[] =>
+    entries.map((entry) => ({
+      ...entry,
+      inventory_number: String(Math.max(1, entry.summaries.length)),
+    }));
 
   const applyCsvImport = (
     format: SummaryCsvImportFormat,
@@ -1543,27 +1570,19 @@ export function OrderInventoryDetailPanel({
     strategy: CsvImportConflictStrategy,
     conflictingOrderIds: string[],
   ) => {
-    const nextEntries = mergeCsvImportIntoDeviceEntries(
-      deviceEntries,
-      rows,
-      strategy,
-      csvImportRowToSummaryState,
-      {
-        sortSummaries: sortSummariesBySubOrderId,
-        onReplace: (existing, imported) => ({
-          ...imported,
-          pk_status: existing.pk_status,
-          pk_date: existing.pk_date,
-          asin: existing.asin,
-          pk_team_notes: existing.pk_team_notes,
-          pictures: existing.pictures,
-        }),
-      },
-    );
+    summaryTableDirtyRef.current = true;
+    csvImportConflictActiveRef.current = false;
     setEditingSimpleRowId(null);
     setSimpleRowDraft(null);
     setSimpleSummaryRows([]);
-    setDeviceEntries(nextEntries);
+    setDeviceEntries((prev) =>
+      normalizeDeviceEntriesAfterCsvImport(
+        mergeCsvImportIntoDeviceEntries(prev, rows, strategy, csvImportRowToSummaryState, {
+          sortSummaries: sortSummariesBySubOrderId,
+          onReplace: csvImportOnReplace,
+        }),
+      ),
+    );
     setSummaryTableDirty(true);
 
     const formatLabel = format === 'aiken' ? 'Aiken report' : 'ERP template';
@@ -1576,8 +1595,8 @@ export function OrderInventoryDetailPanel({
     if (replacedOrMerged > 0) {
       detail =
         strategy === 'merge-notes'
-          ? `merged notes on ${replacedOrMerged} row(s), appended ${appended} row(s)`
-          : `replaced ${replacedOrMerged} row(s), appended ${appended} row(s)`;
+          ? `overwrote fields and merged notes on ${replacedOrMerged} row(s), appended ${appended} row(s)`
+          : `overwrote all fields on ${replacedOrMerged} row(s), appended ${appended} row(s)`;
     }
     if (skipped > 0) {
       detail = `appended ${appended} row(s), skipped ${skipped} duplicate order ID(s)`;
@@ -1601,9 +1620,11 @@ export function OrderInventoryDetailPanel({
       const { format, rows } = parseSummaryCsvImport(text, String(order.source_order_id ?? ''));
       const existingOrderIds = collectExistingSummaryOrderIds();
       const conflictingOrderIds = collectCsvImportConflicts(existingOrderIds, rows);
-      const hasExistingTable = deviceEntries.length > 0 || simpleSummaryRows.length > 0;
+      const hasExistingTable =
+        deviceEntriesRef.current.length > 0 || simpleSummaryRowsRef.current.length > 0;
 
       if (hasExistingTable && conflictingOrderIds.length > 0) {
+        csvImportConflictActiveRef.current = true;
         setCsvImportConflict({ format, rows, conflictingOrderIds });
         return;
       }
@@ -2497,7 +2518,7 @@ export function OrderInventoryDetailPanel({
     const simple = parseInitialSimpleRows(detail, sid);
     const entries = buildDeviceEntriesFromDetail(detail, sid, simple);
     refreshSummaryRowBaselines(detail as Record<string, unknown>, entries, simple);
-    if (!summaryTableDirtyRef.current) {
+    if (!summaryTableDirtyRef.current && !csvImportConflictActiveRef.current) {
       setSimpleSummaryRows(simple);
       setDeviceEntries(entries);
       setEditingSimpleRowId(null);
@@ -8094,27 +8115,33 @@ export function OrderInventoryDetailPanel({
             <p className="mt-3 text-sm text-secondary">
               New rows will be appended. Choose how to handle matching order IDs:
             </p>
-            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+            <div className="mt-6 flex flex-col gap-2">
+              <button
+                type="button"
+                className="btn-primary px-4 py-3 text-left text-sm"
+                onClick={() => confirmCsvImport('replace')}
+              >
+                <span className="block font-medium">Overwrite all fields</span>
+                <span className="mt-0.5 block text-xs font-normal opacity-90">
+                  This will overwrite all fields including notes
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary px-4 py-3 text-left text-sm"
+                onClick={() => confirmCsvImport('merge-notes')}
+              >
+                <span className="block font-medium">Overwrite and merge notes</span>
+                <span className="mt-0.5 block text-xs font-normal text-secondary">
+                  This will overwrite all fields and merge notes (existing and new)
+                </span>
+              </button>
               <button
                 type="button"
                 className="btn-secondary px-4 py-2 text-sm"
                 onClick={() => confirmCsvImport('skip')}
               >
                 Do Not Import
-              </button>
-              <button
-                type="button"
-                className="btn-secondary px-4 py-2 text-sm"
-                onClick={() => confirmCsvImport('merge-notes')}
-              >
-                Merge Notes
-              </button>
-              <button
-                type="button"
-                className="btn-primary px-4 py-2 text-sm"
-                onClick={() => confirmCsvImport('replace')}
-              >
-                Replace Notes
               </button>
             </div>
           </div>
