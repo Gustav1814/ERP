@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { ModalFrameSplit } from '@/src/components/ui';
 import type { ConfirmActionOptions } from '@/src/lib/confirmAction';
+import { cn } from '@/src/lib/utils';
 
 type PendingConfirm = ConfirmActionOptions & {
   resolve: (confirmed: boolean) => void;
@@ -42,18 +43,50 @@ export function ConfirmActionProvider({ children }: { children: ReactNode }) {
         <ModalFrameSplit
           backdropZClass="z-[70]"
           shellZClass="z-[71]"
-          panelClassName="max-w-md p-6 shadow-xl"
+          panelClassName={cn(
+            'shadow-xl',
+            pending.scrollableBody
+              ? cn('flex max-h-[min(88vh,720px)] flex-col overflow-hidden p-0', pending.panelClassName ?? 'max-w-lg')
+              : cn('max-w-md p-6', pending.panelClassName),
+          )}
         >
-          <div role="alertdialog" aria-labelledby="confirm-action-title" aria-describedby="confirm-action-desc">
-            <p id="confirm-action-title" className="text-base font-semibold text-primary">
-              {pending.title}
-            </p>
-            {pending.message ? (
-              <div id="confirm-action-desc" className="mt-2 text-sm text-secondary">
+          <div
+            role="alertdialog"
+            aria-labelledby="confirm-action-title"
+            aria-describedby={pending.message ? 'confirm-action-desc' : undefined}
+            className={pending.scrollableBody ? 'flex min-h-0 flex-1 flex-col' : undefined}
+          >
+            <div
+              className={cn(
+                pending.scrollableBody &&
+                  'shrink-0 bg-gradient-to-b from-bg-card to-transparent px-6 pb-4 pt-6 shadow-[0_12px_24px_color-mix(in_srgb,var(--card-shadow)_22%,transparent)]',
+              )}
+            >
+              <p id="confirm-action-title" className="text-base font-semibold text-primary">
+                {pending.title}
+              </p>
+              {!pending.scrollableBody && pending.message ? (
+                <div id="confirm-action-desc" className="mt-2 text-sm text-secondary">
+                  {pending.message}
+                </div>
+              ) : null}
+            </div>
+            {pending.scrollableBody && pending.message ? (
+              <div
+                id="confirm-action-desc"
+                className="flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-4"
+              >
                 {pending.message}
               </div>
             ) : null}
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
+            <div
+              className={cn(
+                'flex flex-wrap justify-end gap-2',
+                pending.scrollableBody
+                  ? 'shrink-0 bg-gradient-to-b from-bg-card to-subtle px-6 py-4 shadow-[0_-12px_28px_color-mix(in_srgb,var(--card-shadow)_35%,transparent)]'
+                  : 'mt-6',
+              )}
+            >
               <button
                 type="button"
                 className="btn-secondary px-4 py-2 text-sm"

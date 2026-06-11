@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   collectCsvImportConflicts,
   defaultMergeNotes,
+  fillEmptySummaryFields,
   mergeCsvImportIntoDeviceEntries,
   normalizeSummaryOrderIdKey,
 } from './summaryCsvImportMerge';
@@ -70,6 +71,18 @@ describe('defaultMergeNotes', () => {
   it('joins distinct notes and skips duplicate segments already present earlier', () => {
     expect(defaultMergeNotes('existing note', 'new note')).toBe('existing note, new note');
     expect(defaultMergeNotes('foo, bar', 'foo')).toBe('foo, bar');
+  });
+});
+
+describe('fillEmptySummaryFields', () => {
+  it('does not overwrite populated fields', () => {
+    const result = fillEmptySummaryFields(
+      { order_id: 'HB1-1', serial_number: 'ABC', model_type: '', notes: 'old' },
+      { order_id: 'HB1-1', serial_number: 'XYZ', model_type: 'Laptop', notes: 'new' },
+    );
+    expect(result.serial_number).toBe('ABC');
+    expect(result.model_type).toBe('Laptop');
+    expect(result.notes).toBe('old, new');
   });
 });
 
@@ -145,6 +158,40 @@ describe('mergeCsvImportIntoDeviceEntries', () => {
     const updated = result[0]?.summaries[0];
     expect(updated?.serial_number).toBe('NEW-SERIAL');
     expect(updated?.notes).toBe('new note');
+  });
+
+  it('fills only empty fields and merges notes for fill-empty-merge-notes strategy', () => {
+    const existing = {
+      order_id: 'HB057942-1',
+      notes: 'existing note',
+      serial_number: 'KEEP-SERIAL',
+      model_type: '',
+      processor: '',
+    };
+    const importRow = row('HB057942-1');
+    importRow.notes = 'new note';
+    importRow.serial_number = 'NEW-SERIAL';
+    importRow.model_type = 'Latitude 7420';
+    importRow.processor = 'i7';
+
+    const result = mergeCsvImportIntoDeviceEntries(
+      [{ id: 'd1', inventory_type: 'Server', inventory_number: '1', summaries: [existing] }],
+      [importRow],
+      'fill-empty-merge-notes',
+      (r) => ({
+        order_id: r.order_id,
+        notes: r.notes,
+        serial_number: r.serial_number,
+        model_type: r.model_type,
+        processor: r.processor,
+      }),
+    );
+
+    const updated = result[0]?.summaries[0];
+    expect(updated?.serial_number).toBe('KEEP-SERIAL');
+    expect(updated?.model_type).toBe('Latitude 7420');
+    expect(updated?.processor).toBe('i7');
+    expect(updated?.notes).toBe('existing note, new note');
   });
 
   it('stacks identical notes when re-importing the same CSV row', () => {

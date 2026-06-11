@@ -3,7 +3,43 @@ import {
   type SummaryCsvImportRow,
 } from '@/src/lib/summaryCsvImport';
 
-export type CsvImportConflictStrategy = 'replace' | 'merge-notes' | 'skip';
+export type CsvImportConflictStrategy = 'replace' | 'merge-notes' | 'fill-empty-merge-notes' | 'skip';
+
+export function isSummaryFieldEmpty(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === 'boolean') return false;
+  return String(value).trim() === '';
+}
+
+/** Fill only blank ERP fields from import; always merge notes when import has notes. */
+export function fillEmptySummaryFields<T extends Record<string, unknown>>(
+  existing: T,
+  imported: T,
+  options?: { mergeNotes?: (existing: string, imported: string) => string },
+): T {
+  const mergeNotes = options?.mergeNotes ?? defaultMergeNotes;
+  const next: Record<string, unknown> = { ...existing };
+
+  for (const key of Object.keys(imported)) {
+    if (key === 'order_id') continue;
+
+    if (key === 'notes') {
+      const importedNote = String(imported.notes ?? '').trim();
+      if (importedNote) {
+        next.notes = mergeNotes(String(existing.notes ?? ''), importedNote);
+      }
+      continue;
+    }
+
+    const importedVal = imported[key];
+    if (!isSummaryFieldEmpty(existing[key]) || isSummaryFieldEmpty(importedVal)) {
+      continue;
+    }
+    next[key] = importedVal;
+  }
+
+  return next as T;
+}
 
 /** Blank suffix placeholder (`HB047486-`) matches bare id; suffixed lines (`HB047486-1`) stay distinct. */
 export function normalizeSummaryOrderIdKey(id: string): string {
@@ -127,6 +163,17 @@ export function mergeCsvImportIntoDeviceEntries<T extends { order_id: string; no
         ...imported,
         notes: mergeNotes(String(existing.notes ?? ''), String(imported.notes ?? '')),
       });
+      continue;
+    }
+    if (strategy === 'fill-empty-merge-notes') {
+      const existing = next[deviceIdx]!.summaries[summaryIdx]!;
+      const imported = mapRow(row);
+      const filled = fillEmptySummaryFields(
+        existing as Record<string, unknown>,
+        imported as Record<string, unknown>,
+        { mergeNotes },
+      ) as T;
+      next[deviceIdx]!.summaries[summaryIdx] = onReplace(existing, filled);
       continue;
     }
     const existing = next[deviceIdx]!.summaries[summaryIdx]!;

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { Key, ReactNode } from 'react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import type { DockWorkflowKpiCardConfig } from '@/src/lib/dockWorkflowMetrics';
 import { MagicCard } from '@/src/components/ui/magic-card';
@@ -16,7 +16,14 @@ function MotionEnterCardValue({ children }: { children: ReactNode }) {
   return <div className="mt-3 font-display text-3xl font-bold leading-none text-fg">{children}</div>;
 }
 
-function DockWorkflowKpiCard({ card, index }: { card: DockWorkflowKpiCardConfig; index: number }) {
+function DockWorkflowKpiCard({
+  card,
+  index,
+}: {
+  card: DockWorkflowKpiCardConfig;
+  index: number;
+  key?: Key;
+}) {
   const Icon = card.icon;
   const gradientId = `dock-kpi-${index}`;
   const toneColor: Record<DockWorkflowKpiCardConfig['tone'], string> = {

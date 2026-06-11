@@ -1,4 +1,12 @@
-import type { ReactNode } from 'react';
+import { createElement, type ReactNode } from 'react';
+import { MarketplacePushConfirmContent } from '@/src/components/marketplace/MarketplacePushConfirmContent';
+
+export type MarketplacePushConfirmRow = {
+  key: string;
+  deviceType: string;
+  orderId: string;
+  serialNumber: string;
+};
 
 export type ConfirmActionOptions = {
   title: string;
@@ -6,6 +14,9 @@ export type ConfirmActionOptions = {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  /** Wider/taller panel; message area scrolls while title and buttons stay fixed. */
+  scrollableBody?: boolean;
+  panelClassName?: string;
 };
 
 export function confirmUpdateRecord(label: string): ConfirmActionOptions {
@@ -40,6 +51,19 @@ export function confirmClearRecord(label: string): ConfirmActionOptions {
     message: `Are you sure you want to clear ${label}?`,
     confirmLabel: 'Clear',
     destructive: true,
+  };
+}
+
+export function confirmPushRowsToMarketplace(
+  rows: MarketplacePushConfirmRow[],
+): ConfirmActionOptions {
+  return {
+    title: 'Push to Marketplace?',
+    message: createElement(MarketplacePushConfirmContent, { rows }),
+    confirmLabel: 'Continue',
+    cancelLabel: 'Cancel',
+    scrollableBody: true,
+    panelClassName: 'max-w-2xl !overflow-hidden',
   };
 }
 

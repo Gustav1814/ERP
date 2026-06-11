@@ -1,5 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  useEffect,
+  Fragment,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type MouseEvent,
+  type MouseEventHandler,
+  type ReactNode,
+} from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import {
   ArrowLeft,
   Building2,
@@ -79,6 +90,7 @@ import { useUnsavedChanges } from '@/src/context/UnsavedChangesContext';
 import {
   confirmClearRecord,
   confirmDeleteRecord,
+  confirmPushRowsToMarketplace,
   confirmRemoveRecord,
   confirmUpdateRecord,
 } from '@/src/lib/confirmAction';
@@ -96,6 +108,7 @@ import {
   MAX_DATE_ISO,
   minDateDisplay,
   minDateIso,
+  todayIsoLocal,
 } from '@/src/lib/erpOrderDates';
 import { PickupPhotosInteractiveStrip } from '@/src/components/order/PickupPhotosInteractiveStrip';
 import { SummaryRowPicturesModal } from '@/src/components/order/SummaryRowPicturesModal';
@@ -161,15 +174,31 @@ import { useArrowKeyScrollContainer } from '@/src/lib/useArrowKeyScrollContainer
 import { type Company, type CompanyAddress, type ErpOrder, type OrderDetailRow } from '@/src/data/companies';
 import {
   findMarketplacePkRowsToPersist,
+  marketplaceAdjustmentDisplayLabel,
+  marketplaceAdjustmentColumnKey,
+  marketplaceAdjustmentModalLabel,
+  marketplaceAdjustmentsForEditing,
   marketplacePkFingerprint,
   marketplacePkValuesFromSummary,
   formatMarketplacePkDateDisplay,
+  marketplacePkDateOrToday,
+  normalizeMarketplaceAdjustments,
   normalizeMarketplacePkDate,
   stripMarketplacePkFromInventoryDetail,
+  type MarketplaceAdjustmentItem,
 } from '@/src/lib/marketplacePkFields';
 import {
   normalizeMarketplacePkStatus,
 } from '@/src/lib/marketplacePkStatus';
+import {
+  marketplaceRowCanMoveToProcessed,
+  marketplaceRowCanPushToMarketplace,
+  marketplaceRowIsPushed,
+  orderMarketplacePushedAtOrderLevel,
+  marketplaceRowIsProcessed,
+  type MarketplaceStageRowFilter,
+} from '@/src/lib/marketplaceProcessedRows';
+import { patchMarketplaceSummaryRow, pushMarketplaceInventoryRows } from '@/src/lib/marketplaceSummaryRowApi';
 import { resolveMarketplaceSummaryCells } from '@/src/lib/marketplaceSummaryRow';
 import {
   ERP_ORDER_STATUSES,
@@ -800,6 +829,7 @@ export function OrderInventoryDetailPanel({
   onCompanyUpdated,
   onPushToMarketplace,
   pushToMarketplaceLoading = false,
+  marketplaceStage,
 }: {
   company: Company;
   order: ErpOrder;
@@ -815,16 +845,19 @@ export function OrderInventoryDetailPanel({
   /** Optional alert shown under header actions (e.g. marketplace push error). */
   headerAlert?: ReactNode;
   /** Called after PATCH so parent can merge order fields from API (`pickup_address_id`, dates, `crm_payload_json`). */
-  onInventoryDetailSaved?: (orderId: number, patch: OrderSavedPatch) => void;
+  onInventoryDetailSaved?: (orderId: number, patch: OrderSavedPatch, apiData?: Record<string, unknown>) => void;
   /** Called after company PATCH (e.g. new pickup address) so parent can refresh `company.addresses`. */
   onCompanyUpdated?: (company: Company) => void;
   /** When all workflow statuses are completed, parent can push this order to Marketplace. */
   onPushToMarketplace?: () => void;
   pushToMarketplaceLoading?: boolean;
+  /** Marketplace queue tab when `viewMode` is `marketplace` (enables move-to-processed on pending). */
+  marketplaceStage?: MarketplaceStageRowFilter;
 }) {
   const confirmAction = useConfirmAction();
   const { setOrderTableUnsaved, guardNavigation } = useUnsavedChanges();
   const isMarketplaceView = viewMode === 'marketplace';
+  const marketplacePendingStage = isMarketplaceView && marketplaceStage === 'pending-processing';
   const storedPermissions = readStoredPermissions();
   const isSuperAdmin = readStoredIsSuperAdmin();
   const sectionAccess = orderDetailAccess(storedPermissions);
@@ -834,16 +867,10 @@ export function OrderInventoryDetailPanel({
   const canEditSummaryTableSection = sectionAccess.edit('summary_table');
   const canManagePickupPhotos = canUploadPickupPhotos(storedPermissions, isMarketplaceView);
   const canEditMarketplacePkFields =
-    isMarketplaceView &&
-    (
-      canEditFullOrder ||
-      storedPermissions.includes(MARKETPLACE_EDIT_PERMISSION)
-    );
+    isMarketplaceView && storedPermissions.includes(MARKETPLACE_EDIT_PERMISSION);
   /** Marketplace PK columns (incl. Date) only persist via marketplace-summary-row, not general inventory PATCH. */
   const sanitizeInventoryDetailForSave = (detail: Record<string, unknown>) =>
-    isMarketplaceView && order.marketplace_pushed_at
-      ? stripMarketplacePkFromInventoryDetail(detail)
-      : detail;
+    isMarketplaceView ? stripMarketplacePkFromInventoryDetail(detail) : detail;
   const canViewRoughWeightSection = sectionAccess.view('rough_weight');
   const canViewSummaryTableSection = sectionAccess.view('summary_table');
   const crm = useCrmSharedData();
@@ -887,6 +914,15 @@ export function OrderInventoryDetailPanel({
     pk_date?: string;
     asin?: string;
     pk_team_notes?: string;
+    marketplace_pushed_at?: string;
+    marketplace_pushed_by?: string;
+    marketplace_processed_at?: string;
+    marketplace_processed_by?: string;
+    marketplace_shipment_id?: string;
+    marketplace_shipment_date?: string;
+    marketplace_listing_status?: string;
+    marketplace_listed_at?: string;
+    marketplace_adjustments?: MarketplaceAdjustmentItem[];
     pictures?: SummaryRowPhotoItem[];
   };
   type InventoryDeviceEntry = {
@@ -1040,6 +1076,15 @@ export function OrderInventoryDetailPanel({
     pk_date: String(summary.pk_date ?? '').trim(),
     asin: String(summary.asin ?? '').trim(),
     pk_team_notes: String(summary.pk_team_notes ?? '').trim(),
+    marketplace_pushed_at: String(summary.marketplace_pushed_at ?? '').trim(),
+    marketplace_pushed_by: String(summary.marketplace_pushed_by ?? '').trim(),
+    marketplace_processed_at: String(summary.marketplace_processed_at ?? '').trim(),
+    marketplace_processed_by: String(summary.marketplace_processed_by ?? '').trim(),
+    marketplace_shipment_id: String(summary.marketplace_shipment_id ?? '').trim(),
+    marketplace_shipment_date: String(summary.marketplace_shipment_date ?? '').trim(),
+    marketplace_listing_status: String(summary.marketplace_listing_status ?? '').trim(),
+    marketplace_listed_at: String(summary.marketplace_listed_at ?? '').trim(),
+    marketplace_adjustments: normalizeMarketplaceAdjustments(summary.marketplace_adjustments),
     pictures: normalizeSummaryRowPhotos(summary.pictures),
   });
 
@@ -1067,30 +1112,37 @@ export function OrderInventoryDetailPanel({
 
     for (const device of devices) {
       if (!device || typeof device !== 'object') continue;
-      const summaryRaw = (device.summary ?? {}) as Record<string, any>;
-      const fromType = String(device.inventory_type ?? '').trim();
-      const summaryType = String(summaryRaw.device_type ?? '').trim();
-      const inventoryType = fromType || summaryType;
+      const summarySources: Record<string, any>[] =
+        Array.isArray(device.summaries) && device.summaries.length > 0
+          ? device.summaries
+          : [device.summary ?? {}];
 
-      const rawNum = String(device.inventory_number ?? '').trim();
-      let seq = Number.parseInt(rawNum, 10);
-      if (!Number.isFinite(seq) || seq <= 0) {
-        seq = current ? current.nextExpected : 1;
-      }
+      for (const summaryRaw of summarySources) {
+        if (!summaryRaw || typeof summaryRaw !== 'object') continue;
+        const fromType = String(device.inventory_type ?? '').trim();
+        const summaryType = String(summaryRaw.device_type ?? '').trim();
+        const inventoryType = fromType || summaryType;
 
-      const summary = makeSummaryState(summaryRaw, sid, inventoryType || summaryType);
-      const rowType = (inventoryType || String(summary.device_type ?? '').trim()).trim();
+        const rawNum = String(device.inventory_number ?? '').trim();
+        let seq = Number.parseInt(rawNum, 10);
+        if (!Number.isFinite(seq) || seq <= 0) {
+          seq = current ? current.nextExpected : 1;
+        }
 
-      if (!current || rowType !== current.type) {
-        flush();
-        current = {
-          type: rowType || '—',
-          summaries: [summary],
-          nextExpected: seq + 1,
-        };
-      } else {
-        current.summaries.push(summary);
-        current.nextExpected = Math.max(current.nextExpected, seq + 1);
+        const summary = makeSummaryState(summaryRaw, sid, inventoryType || summaryType);
+        const rowType = (inventoryType || String(summary.device_type ?? '').trim()).trim();
+
+        if (!current || rowType !== current.type) {
+          flush();
+          current = {
+            type: rowType || '—',
+            summaries: [summary],
+            nextExpected: seq + 1,
+          };
+        } else {
+          current.summaries.push(summary);
+          current.nextExpected = Math.max(current.nextExpected, seq + 1);
+        }
       }
     }
     flush();
@@ -1391,8 +1443,22 @@ export function OrderInventoryDetailPanel({
     summaryIdx: number;
   } | null>(null);
   const [summaryRowModalDraft, setSummaryRowModalDraft] = useState<SummaryFormState | null>(null);
+  const [marketplaceAdjustmentTarget, setMarketplaceAdjustmentTarget] = useState<{
+    deviceId: string;
+    summaryIdx: number;
+  } | null>(null);
+  const [marketplaceAdjustmentDraft, setMarketplaceAdjustmentDraft] = useState<MarketplaceAdjustmentItem[]>([]);
+  const [marketplaceAdjustmentCustomLabel, setMarketplaceAdjustmentCustomLabel] = useState('');
   const [savingMarketplacePkRowKey, setSavingMarketplacePkRowKey] = useState<string | null>(null);
   const [marketplacePkSaveError, setMarketplacePkSaveError] = useState('');
+  const [selectedMarketplaceMoveKeys, setSelectedMarketplaceMoveKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [selectedMarketplacePushKeys, setSelectedMarketplacePushKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [movingMarketplaceRows, setMovingMarketplaceRows] = useState(false);
+  const [pushingMarketplaceRows, setPushingMarketplaceRows] = useState(false);
   const [marketplacePkSavedFingerprint, setMarketplacePkSavedFingerprint] = useState('');
   const [isAddDataModalOpen, setIsAddDataModalOpen] = useState(false);
   const [addModalInventoryType, setAddModalInventoryType] = useState('');
@@ -1402,6 +1468,76 @@ export function OrderInventoryDetailPanel({
   const [simpleRowDraft, setSimpleRowDraft] = useState<SimpleSummaryRow | null>(null);
   const summaryTableWrapRef = useRef<HTMLDivElement | null>(null);
   const summaryTableHScrollRef = useRef<HTMLDivElement | null>(null);
+  const summaryTableScrollSnapshotRef = useRef({ left: 0, top: 0 });
+  const [summaryTablePinnedScroll, setSummaryTablePinnedScroll] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
+  const summaryEditFocusCellRef = useRef<HTMLTableCellElement | null>(null);
+
+  const snapshotSummaryTableScroll = () => {
+    const viewport = summaryTableWrapRef.current;
+    if (!viewport) return;
+    summaryTableScrollSnapshotRef.current = {
+      left: viewport.scrollLeft,
+      top: viewport.scrollTop,
+    };
+  };
+
+  const restoreSummaryTableScroll = () => {
+    const viewport = summaryTableWrapRef.current;
+    if (!viewport) return;
+    const { left, top } = summaryTableScrollSnapshotRef.current;
+    viewport.scrollLeft = left;
+    viewport.scrollTop = top;
+    const bar = viewport
+      .closest('.erp-summary-table-scroll-shell')
+      ?.querySelector<HTMLElement>('.erp-summary-table-scroll-x');
+    if (bar && !bar.classList.contains('is-hidden')) {
+      bar.scrollLeft = left;
+    }
+  };
+
+  const focusSummaryEditCell = () => {
+    const cell = summaryEditFocusCellRef.current;
+    if (!cell) return;
+    const focusTarget = cell.querySelector<HTMLElement>(
+      'input:not([type="checkbox"]), select, textarea, button:not([disabled])',
+    );
+    focusTarget?.focus({ preventScroll: true });
+  };
+
+  const pinSummaryTableScrollForEdit = () => {
+    snapshotSummaryTableScroll();
+    setSummaryTablePinnedScroll({ ...summaryTableScrollSnapshotRef.current });
+    restoreSummaryTableScroll();
+  };
+
+  const beginSummaryRowInlineEdit = (rowKey: string, event: MouseEvent<HTMLTableRowElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const target = event.target;
+    summaryEditFocusCellRef.current =
+      target instanceof HTMLElement ? target.closest('td') : null;
+    flushSync(() => {
+      pinSummaryTableScrollForEdit();
+      setEditingSummaryRowKey(rowKey);
+    });
+    restoreSummaryTableScroll();
+  };
+
+  const beginMarketplacePkRowInlineEdit = (rowKey: string, event: MouseEvent<HTMLTableRowElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const target = event.target;
+    summaryEditFocusCellRef.current =
+      target instanceof HTMLElement ? target.closest('td') : null;
+    flushSync(() => {
+      pinSummaryTableScrollForEdit();
+      setEditingMarketplacePkRowKey(rowKey);
+    });
+    restoreSummaryTableScroll();
+  };
   const certificateFileInputRef = useRef<HTMLInputElement | null>(null);
   const pickupPhotoFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1593,10 +1729,13 @@ export function OrderInventoryDetailPanel({
     );
     let detail = `appended ${appended} row(s)`;
     if (replacedOrMerged > 0) {
-      detail =
-        strategy === 'merge-notes'
-          ? `overwrote fields and merged notes on ${replacedOrMerged} row(s), appended ${appended} row(s)`
-          : `overwrote all fields on ${replacedOrMerged} row(s), appended ${appended} row(s)`;
+      if (strategy === 'fill-empty-merge-notes') {
+        detail = `filled empty fields and merged notes on ${replacedOrMerged} row(s), appended ${appended} row(s)`;
+      } else if (strategy === 'merge-notes') {
+        detail = `overwrote fields and merged notes on ${replacedOrMerged} row(s), appended ${appended} row(s)`;
+      } else {
+        detail = `overwrote all fields on ${replacedOrMerged} row(s), appended ${appended} row(s)`;
+      }
     }
     if (skipped > 0) {
       detail = `appended ${appended} row(s), skipped ${skipped} duplicate order ID(s)`;
@@ -1826,6 +1965,116 @@ export function OrderInventoryDetailPanel({
     [summaryRows, summarySortStack],
   );
 
+  const marketplaceMoveEligibleRows = useMemo(
+    () =>
+      marketplacePendingStage
+        ? displayedSummaryRows.filter((row) =>
+            marketplaceRowCanMoveToProcessed(row.summary as Record<string, unknown>),
+          )
+        : [],
+    [displayedSummaryRows, marketplacePendingStage],
+  );
+
+  // Marketplace views only show rows that were actually pushed (or already processed/sold);
+  // rows never pushed from the serialization table stay hidden here.
+  const summaryRowsForTable = useMemo(() => {
+    if (!isMarketplaceView) return displayedSummaryRows;
+    return displayedSummaryRows.filter((row) => {
+      const s = row.summary as Record<string, unknown>;
+      return (
+        marketplaceRowIsPushed(s) ||
+        marketplaceRowIsProcessed(s) ||
+        String(s.marketplace_listing_status ?? '').trim() !== ''
+      );
+    });
+  }, [displayedSummaryRows, isMarketplaceView]);
+
+  const marketplaceAdjustmentColumns = useMemo(() => {
+    if (!marketplacePendingStage) return [];
+    const columns = new Map<string, { id: string; label: string }>();
+    for (const row of summaryRowsForTable) {
+      for (const item of normalizeMarketplaceAdjustments(row.summary.marketplace_adjustments)) {
+        if (item.enabled || item.value.trim() !== '') {
+          columns.set(item.id, { id: item.id, label: item.label });
+        }
+      }
+    }
+    return [...columns.values()];
+  }, [marketplacePendingStage, summaryRowsForTable]);
+
+  const marketplaceAdjustmentHostColumn = (column: { id: string; label: string }): SummaryColumnId | 'custom' => {
+    const normalized = (value: string) =>
+      value
+        .trim()
+        .replace(/^market\s+place\s+/i, '')
+        .replace(/^custom-/i, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '');
+    const key = normalized(column.label) || normalized(column.id);
+    const map: Record<string, SummaryColumnId> = {
+      type: 'type',
+      devicetype: 'type',
+      orderid: 'order_id',
+      location: 'location',
+      part: 'part_number',
+      partnumber: 'part_number',
+      serial: 'serial_number',
+      serialnumber: 'serial_number',
+      model: 'model_type',
+      modeltype: 'model_type',
+      processor: 'processor',
+      cpu: 'processor',
+      gpu: 'gpu',
+      ram: 'ram',
+      memory: 'ram',
+      storage: 'storage',
+      ssd: 'storage',
+      os: 'os',
+      operatingsystem: 'os',
+      battery: 'battery_health',
+      batteryhealth: 'battery_health',
+      display: 'display',
+      touch: 'touch',
+      grade: 'cosmetic_condition_grade',
+      cosmeticconditiongrade: 'cosmetic_condition_grade',
+      datawipe: 'data_wipe_enabled',
+      wipedate: 'data_wipe_calendar',
+      hddmodel: 'hdd_model',
+      hddserial: 'hdd_serial_number',
+      hddserialnumber: 'hdd_serial_number',
+      secondaryhddmodel: 'secondary_hdd_model',
+      secondaryhddserial: 'secondary_hdd_serial_number',
+      secondaryhddserialnumber: 'secondary_hdd_serial_number',
+      nextstep: 'next_step',
+      notes: 'notes',
+    };
+    const matched = map[key];
+    if (matched && isSummaryColumnVisible(matched)) return matched;
+    return 'custom';
+  };
+
+  const marketplaceAdjustmentColumnsAfter = (columnId: string) =>
+    marketplaceAdjustmentColumns.filter((column) => marketplaceAdjustmentHostColumn(column) === columnId);
+
+  const marketplaceCustomAdjustmentColumns = marketplaceAdjustmentColumns.filter(
+    (column) => marketplaceAdjustmentHostColumn(column) === 'custom',
+  );
+
+  const renderMarketplaceAdjustmentHeaders = (columns: Array<{ id: string; label: string }>) =>
+    columns.map((column) => (
+      <Fragment key={column.id}>
+        <Th className="erp-marketplace-adjustment-col min-w-[9rem]">
+          {column.label}
+        </Th>
+      </Fragment>
+    ));
+
+  const selectedMarketplaceMoveCount = useMemo(
+    () =>
+      marketplaceMoveEligibleRows.filter((row) => selectedMarketplaceMoveKeys.has(row.key)).length,
+    [marketplaceMoveEligibleRows, selectedMarketplaceMoveKeys],
+  );
+
   const orderMarketplaceDetailRows = useMemo((): OrderDetailRow[] => {
     const o = order as ErpOrder & { detail_rows?: OrderDetailRow[]; detailRows?: OrderDetailRow[] };
     const raw = o.detail_rows ?? o.detailRows;
@@ -1891,7 +2140,9 @@ export function OrderInventoryDetailPanel({
           (marketplaceCells && marketplaceCells.pkStatus !== '—' ? marketplaceCells.pkStatus : ''),
         crm.marketplacePkStatusNames,
       ),
-      pk_date: String(summary.pk_date ?? '').trim(),
+      pk_date: marketplacePendingStage
+        ? marketplacePkDateOrToday(summary.pk_date)
+        : String(summary.pk_date ?? '').trim(),
       asin:
         String(summary.asin ?? '').trim() ||
         (marketplaceCells && marketplaceCells.asin !== '—' ? marketplaceCells.asin : ''),
@@ -1909,6 +2160,68 @@ export function OrderInventoryDetailPanel({
 
   const patchSummaryRowModalDraft = (patch: Partial<SummaryFormState>) => {
     setSummaryRowModalDraft((draft) => (draft ? { ...draft, ...patch } : draft));
+  };
+
+  const openMarketplaceAdjustmentModal = (deviceId: string, summaryIdx: number) => {
+    const summary = deviceEntries.find((entry) => entry.id === deviceId)?.summaries[summaryIdx];
+    if (!summary) return;
+    setMarketplaceAdjustmentTarget({ deviceId, summaryIdx });
+    setMarketplaceAdjustmentDraft(marketplaceAdjustmentsForEditing(summary.marketplace_adjustments));
+    setMarketplaceAdjustmentCustomLabel('');
+    setMarketplacePkSaveError('');
+  };
+
+  const closeMarketplaceAdjustmentModal = () => {
+    setMarketplaceAdjustmentTarget(null);
+    setMarketplaceAdjustmentDraft([]);
+    setMarketplaceAdjustmentCustomLabel('');
+  };
+
+  const patchMarketplaceAdjustmentDraft = (id: string, patch: Partial<MarketplaceAdjustmentItem>) => {
+    setMarketplaceAdjustmentDraft((items) =>
+      items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    );
+  };
+
+  const addMarketplaceAdjustmentCustomColumn = () => {
+    const rawLabel = marketplaceAdjustmentCustomLabel.trim();
+    const label = marketplaceAdjustmentDisplayLabel(rawLabel);
+    if (!label) return;
+    const id = marketplaceAdjustmentColumnKey(rawLabel);
+    setMarketplaceAdjustmentDraft((items) => {
+      if (items.some((item) => item.id === id || item.label.toLowerCase() === label.toLowerCase())) {
+        return items;
+      }
+      return [...items, { id, label, value: '', enabled: true, custom: true }];
+    });
+    setMarketplaceAdjustmentCustomLabel('');
+  };
+
+  const saveMarketplaceAdjustmentModal = () => {
+    if (!marketplaceAdjustmentTarget) return;
+    patchDeviceSummary(marketplaceAdjustmentTarget.deviceId, marketplaceAdjustmentTarget.summaryIdx, {
+      marketplace_adjustments: normalizeMarketplaceAdjustments(marketplaceAdjustmentDraft),
+    });
+    closeMarketplaceAdjustmentModal();
+  };
+
+  const patchMarketplaceAdjustmentValue = (
+    deviceId: string,
+    summaryIdx: number,
+    summary: SummaryFormState,
+    column: { id: string; label: string },
+    value: string,
+  ) => {
+    const items = marketplaceAdjustmentsForEditing(summary.marketplace_adjustments);
+    const found = items.some((item) => item.id === column.id);
+    const next = found
+      ? items.map((item) =>
+          item.id === column.id ? { ...item, value, enabled: true } : item,
+        )
+      : [...items, { id: column.id, label: column.label, value, enabled: true, custom: true }];
+    patchDeviceSummary(deviceId, summaryIdx, {
+      marketplace_adjustments: normalizeMarketplaceAdjustments(next),
+    });
   };
 
   const marketplacePkTableRows = useMemo(
@@ -1988,7 +2301,8 @@ export function OrderInventoryDetailPanel({
   const saveMarketplacePkFields = async (
     deviceId: string,
     summaryIdx: number,
-    draft: SummaryFormState,
+    draft: Pick<SummaryFormState, 'pk_status' | 'pk_date' | 'asin' | 'pk_team_notes'> &
+      Partial<SummaryFormState>,
     options?: {
       closeModal?: boolean;
       reloadFromResponse?: boolean;
@@ -2010,6 +2324,9 @@ export function OrderInventoryDetailPanel({
     }
     setMarketplacePkSaveError('');
     const pkPatch = marketplacePkValuesFromSummary(draft);
+    if (marketplacePendingStage && !pkPatch.pk_date) {
+      pkPatch.pk_date = marketplacePkDateOrToday('');
+    }
     patchDeviceSummary(deviceId, summaryIdx, pkPatch);
     try {
       const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}/marketplace-summary-row`, {
@@ -2038,7 +2355,9 @@ export function OrderInventoryDetailPanel({
         refreshMarketplacePkSavedFingerprint(deviceEntries);
       }
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
-        onInventoryDetailSaved(order.id, patch);
+        const apiData =
+          json?.data && typeof json.data === 'object' ? (json.data as Record<string, unknown>) : undefined;
+        onInventoryDetailSaved(order.id, patch, apiData);
       }
       if (options?.closeModal !== false) {
         closeSummaryRowModal();
@@ -2094,6 +2413,90 @@ export function OrderInventoryDetailPanel({
       // saveMarketplacePkFields sets marketplacePkSaveError
     } finally {
       setSavingMarketplacePkRowKey(null);
+    }
+  };
+
+  const toggleMarketplaceMoveRow = (key: string, checked: boolean) => {
+    setSelectedMarketplaceMoveKeys((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+
+  const toggleAllMarketplaceMoveRows = (checked: boolean) => {
+    if (checked) {
+      setSelectedMarketplaceMoveKeys(new Set(marketplaceMoveEligibleRows.map((row) => row.key)));
+      return;
+    }
+    setSelectedMarketplaceMoveKeys(new Set());
+  };
+
+  const moveSelectedMarketplaceRowsToProcessed = async () => {
+    if (!canEditMarketplacePkFields || !marketplacePendingStage) return;
+    const selected = displayedSummaryRows.filter(
+      (row) =>
+        selectedMarketplaceMoveKeys.has(row.key) &&
+        marketplaceRowCanMoveToProcessed(row.summary as Record<string, unknown>),
+    );
+    if (!selected.length) return;
+    if (
+      !(await confirmAction(
+        confirmUpdateRecord(
+          selected.length === 1 ? 'this row to Processed' : `${selected.length} rows to Processed`,
+        ),
+      ))
+    ) {
+      return;
+    }
+    setMovingMarketplaceRows(true);
+    setMarketplacePkSaveError('');
+    try {
+      let lastPatch: OrderSavedPatch | null = null;
+      let lastData: Record<string, unknown> | undefined;
+      for (let i = 0; i < selected.length; i += 1) {
+        const row = selected[i]!;
+        const summary = row.summary;
+        const result = await patchMarketplaceSummaryRow(order.id, {
+          serial_number: String(summary.serial_number ?? ''),
+          order_id: String(summary.order_id ?? ''),
+          move_to_processed: true,
+        });
+        lastPatch = result.patch;
+        lastData = result.data;
+        const savedDetail = (result.patch.crm_payload_json?.inventory_detail ?? {}) as Record<
+          string,
+          unknown
+        >;
+        const sid = String(order.source_order_id ?? '');
+        const entries = buildDeviceEntriesFromDetail(savedDetail, sid, simpleSummaryRows);
+        setDeviceEntries(entries);
+        if (i === selected.length - 1) {
+          refreshMarketplacePkSavedFingerprint(entries);
+        }
+      }
+      setSelectedMarketplaceMoveKeys(new Set());
+      if (onInventoryDetailSaved && lastPatch && Object.keys(lastPatch).length > 0) {
+        onInventoryDetailSaved(order.id, lastPatch, lastData);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to move rows to Processed.';
+      if (/already on processed/i.test(message)) {
+        for (const row of selected) {
+          patchDeviceSummary(row.deviceId, row.summaryIdx, {
+            marketplace_processed_at: row.summary.marketplace_processed_at || new Date().toISOString(),
+            marketplace_shipment_date:
+              row.summary.marketplace_shipment_date || todayIsoLocal(),
+          });
+        }
+        setSelectedMarketplaceMoveKeys(new Set());
+        setMarketplacePkSaveError('');
+      } else {
+        setMarketplacePkSaveError(message);
+      }
+    } finally {
+      setMovingMarketplaceRows(false);
     }
   };
 
@@ -2446,6 +2849,38 @@ export function OrderInventoryDetailPanel({
     setSimpleRowDraft({ ...focusRow });
     setIsAddDataModalOpen(false);
   };
+  useEffect(() => {
+    if (!editingSummaryRowKey && !editingMarketplacePkRowKey) {
+      setSummaryTablePinnedScroll(null);
+      return;
+    }
+    if (!summaryTablePinnedScroll) return;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setSummaryTablePinnedScroll(null);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [editingSummaryRowKey, editingMarketplacePkRowKey, summaryTablePinnedScroll]);
+
+  useLayoutEffect(() => {
+    if (!editingSummaryRowKey && !editingMarketplacePkRowKey) return;
+    restoreSummaryTableScroll();
+    const raf = requestAnimationFrame(() => {
+      restoreSummaryTableScroll();
+      focusSummaryEditCell();
+      requestAnimationFrame(() => {
+        restoreSummaryTableScroll();
+        summaryEditFocusCellRef.current = null;
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editingSummaryRowKey, editingMarketplacePkRowKey]);
+
   useEffect(() => {
     if (!editingSummaryRowKey) return;
     const handlePointerDown = (event: PointerEvent) => {
@@ -2987,8 +3422,7 @@ export function OrderInventoryDetailPanel({
     return summaryRows.length > 0;
   }, [summaryLockedForEdit, isMarketplaceView, isSimpleInventoryView, simpleSummaryRows, summaryRows.length]);
 
-  const marketplacePushed =
-    order.marketplace_pushed_at != null && String(order.marketplace_pushed_at).trim() !== '';
+  const marketplacePushed = orderMarketplacePushedAtOrderLevel(order);
 
   const effectiveServiceLabelsForMarketplace = useMemo(
     () =>
@@ -3016,11 +3450,120 @@ export function OrderInventoryDetailPanel({
     ],
   );
 
+  /** Row-level marketplace push — independent of summary lock, serialization status, and ITAD tracks. */
+  const serializationMarketplacePushEnabled = useMemo(
+    () =>
+      !isMarketplaceView &&
+      !isSimpleInventoryView &&
+      summaryRows.length > 0 &&
+      storedPermissions.includes(MARKETPLACE_EDIT_PERMISSION) &&
+      canViewSummaryTableSection,
+    [
+      isMarketplaceView,
+      isSimpleInventoryView,
+      summaryRows.length,
+      storedPermissions,
+      canViewSummaryTableSection,
+    ],
+  );
+
+  const marketplacePushEligibleRows = useMemo(
+    () =>
+      serializationMarketplacePushEnabled
+        ? displayedSummaryRows.filter((row) =>
+            marketplaceRowCanPushToMarketplace(row.summary as Record<string, unknown>),
+          )
+        : [],
+    [displayedSummaryRows, serializationMarketplacePushEnabled],
+  );
+
+  const selectedMarketplacePushCount = useMemo(
+    () =>
+      marketplacePushEligibleRows.filter((row) => selectedMarketplacePushKeys.has(row.key)).length,
+    [marketplacePushEligibleRows, selectedMarketplacePushKeys],
+  );
+
   const showPushToMarketplace =
     !isMarketplaceView &&
     !marketplacePushed &&
     marketplaceWorkflowReady &&
     typeof onPushToMarketplace === 'function';
+
+  const toggleMarketplacePushRow = (key: string, checked: boolean) => {
+    setSelectedMarketplacePushKeys((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+
+  const toggleAllMarketplacePushRows = (checked: boolean) => {
+    if (checked) {
+      setSelectedMarketplacePushKeys(new Set(marketplacePushEligibleRows.map((row) => row.key)));
+      return;
+    }
+    setSelectedMarketplacePushKeys(new Set());
+  };
+
+  const pushSelectedRowsToMarketplace = async () => {
+    if (!serializationMarketplacePushEnabled) return;
+    const selected = displayedSummaryRows.filter(
+      (row) =>
+        selectedMarketplacePushKeys.has(row.key) &&
+        marketplaceRowCanPushToMarketplace(row.summary as Record<string, unknown>),
+    );
+    if (!selected.length) return;
+    if (
+      !(await confirmAction(
+        confirmPushRowsToMarketplace(
+          selected.map((row) => ({
+            key: row.key,
+            deviceType: String(row.summary.device_type ?? row.inventoryType ?? ''),
+            orderId: String(row.summary.order_id ?? ''),
+            serialNumber: String(row.summary.serial_number ?? ''),
+          })),
+        ),
+      ))
+    ) {
+      return;
+    }
+    setPushingMarketplaceRows(true);
+    setInventorySaveError('');
+    try {
+      const result = await pushMarketplaceInventoryRows(
+        order.id,
+        selected.map((row) => ({ summary: row.summary as Record<string, unknown> })),
+      );
+      if (result) {
+        const savedDetail = (result.patch.crm_payload_json?.inventory_detail ?? {}) as Record<
+          string,
+          unknown
+        >;
+        const sid = String(order.source_order_id ?? '');
+        setDeviceEntries(buildDeviceEntriesFromDetail(savedDetail, sid, simpleSummaryRows));
+        setSelectedMarketplacePushKeys(new Set());
+        if (onInventoryDetailSaved && Object.keys(result.patch).length > 0) {
+          onInventoryDetailSaved(order.id, result.patch, result.data);
+        }
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to push rows to Marketplace.';
+      if (/already on marketplace/i.test(message)) {
+        for (const row of selected) {
+          patchDeviceSummary(row.deviceId, row.summaryIdx, {
+            marketplace_pushed_at: row.summary.marketplace_pushed_at || new Date().toISOString(),
+          });
+        }
+        setSelectedMarketplacePushKeys(new Set());
+        setInventorySaveError('');
+      } else {
+        setInventorySaveError(message);
+      }
+    } finally {
+      setPushingMarketplaceRows(false);
+    }
+  };
 
   const handlePushToMarketplace = async () => {
     if (!onPushToMarketplace) return;
@@ -4547,9 +5090,9 @@ export function OrderInventoryDetailPanel({
                   {order.source_order_id || `Order #${order.id}`}
                 </h2>
                 <p className="mt-1 truncate text-sm text-muted">{company.name}</p>
-                {isMarketplaceView && order.marketplace_pushed_at ? (
+                {isMarketplaceView && marketplacePushed ? (
                   <p className="mt-1 text-xs text-muted">
-                    Pushed {new Date(String(order.marketplace_pushed_at)).toLocaleString()}
+                    Order pushed {new Date(String(order.marketplace_pushed_at)).toLocaleString()}
                   </p>
                 ) : null}
               </div>
@@ -6380,6 +6923,13 @@ export function OrderInventoryDetailPanel({
                 Completed in ITAD Processing Center before pushing to Marketplace.
               </p>
             ) : null}
+            {serializationMarketplacePushEnabled ? (
+              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                Row push: select rows and use Push rows. Does not mark the whole order as pushed — only those
+                rows appear on Pending Processing and grey out here. Use the header Push to Marketplace for
+                the full order workflow.
+              </p>
+            ) : null}
             {!isMarketplaceView && !isSimpleInventoryView && summaryRows.length > 0 && !summaryTableLocked ? (
               <p className="mt-1 text-[11px] text-muted">
                 Click column headers to sort. Hold Shift and click to sort by multiple columns.
@@ -6402,6 +6952,36 @@ export function OrderInventoryDetailPanel({
               >
                 <Printer size={14} aria-hidden />
                 {printingSummaryStickers ? 'Printing…' : 'Print Sticker'}
+              </button>
+            ) : null}
+            {serializationMarketplacePushEnabled && selectedMarketplacePushCount > 0 ? (
+              <button
+                type="button"
+                className="btn-primary inline-flex items-center gap-1.5 border border-accent/30 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => void pushSelectedRowsToMarketplace()}
+                disabled={pushingMarketplaceRows}
+                title="Push selected rows to Marketplace Pending Processing (no lock or ITAD status required)"
+              >
+                <Store size={14} aria-hidden />
+                {pushingMarketplaceRows
+                  ? 'Pushing…'
+                  : `Push rows (${selectedMarketplacePushCount})`}
+              </button>
+            ) : null}
+            {marketplacePendingStage &&
+            canEditMarketplacePkFields &&
+            selectedMarketplaceMoveCount > 0 ? (
+              <button
+                type="button"
+                className="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => void moveSelectedMarketplaceRowsToProcessed()}
+                disabled={movingMarketplaceRows}
+                title="Move selected rows with PK status to Processed"
+              >
+                <Check size={14} aria-hidden />
+                {movingMarketplaceRows
+                  ? 'Moving…'
+                  : `Move to Processed (${selectedMarketplaceMoveCount})`}
               </button>
             ) : null}
             {!isSimpleInventoryView && summaryRows.length > 0 && (isMarketplaceView || canViewSummaryTableSection) ? (
@@ -6510,7 +7090,9 @@ export function OrderInventoryDetailPanel({
           <SummaryTableScrollShell
             scrollRef={summaryTableWrapRef}
             horizontalScrollRef={summaryTableHScrollRef}
-            className={cn('mt-4', summaryTableArrowScrollClassName)}
+            lockScrollPosition={summaryTablePinnedScroll != null}
+            pinnedScroll={summaryTablePinnedScroll}
+            className={cn('mt-4 erp-summary-table-scroll--dual', summaryTableArrowScrollClassName)}
             aria-label="Summary table"
           >
             <table className="w-full min-w-[640px] text-sm">
@@ -6670,7 +7252,9 @@ export function OrderInventoryDetailPanel({
           <SummaryTableScrollShell
             scrollRef={summaryTableWrapRef}
             horizontalScrollRef={summaryTableHScrollRef}
-            className={cn('mt-4', summaryTableArrowScrollClassName)}
+            lockScrollPosition={summaryTablePinnedScroll != null}
+            pinnedScroll={summaryTablePinnedScroll}
+            className={cn('mt-4 erp-summary-table-scroll--dual', summaryTableArrowScrollClassName)}
             aria-label="Summary table"
           >
             <table
@@ -6682,6 +7266,44 @@ export function OrderInventoryDetailPanel({
             >
               <thead>
                 <tr>
+                  {serializationMarketplacePushEnabled ? (
+                    <Th className="erp-mkt-col-select min-w-[3.75rem] border-l-2 border-accent/25 pl-2">
+                      <span className="mb-1 block text-[9px] font-semibold uppercase tracking-wider text-accent">
+                        Mkt
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="erp-theme-checkbox"
+                        checked={
+                          marketplacePushEligibleRows.length > 0 &&
+                          marketplacePushEligibleRows.every((row) =>
+                            selectedMarketplacePushKeys.has(row.key),
+                          )
+                        }
+                        disabled={marketplacePushEligibleRows.length === 0}
+                        onChange={(event) => toggleAllMarketplacePushRows(event.target.checked)}
+                        aria-label="Select all rows ready to push to marketplace"
+                      />
+                    </Th>
+                  ) : null}
+                  {marketplacePendingStage ? (
+                    <Th className="erp-mkt-col-select min-w-[3.5rem]">
+                      <input
+                        type="checkbox"
+                        className="erp-theme-checkbox"
+                        checked={
+                          marketplaceMoveEligibleRows.length > 0 &&
+                          marketplaceMoveEligibleRows.every((row) =>
+                            selectedMarketplaceMoveKeys.has(row.key),
+                          )
+                        }
+                        disabled={marketplaceMoveEligibleRows.length === 0}
+                        onChange={(event) => toggleAllMarketplaceMoveRows(event.target.checked)}
+                        aria-label="Select all rows ready to move"
+                      />
+                    </Th>
+                  ) : null}
+                  {marketplacePendingStage ? <Th className="erp-mkt-action-col">{' '}</Th> : null}
                   {isMarketplaceView ? <Th className="erp-mkt-action-col">{' '}</Th> : null}
                   {isMarketplaceView ? (
                     <>
@@ -6746,42 +7368,54 @@ export function OrderInventoryDetailPanel({
                       readOnly={isMarketplaceView}
                     />
                   ) : null}
-                  {isSummaryColumnVisible('processor') ? (
-                    <SortableSummaryTh
-                      columnId="processor"
-                      label="Processor"
-                      sortStack={summarySortStack}
-                      onSort={handleSummarySortClick}
-                      readOnly={isMarketplaceView}
-                    />
-                  ) : null}
-                  {isSummaryColumnVisible('gpu') ? (
-                    <SortableSummaryTh
-                      columnId="gpu"
-                      label="GPU"
-                      sortStack={summarySortStack}
-                      onSort={handleSummarySortClick}
-                      readOnly={isMarketplaceView}
-                    />
-                  ) : null}
-                  {isSummaryColumnVisible('ram') ? (
-                    <SortableSummaryTh
-                      columnId="ram"
-                      label="RAM"
-                      sortStack={summarySortStack}
-                      onSort={handleSummarySortClick}
-                      readOnly={isMarketplaceView}
-                    />
-                  ) : null}
-                  {isSummaryColumnVisible('storage') ? (
-                    <SortableSummaryTh
-                      columnId="storage"
-                      label="Storage"
-                      sortStack={summarySortStack}
-                      onSort={handleSummarySortClick}
-                      readOnly={isMarketplaceView}
-                    />
-                  ) : null}
+	                  {isSummaryColumnVisible('processor') ? (
+	                    <>
+	                      <SortableSummaryTh
+	                        columnId="processor"
+	                        label="Processor"
+	                        sortStack={summarySortStack}
+	                        onSort={handleSummarySortClick}
+	                        readOnly={isMarketplaceView}
+	                      />
+	                      {renderMarketplaceAdjustmentHeaders(marketplaceAdjustmentColumnsAfter('processor'))}
+	                    </>
+	                  ) : null}
+	                  {isSummaryColumnVisible('gpu') ? (
+	                    <>
+	                      <SortableSummaryTh
+	                        columnId="gpu"
+	                        label="GPU"
+	                        sortStack={summarySortStack}
+	                        onSort={handleSummarySortClick}
+	                        readOnly={isMarketplaceView}
+	                      />
+	                      {renderMarketplaceAdjustmentHeaders(marketplaceAdjustmentColumnsAfter('gpu'))}
+	                    </>
+	                  ) : null}
+	                  {isSummaryColumnVisible('ram') ? (
+	                    <>
+	                      <SortableSummaryTh
+	                        columnId="ram"
+	                        label="RAM"
+	                        sortStack={summarySortStack}
+	                        onSort={handleSummarySortClick}
+	                        readOnly={isMarketplaceView}
+	                      />
+	                      {renderMarketplaceAdjustmentHeaders(marketplaceAdjustmentColumnsAfter('ram'))}
+	                    </>
+	                  ) : null}
+	                  {isSummaryColumnVisible('storage') ? (
+	                    <>
+	                      <SortableSummaryTh
+	                        columnId="storage"
+	                        label="Storage"
+	                        sortStack={summarySortStack}
+	                        onSort={handleSummarySortClick}
+	                        readOnly={isMarketplaceView}
+	                      />
+	                      {renderMarketplaceAdjustmentHeaders(marketplaceAdjustmentColumnsAfter('storage'))}
+	                    </>
+	                  ) : null}
                   {isSummaryColumnVisible('os') ? (
                     <SortableSummaryTh
                       columnId="os"
@@ -6899,12 +7533,13 @@ export function OrderInventoryDetailPanel({
                       readOnly={isMarketplaceView}
                     />
                   ) : null}
+	                  {renderMarketplaceAdjustmentHeaders(marketplaceCustomAdjustmentColumns)}
                   {!isMarketplaceView ? <Th className="text-center">Pictures</Th> : null}
                   {!isMarketplaceView && !summaryLockedForEdit ? <Th>Actions</Th> : null}
                 </tr>
               </thead>
               <tbody>
-                {displayedSummaryRows.map((row, rowIndex) => {
+                {summaryRowsForTable.map((row, rowIndex) => {
                   const isEditing = !isMarketplaceView && editingSummaryRowKey === row.key;
                   const isEditingMarketplacePk =
                     isMarketplaceView &&
@@ -6921,7 +7556,62 @@ export function OrderInventoryDetailPanel({
                         crm.marketplacePkStatusNames,
                       )
                     : null;
-                  return (
+                  const rowMovedToProcessed =
+                    marketplacePendingStage &&
+                    marketplaceRowIsProcessed(s as Record<string, unknown>);
+                  const canMoveRow =
+                    marketplacePendingStage &&
+                    marketplaceRowCanMoveToProcessed(s as Record<string, unknown>);
+                  const isMoveRowSelected = !rowMovedToProcessed && selectedMarketplaceMoveKeys.has(row.key);
+                  const rowPushedToMarketplace =
+                    serializationMarketplacePushEnabled &&
+                    marketplaceRowIsPushed(s as Record<string, unknown>);
+	                  const canPushRow =
+	                    serializationMarketplacePushEnabled &&
+	                    marketplaceRowCanPushToMarketplace(s as Record<string, unknown>);
+	                  const isPushRowSelected = !rowPushedToMarketplace && selectedMarketplacePushKeys.has(row.key);
+                  const renderMarketplaceAdjustmentCellsForRow = (columns: Array<{ id: string; label: string }>) =>
+                    columns.map((column) => {
+                      const adjustment = normalizeMarketplaceAdjustments(s.marketplace_adjustments).find(
+                        (item) => item.id === column.id,
+                      );
+                      const enabled = Boolean(adjustment?.enabled || adjustment?.value);
+                      const value = adjustment?.value ?? '';
+                      return (
+                        <Fragment key={column.id}>
+                          <Td
+                            className={cn(
+                              'erp-marketplace-adjustment-col min-w-[9rem]',
+                              !enabled && 'erp-marketplace-adjustment-col--empty',
+                            )}
+                          >
+                            {!enabled ? (
+                              <span aria-hidden="true">&nbsp;</span>
+                            ) : canEditMarketplacePkFields && marketplacePendingStage && !rowMovedToProcessed ? (
+                              <input
+                                className="erp-marketplace-pk-field w-[9rem]"
+                                value={value}
+                                aria-label={column.label}
+                                onChange={(event) =>
+                                  patchMarketplaceAdjustmentValue(
+                                    row.deviceId,
+                                    row.summaryIdx,
+                                    s,
+                                    column,
+                                    event.target.value,
+                                  )
+                                }
+                                onClick={(event) => event.stopPropagation()}
+                                onDoubleClick={(event) => event.stopPropagation()}
+                              />
+                            ) : (
+                              <MarketplaceSummaryCellText value={value} />
+                            )}
+                          </Td>
+                        </Fragment>
+                      );
+                    });
+	                  return (
                     <tr
                       key={row.key}
                       data-summary-row-key={row.key}
@@ -6929,24 +7619,105 @@ export function OrderInventoryDetailPanel({
                         'hover:bg-subtle',
                         rowUnknown && 'bg-rose/[0.06] ring-1 ring-rose/30 ring-inset',
                         isEditingMarketplacePk && 'erp-summary-row--pk-edit',
-                        isMarketplaceView && canEditMarketplacePkFields && 'cursor-pointer',
+                        isMarketplaceView &&
+                          canEditMarketplacePkFields &&
+                          !rowMovedToProcessed &&
+                          'cursor-pointer',
+                        isMoveRowSelected && 'bg-accent/5',
+                        isPushRowSelected && 'bg-accent/5',
+                        rowMovedToProcessed && 'erp-summary-row--moved-processed',
+                        rowPushedToMarketplace && 'erp-summary-row--pushed-marketplace',
                       )}
                       onDoubleClick={
                         isMarketplaceView
-                          ? canEditMarketplacePkFields
-                            ? () => setEditingMarketplacePkRowKey(row.key)
+                          ? canEditMarketplacePkFields && !rowMovedToProcessed
+                            ? (event) => beginMarketplacePkRowInlineEdit(row.key, event)
                             : undefined
                           : summaryLockedForEdit
                             ? undefined
-                            : () => setEditingSummaryRowKey(row.key)
+                            : (event) => beginSummaryRowInlineEdit(row.key, event)
                       }
                     >
-                      {isMarketplaceView ? (
-                        <Td className="erp-mkt-action-col">
-                          {canEditMarketplacePkFields ? (
+                      {serializationMarketplacePushEnabled ? (
+                        <Td
+                          className="erp-mkt-col-select min-w-[3.75rem] border-l-2 border-accent/25 pl-2"
+                          onClick={(event) => event.stopPropagation()}
+                          onDoubleClick={(event) => event.stopPropagation()}
+                        >
+                          {rowPushedToMarketplace ? (
+                            <span
+                              className="text-[10px] font-semibold uppercase tracking-wide text-muted"
+                              title="Pushed to Marketplace"
+                            >
+                              pushed
+                            </span>
+	                          ) : canPushRow ? (
+	                            <input
+	                              type="checkbox"
+	                              className="erp-theme-checkbox"
+                              checked={isPushRowSelected}
+                              onChange={(event) =>
+                                toggleMarketplacePushRow(row.key, event.target.checked)
+                              }
+                              aria-label={`Select row ${String(s.order_id ?? s.serial_number ?? row.key)} for marketplace push`}
+                            />
+                          ) : null}
+                        </Td>
+                      ) : null}
+                      {marketplacePendingStage ? (
+                        <Td
+                          className="erp-mkt-col-select min-w-[3.5rem]"
+                          onClick={(event) => event.stopPropagation()}
+                          onDoubleClick={(event) => event.stopPropagation()}
+                        >
+                          {rowMovedToProcessed ? (
+                            <span
+                              className="text-[10px] font-semibold uppercase tracking-wide text-muted"
+                              title="Moved to Processed"
+                            >
+                              moved
+                            </span>
+	                          ) : canMoveRow ? (
+	                            <input
+	                              type="checkbox"
+	                              className="erp-theme-checkbox"
+                              checked={isMoveRowSelected}
+                              onChange={(event) =>
+                                toggleMarketplaceMoveRow(row.key, event.target.checked)
+                              }
+                              aria-label={`Select row ${String(s.order_id ?? s.serial_number ?? row.key)}`}
+                            />
+                          ) : null}
+                        </Td>
+	                      ) : null}
+                      {marketplacePendingStage ? (
+                        <Td
+                          className="erp-mkt-action-col"
+                          onClick={(event) => event.stopPropagation()}
+                          onDoubleClick={(event) => event.stopPropagation()}
+                        >
+                          {canEditMarketplacePkFields && !rowMovedToProcessed ? (
                             <button
                               type="button"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-divider/60 bg-card text-muted shadow-sm transition-colors hover:border-accent/40 hover:bg-accent/10 hover:text-accent"
+                              className="erp-table-icon-button"
+                              title="Marketplace adjustment"
+                              aria-label="Marketplace adjustment"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openMarketplaceAdjustmentModal(row.deviceId, row.summaryIdx);
+                              }}
+                            >
+                              <Plus size={15} aria-hidden />
+                            </button>
+                          ) : null}
+                        </Td>
+                      ) : null}
+	                      {isMarketplaceView ? (
+	                        <Td className="erp-mkt-action-col">
+	                          {canEditMarketplacePkFields && !rowMovedToProcessed ? (
+	                            <button
+	                              type="button"
+	                              className="erp-table-icon-button"
                               title="Edit marketplace row"
                               aria-label="Edit marketplace row"
                               onClick={(event) => {
@@ -6973,7 +7744,7 @@ export function OrderInventoryDetailPanel({
                                   )
                                 : '')
                             }
-                            editable={isEditingMarketplacePk}
+                            editable={isEditingMarketplacePk && !rowMovedToProcessed}
                             pkStatusAllowedNames={crm.marketplacePkStatusNames}
                             onChange={(next) =>
                               patchDeviceSummary(row.deviceId, row.summaryIdx, {
@@ -6984,8 +7755,12 @@ export function OrderInventoryDetailPanel({
                           <MarketplacePkTableCell
                             label="Date"
                             variant="date"
-                            value={String(s.pk_date ?? '').trim()}
-                            editable={isEditingMarketplacePk}
+                            value={
+                              marketplacePendingStage
+                                ? marketplacePkDateOrToday(s.pk_date)
+                                : String(s.pk_date ?? '').trim()
+                            }
+                            editable={isEditingMarketplacePk && !rowMovedToProcessed}
                             onChange={(next) =>
                               patchDeviceSummary(row.deviceId, row.summaryIdx, {
                                 pk_date: normalizeMarketplacePkDate(next),
@@ -6999,7 +7774,7 @@ export function OrderInventoryDetailPanel({
                                 ? String(s.asin ?? '')
                                 : String(s.asin ?? '').trim() || marketplaceCells?.asin
                             }
-                            editable={isEditingMarketplacePk}
+                            editable={isEditingMarketplacePk && !rowMovedToProcessed}
                             mono
                             onChange={(next) => patchDeviceSummary(row.deviceId, row.summaryIdx, { asin: next })}
                           />
@@ -7010,7 +7785,7 @@ export function OrderInventoryDetailPanel({
                                 ? String(s.pk_team_notes ?? '')
                                 : String(s.pk_team_notes ?? '').trim() || marketplaceCells?.pkTeamNotes
                             }
-                            editable={isEditingMarketplacePk}
+                            editable={isEditingMarketplacePk && !rowMovedToProcessed}
                             multiline
                             onChange={(next) =>
                               patchDeviceSummary(row.deviceId, row.summaryIdx, { pk_team_notes: next })
@@ -7162,66 +7937,78 @@ export function OrderInventoryDetailPanel({
                           )}
                         </Td>
                       ) : null}
-                      {isSummaryColumnVisible('processor') ? (
-                        <Td>
-                          {isEditing ? (
-                            <input
-                              className="input-surface w-[140px]"
-                              value={s.processor}
-                              onChange={(e) =>
-                                patchDeviceSummary(row.deviceId, row.summaryIdx, { processor: e.target.value })
-                              }
-                            />
-                          ) : (
-                            s.processor || '—'
-                          )}
-                        </Td>
-                      ) : null}
-                      {isSummaryColumnVisible('gpu') ? (
-                        <Td>
-                          {isEditing ? (
-                            <input
-                              className="input-surface w-[140px]"
-                              value={s.gpu}
-                              onChange={(e) =>
-                                patchDeviceSummary(row.deviceId, row.summaryIdx, { gpu: e.target.value })
-                              }
-                            />
-                          ) : (
-                            s.gpu || '—'
-                          )}
-                        </Td>
-                      ) : null}
-                      {isSummaryColumnVisible('ram') ? (
-                        <Td>
-                          {isEditing ? (
-                            <input
-                              className="input-surface w-[100px]"
-                              value={s.ram}
-                              onChange={(e) =>
-                                patchDeviceSummary(row.deviceId, row.summaryIdx, { ram: e.target.value })
-                              }
-                            />
-                          ) : (
-                            s.ram || '—'
-                          )}
-                        </Td>
-                      ) : null}
-                      {isSummaryColumnVisible('storage') ? (
-                        <Td>
-                          {isEditing ? (
-                            <input
-                              className="input-surface w-[120px]"
-                              value={s.storage}
-                              onChange={(e) =>
-                                patchDeviceSummary(row.deviceId, row.summaryIdx, { storage: e.target.value })
-                              }
-                            />
-                          ) : (
-                            s.storage || '—'
-                          )}
-                        </Td>
-                      ) : null}
+	                      {isSummaryColumnVisible('processor') ? (
+	                        <>
+	                          <Td>
+	                            {isEditing ? (
+	                              <input
+	                                className="input-surface w-[140px]"
+	                                value={s.processor}
+	                                onChange={(e) =>
+	                                  patchDeviceSummary(row.deviceId, row.summaryIdx, { processor: e.target.value })
+	                                }
+	                              />
+	                            ) : (
+	                              s.processor || '—'
+	                            )}
+	                          </Td>
+	                          {renderMarketplaceAdjustmentCellsForRow(marketplaceAdjustmentColumnsAfter('processor'))}
+	                        </>
+	                      ) : null}
+	                      {isSummaryColumnVisible('gpu') ? (
+	                        <>
+	                          <Td>
+	                            {isEditing ? (
+	                              <input
+	                                className="input-surface w-[140px]"
+	                                value={s.gpu}
+	                                onChange={(e) =>
+	                                  patchDeviceSummary(row.deviceId, row.summaryIdx, { gpu: e.target.value })
+	                                }
+	                              />
+	                            ) : (
+	                              s.gpu || '—'
+	                            )}
+	                          </Td>
+	                          {renderMarketplaceAdjustmentCellsForRow(marketplaceAdjustmentColumnsAfter('gpu'))}
+	                        </>
+	                      ) : null}
+	                      {isSummaryColumnVisible('ram') ? (
+	                        <>
+	                          <Td>
+	                            {isEditing ? (
+	                              <input
+	                                className="input-surface w-[100px]"
+	                                value={s.ram}
+	                                onChange={(e) =>
+	                                  patchDeviceSummary(row.deviceId, row.summaryIdx, { ram: e.target.value })
+	                                }
+	                              />
+	                            ) : (
+	                              s.ram || '—'
+	                            )}
+	                          </Td>
+	                          {renderMarketplaceAdjustmentCellsForRow(marketplaceAdjustmentColumnsAfter('ram'))}
+	                        </>
+	                      ) : null}
+	                      {isSummaryColumnVisible('storage') ? (
+	                        <>
+	                          <Td>
+	                            {isEditing ? (
+	                              <input
+	                                className="input-surface w-[120px]"
+	                                value={s.storage}
+	                                onChange={(e) =>
+	                                  patchDeviceSummary(row.deviceId, row.summaryIdx, { storage: e.target.value })
+	                                }
+	                              />
+	                            ) : (
+	                              s.storage || '—'
+	                            )}
+	                          </Td>
+	                          {renderMarketplaceAdjustmentCellsForRow(marketplaceAdjustmentColumnsAfter('storage'))}
+	                        </>
+	                      ) : null}
                       {isSummaryColumnVisible('os') ? (
                         <Td>
                           {isEditing ? (
@@ -7435,9 +8222,9 @@ export function OrderInventoryDetailPanel({
                           )}
                         </Td>
                       ) : null}
-                      {isSummaryColumnVisible('notes') ? (
-                        <Td>
-                          {isEditing ? (
+	                      {isSummaryColumnVisible('notes') ? (
+	                        <Td>
+	                          {isEditing ? (
                             <input
                               className="input-surface w-[180px]"
                               value={s.notes}
@@ -7447,11 +8234,12 @@ export function OrderInventoryDetailPanel({
                             />
                           ) : (
                             s.notes || '—'
-                          )}
-                        </Td>
-                      ) : null}
-                      {!isMarketplaceView ? (
-                        <Td className="text-center">
+	                          )}
+	                        </Td>
+	                      ) : null}
+	                      {renderMarketplaceAdjustmentCellsForRow(marketplaceCustomAdjustmentColumns)}
+	                      {!isMarketplaceView ? (
+	                        <Td className="text-center">
                           {(() => {
                             const pics = normalizeSummaryRowPhotos(s.pictures);
                             const hasPics = pics.length > 0;
@@ -7541,6 +8329,93 @@ export function OrderInventoryDetailPanel({
         ) : null}
       </div>
       ) : null}
+      {marketplaceAdjustmentTarget ? (
+        <ModalFrame
+          panelClassName="max-w-xl p-0 !overflow-hidden"
+          onBackdropClick={closeMarketplaceAdjustmentModal}
+        >
+          <div className="flex max-h-[min(86vh,680px)] min-h-0 flex-col">
+          <div className="shrink-0 px-6 pb-4 pt-6 shadow-[0_12px_24px_color-mix(in_srgb,var(--card-shadow)_22%,transparent)]">
+            <p className="label-mono">Marketplace Adjustment</p>
+            <h3 className="font-display mt-1 text-xl font-semibold text-fg">Add row columns</h3>
+          </div>
+          <div className="min-h-0 flex-1 space-y-4 overflow-hidden px-6 py-5">
+            <div className="flex max-h-[min(46vh,380px)] min-h-[220px] flex-col overflow-hidden rounded-2xl bg-subtle p-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--divider)_45%,transparent),inset_0_1px_0_var(--card-shine)]">
+              <div className="sticky top-0 z-[1] mb-2 flex shrink-0 items-center justify-between gap-3 rounded-xl bg-bg-card/95 px-3 py-2 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--divider)_35%,transparent)] backdrop-blur">
+                <span className="label-mono">Selected fields</span>
+                <span className="rounded-full bg-subtle px-2.5 py-1 text-[11px] font-semibold text-muted">
+                  {marketplaceAdjustmentDraft.filter((item) => item.enabled || item.value.trim() !== '').length} active
+                </span>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                <div className="grid gap-2">
+	                {marketplaceAdjustmentDraft.map((item) => (
+	                  <label
+	                    key={item.id}
+	                    className="erp-marketplace-adjustment-row rounded-xl bg-bg-card px-3 py-2.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--divider)_35%,transparent)]"
+	                  >
+                    <input
+                      type="checkbox"
+                      className="erp-theme-checkbox"
+                      checked={item.enabled}
+                      onChange={(event) =>
+                        patchMarketplaceAdjustmentDraft(item.id, { enabled: event.target.checked })
+                      }
+	                    />
+		                    <span className="erp-marketplace-adjustment-row__label text-sm font-semibold text-fg" title={marketplaceAdjustmentModalLabel(item.label)}>{marketplaceAdjustmentModalLabel(item.label)}</span>
+                    <input
+	                      className="erp-marketplace-pk-field erp-marketplace-adjustment-row__input h-9"
+                      value={item.value}
+                      placeholder="Value"
+                      onChange={(event) =>
+                        patchMarketplaceAdjustmentDraft(item.id, {
+                          value: event.target.value,
+                          enabled: true,
+                        })
+                      }
+	                    />
+	                  </label>
+	                ))}
+                </div>
+              </div>
+            </div>
+            <div className="shrink-0 rounded-2xl bg-bg-card p-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--divider)_45%,transparent),inset_0_1px_0_var(--card-shine)]">
+              <p className="label-mono mb-2">Custom add</p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  className="input-surface min-w-0 flex-1"
+                  value={marketplaceAdjustmentCustomLabel}
+                  placeholder="Column name"
+                  onChange={(event) => setMarketplaceAdjustmentCustomLabel(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      addMarketplaceAdjustmentCustomColumn();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm"
+                  onClick={addMarketplaceAdjustmentCustomColumn}
+                >
+                  <Plus size={14} aria-hidden />
+                  Add
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="shrink-0 flex flex-wrap justify-end gap-2 bg-gradient-to-b from-bg-card to-subtle px-6 py-4 shadow-[0_-12px_28px_color-mix(in_srgb,var(--card-shadow)_35%,transparent)]">
+            <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={closeMarketplaceAdjustmentModal}>
+              Cancel
+            </button>
+            <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={saveMarketplaceAdjustmentModal}>
+              Done
+            </button>
+          </div>
+          </div>
+        </ModalFrame>
+      ) : null}
       {summaryRowModalDraft ? (
         <ModalFrame
           panelClassName="max-w-[calc(100vw-2rem)] p-5 sm:p-6 lg:max-w-[min(56rem,calc(100vw-26rem))]"
@@ -7592,7 +8467,11 @@ export function OrderInventoryDetailPanel({
                     <span className="label-mono">Date</span>
                     <MdyDatePicker
                       className="erp-marketplace-pk-datepicker mt-1 w-full"
-                      value={normalizeMarketplacePkDate(summaryRowModalDraft.pk_date)}
+                      value={normalizeMarketplacePkDate(
+                        marketplacePendingStage
+                          ? marketplacePkDateOrToday(summaryRowModalDraft.pk_date)
+                          : summaryRowModalDraft.pk_date,
+                      )}
                       onChange={(iso) => patchSummaryRowModalDraft({ pk_date: iso })}
                       size="compact"
                       placeholder="Select date"
@@ -7607,21 +8486,52 @@ export function OrderInventoryDetailPanel({
                       onChange={(e) => patchSummaryRowModalDraft({ asin: e.target.value })}
                     />
                   </label>
-                  <label className="block sm:col-span-2 lg:col-span-3">
-                    <span className="label-mono">PK Team Notes</span>
-                    <textarea
-                      className="input-surface mt-1 min-h-20 w-full resize-y"
-                      value={summaryRowModalDraft.pk_team_notes ?? ''}
-                      onChange={(e) => patchSummaryRowModalDraft({ pk_team_notes: e.target.value })}
-                    />
-                  </label>
-                </>
-              ) : (
+	                  <label className="block sm:col-span-2 lg:col-span-3">
+	                    <span className="label-mono">PK Team Notes</span>
+	                    <textarea
+	                      className="input-surface mt-1 min-h-20 w-full resize-y"
+	                      value={summaryRowModalDraft.pk_team_notes ?? ''}
+	                      onChange={(e) => patchSummaryRowModalDraft({ pk_team_notes: e.target.value })}
+	                    />
+	                  </label>
+                  {marketplaceAdjustmentsForEditing(summaryRowModalDraft.marketplace_adjustments)
+                    .filter((item) => item.enabled || item.value.trim() !== '' || item.custom)
+                    .map((item) => (
+                      <label key={item.id} className="block">
+                        <span className="label-mono">{item.label}</span>
+                        <input
+                          className="erp-marketplace-pk-field mt-1 w-full"
+                          value={item.value}
+                          onChange={(event) => {
+                            const current = marketplaceAdjustmentsForEditing(
+                              summaryRowModalDraft.marketplace_adjustments,
+                            );
+                            patchSummaryRowModalDraft({
+                              marketplace_adjustments: normalizeMarketplaceAdjustments(
+                                current.map((adjustment) =>
+                                  adjustment.id === item.id
+                                    ? { ...adjustment, value: event.target.value, enabled: true }
+                                    : adjustment,
+                                ),
+                              ),
+                            });
+                          }}
+                        />
+                      </label>
+                    ))}
+	                </>
+	              ) : (
                 <>
                   <SummaryRowReadOnlyField label="PK STATUS" value={summaryRowModalMarketplaceCells?.pkStatus ?? '—'} />
                   <SummaryRowReadOnlyField
                     label="Date"
-                    value={formatMarketplacePkDateDisplay(summaryRowModalDraft.pk_date) || '—'}
+                    value={
+                      formatMarketplacePkDateDisplay(
+                        marketplacePendingStage
+                          ? marketplacePkDateOrToday(summaryRowModalDraft.pk_date)
+                          : summaryRowModalDraft.pk_date,
+                      ) || '—'
+                    }
                   />
                   <SummaryRowReadOnlyField label="ASIN" value={summaryRowModalMarketplaceCells?.asin ?? '—'} />
                   <SummaryRowReadOnlyField
@@ -8134,6 +9044,16 @@ export function OrderInventoryDetailPanel({
                 <span className="block font-medium">Overwrite and merge notes</span>
                 <span className="mt-0.5 block text-xs font-normal text-secondary">
                   This will overwrite all fields and merge notes (existing and new)
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary px-4 py-3 text-left text-sm"
+                onClick={() => confirmCsvImport('fill-empty-merge-notes')}
+              >
+                <span className="block font-medium">Fill all the empty spaces and merge notes</span>
+                <span className="mt-0.5 block text-xs font-normal text-secondary">
+                  Only fills blank fields in ERP; merges notes with existing text without overwriting
                 </span>
               </button>
               <button
@@ -8740,8 +9660,29 @@ function Th({ children, className }: { children: ReactNode; className?: string }
   );
 }
 
-function Td({ children, className }: { children: ReactNode; className?: string }) {
-  return <td className={cn('px-6 py-4 align-middle text-fg', className)}>{children}</td>;
+function Td({
+  children,
+  className,
+  onMouseDown,
+  onClick,
+  onDoubleClick,
+}: {
+  children: ReactNode;
+  className?: string;
+  onMouseDown?: MouseEventHandler<HTMLTableCellElement>;
+  onClick?: MouseEventHandler<HTMLTableCellElement>;
+  onDoubleClick?: MouseEventHandler<HTMLTableCellElement>;
+}) {
+  return (
+    <td
+      className={cn('px-6 py-4 align-middle text-fg', className)}
+      onMouseDown={onMouseDown}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+    >
+      {children}
+    </td>
+  );
 }
 
 function InfoRow({

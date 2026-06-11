@@ -56,6 +56,17 @@ export function isMarketplacePkStatusOption(
 }
 
 /** Options for select, including blank and preserving unknown stored values. */
+/** PK statuses that mean the row is on a marketplace listing (Listed queue). */
+const LISTED_MARKETPLACE_PK_STATUSES = new Set(
+  ['FBA Listing Created', 'FBM Listing Created', 'Other Markets - listed'].map((s) => s.toLowerCase()),
+);
+
+export function marketplacePkStatusIsListed(value: string | null | undefined): boolean {
+  const normalized = normalizeMarketplacePkStatus(value).toLowerCase();
+  if (!normalized) return false;
+  return LISTED_MARKETPLACE_PK_STATUSES.has(normalized);
+}
+
 export function marketplacePkStatusSelectOptions(
   allowedNames: string[],
   current?: string | null,

@@ -352,6 +352,8 @@ const ACTIVITY_LOG_ACTION_LABELS: Record<string, string> = {
   'erp_order.certificates_updated': 'Certificates Updated',
   'order.marketplace_pushed': 'Pushed to Marketplace',
   'order.marketplace_summary_row_updated': 'Marketplace Row Updated',
+  'order.marketplace_summary_row_pushed': 'Marketplace Row Pushed',
+  'order.marketplace_summary_row_processed': 'Marketplace Row Processed',
   'erp_order.unsaved_changes_discarded': 'Unsaved Table Changes Discarded',
 };
 

@@ -132,7 +132,7 @@ function parseOrdersDetailIdFromHash(listRoute: string): number | null {
   return Number.isFinite(id) && id > 0 ? id : null;
 }
 
-function navigateOrdersHash(orderId: number | null, listRoute: string) {
+function navigateOrdersHash(orderId: number | string | null, listRoute: string) {
   if (typeof window === 'undefined') return;
   const next = orderId != null ? `#/${listRoute}/${orderId}` : `#/${listRoute}`;
   if (window.location.hash !== next) {
@@ -347,8 +347,8 @@ export default function ScheduledPage({
       }
       const data = payload?.data;
       if (data && typeof data === 'object') {
-        const companyPayload = (data as { company?: unknown }).company ?? {};
-        setCompanies((prev) => mergeOrderIntoCompanies(prev, data, companyPayload));
+        const companyPayload = ((data as { company?: unknown }).company ?? {}) as Record<string, unknown>;
+        setCompanies((prev) => mergeOrderIntoCompanies(prev, data as Record<string, unknown>, companyPayload));
       }
       setStatusDialogOrder(null);
     } catch (e) {

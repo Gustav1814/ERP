@@ -1,0 +1,148 @@
+import type { ErpOrder } from '@/src/data/companies';
+import { marketplaceListingStatusIsSold } from '@/src/lib/marketplaceListingStatus';
+import { marketplacePkStatusIsListed, normalizeMarketplacePkStatus } from '@/src/lib/marketplacePkStatus';
+
+export type MarketplaceStageRowFilter = 'pending-processing' | 'processed' | 'listed';
+
+export type MarketplaceInventoryRow = {
+  key: string;
+  order: ErpOrder & { company_name?: string; source_order_id?: string };
+  companyName: string;
+  deviceId: string;
+  summaryIdx: number;
+  inventoryType: string;
+  summary: Record<string, unknown>;
+};
+
+function textValue(value: unknown): string {
+  return String(value ?? '').trim();
+}
+
+function deviceSummaries(device: Record<string, unknown>): Record<string, unknown>[] {
+  const summaries = device.summaries;
+  if (Array.isArray(summaries) && summaries.length > 0) {
+    return summaries.filter(
+      (summary) => summary && typeof summary === 'object' && !Array.isArray(summary),
+    ) as Record<string, unknown>[];
+  }
+  const summary = device.summary;
+  if (summary && typeof summary === 'object' && !Array.isArray(summary)) {
+    return [summary as Record<string, unknown>];
+  }
+  return [];
+}
+
+function resolveInventoryType(device: Record<string, unknown>, summary: Record<string, unknown>): string {
+  return textValue(device.inventory_type) || textValue(summary.device_type);
+}
+
+export function marketplaceInventoryRowsFromOrder(
+  order: ErpOrder & { company_name?: string },
+): MarketplaceInventoryRow[] {
+  const inventoryDetail = (order.crm_payload_json?.inventory_detail ?? {}) as Record<string, unknown>;
+  const devices = Array.isArray(inventoryDetail.devices) ? inventoryDetail.devices : [];
+  const rows: MarketplaceInventoryRow[] = [];
+
+  devices.forEach((device, deviceIndex) => {
+    if (!device || typeof device !== 'object' || Array.isArray(device)) return;
+    const entry = device as Record<string, unknown>;
+    const deviceId = textValue(entry.id) || String(deviceIndex);
+    const summaries = deviceSummaries(entry);
+    summaries.forEach((summary, summaryIdx) => {
+      const serial = textValue(summary.serial_number).toLowerCase();
+      const orderLineId = textValue(summary.order_id).toLowerCase();
+      rows.push({
+        key: `${order.id}:${deviceId}:${summaryIdx}:${serial || orderLineId || summaryIdx}`,
+        order,
+        companyName: textValue(order.company_name),
+        deviceId,
+        summaryIdx,
+        inventoryType: resolveInventoryType(entry, summary),
+        summary,
+      });
+    });
+  });
+
+  return rows;
+}
+
+export function marketplaceRowIsProcessed(summary: Record<string, unknown>): boolean {
+  return textValue(summary.marketplace_processed_at) !== '';
+}
+
+/** Row is on Marketplace only when it carries its own push stamp — never inferred from the order. */
+export function marketplaceRowIsPushed(summary: Record<string, unknown>): boolean {
+  return textValue(summary.marketplace_pushed_at) !== '';
+}
+
+export function orderMarketplacePushedAtOrderLevel(order: ErpOrder): boolean {
+  return order.marketplace_pushed_at != null && textValue(order.marketplace_pushed_at) !== '';
+}
+
+export function orderHasMarketplaceRowPushes(
+  order: ErpOrder & { company_name?: string },
+): boolean {
+  return marketplaceInventoryRowsFromOrder(order).some((row) => marketplaceRowIsPushed(row.summary));
+}
+
+export function marketplaceRowIsPending(summary: Record<string, unknown>): boolean {
+  if (!marketplaceRowIsPushed(summary)) return false;
+  if (marketplaceRowIsProcessed(summary)) return false;
+  return !marketplacePkStatusIsListed(textValue(summary.pk_status));
+}
+
+export function marketplaceRowCanPushToMarketplace(summary: Record<string, unknown>): boolean {
+  return !marketplaceRowIsPushed(summary);
+}
+
+export function marketplaceRowIsSold(summary: Record<string, unknown>): boolean {
+  return marketplaceListingStatusIsSold(textValue(summary.marketplace_listing_status));
+}
+
+export function marketplaceRowIsListed(summary: Record<string, unknown>): boolean {
+  return marketplaceRowIsSold(summary);
+}
+
+export function marketplaceRowsForStage(
+  orders: Array<ErpOrder & { company_name?: string }>,
+  stage: MarketplaceStageRowFilter,
+): MarketplaceInventoryRow[] {
+  const all = orders.flatMap((order) => marketplaceInventoryRowsFromOrder(order));
+  if (stage === 'processed') {
+    return all.filter(
+      (row) => marketplaceRowIsProcessed(row.summary) && !marketplaceRowIsSold(row.summary),
+    );
+  }
+  if (stage === 'listed') {
+    return all.filter((row) => marketplaceRowIsSold(row.summary));
+  }
+  return all.filter((row) => marketplaceRowIsPending(row.summary));
+}
+
+export function marketplaceRowCanMoveToProcessed(summary: Record<string, unknown>): boolean {
+  if (!marketplaceRowIsPushed(summary)) return false;
+  const pkStatus = normalizeMarketplacePkStatus(String(summary.pk_status ?? ''));
+  return pkStatus !== '' && textValue(summary.marketplace_processed_at) === '';
+}
+
+export function marketplaceRowSearchBlob(row: MarketplaceInventoryRow): string {
+  return [
+    row.order.source_order_id,
+    row.companyName,
+    row.inventoryType,
+    row.summary.order_id,
+    row.summary.serial_number,
+    row.summary.location,
+    row.summary.part_number,
+    row.summary.model_type,
+    row.summary.asin,
+    row.summary.pk_status,
+    row.summary.pk_team_notes,
+    row.summary.pk_date,
+    row.summary.marketplace_shipment_id,
+    row.summary.marketplace_shipment_date,
+    row.summary.marketplace_listing_status,
+  ]
+    .map((value) => textValue(value).toLowerCase())
+    .join(' ');
+}

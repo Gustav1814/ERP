@@ -50,6 +50,9 @@ import {
   canCreateOrder,
   canUpdatePageStatus,
   itadServiceNavIdForService,
+  ERP_NAV_PERMISSIONS,
+  canEditMarketplace,
+  canViewMarketplace,
   readStoredPermissions,
 } from '@/src/lib/erpPermissions';
 import {
@@ -84,6 +87,19 @@ import {
   EMPTY_ORDERS_LIST_FILTERS,
   type OrdersListFilters,
 } from '@/src/lib/ordersListFilters';
+import { marketplacePkStatusIsListed } from '@/src/lib/marketplacePkStatus';
+import {
+  marketplaceInventoryRowsFromOrder,
+  marketplaceRowIsPending,
+  marketplaceRowIsPushed,
+  orderMarketplacePushedAtOrderLevel,
+  marketplaceRowIsProcessed,
+  marketplaceRowIsSold,
+  marketplaceRowSearchBlob,
+  marketplaceRowsForStage,
+  type MarketplaceStageRowFilter,
+} from '@/src/lib/marketplaceProcessedRows';
+import { MarketplaceProcessedRowsTable } from '@/src/components/marketplace/MarketplaceProcessedRowsTable';
 
 type OrderRow = ErpOrder & {
   company_name: string;
@@ -158,7 +174,9 @@ function applyOrderSavedPatch(order: OrderRow, orderId: number, patch: OrderSave
     ...(patch.pickup_inbound_source !== undefined && { pickup_inbound_source: patch.pickup_inbound_source }),
     ...(patch.pickup_inbound_count !== undefined && { pickup_inbound_count: patch.pickup_inbound_count }),
     ...(patch.pickup_total_weight_lbs !== undefined && { pickup_total_weight_lbs: patch.pickup_total_weight_lbs }),
-    ...(patch.pickup_photos_json !== undefined && { pickup_photos_json: patch.pickup_photos_json ?? [] }),
+    ...(patch.pickup_photos_json !== undefined && {
+      pickup_photos_json: (patch.pickup_photos_json ?? []) as OrderRow['pickup_photos_json'],
+    }),
     ...(patch.crm_payload_json !== undefined && {
       crm_payload_json: patch.crm_payload_json,
       services: stripEquipmentOnlyServiceLabel(
@@ -267,18 +285,34 @@ function marketplacePkStatusesFromOrder(order: OrderRow): string[] {
 }
 
 function marketplaceStatusIsListed(status: string): boolean {
-  const normalized = status.trim().toLowerCase();
-  return normalized.includes('listing created') || normalized.includes('listed');
+  return marketplacePkStatusIsListed(status);
 }
 
 function marketplaceStageForOrder(order: OrderRow): MarketplaceStage | null {
-  const pushed = order.marketplace_pushed_at != null && String(order.marketplace_pushed_at).trim() !== '';
-  if (!pushed) return null;
+  // Stage is driven purely by row-level marketplace stamps; order-level
+  // marketplace_pushed_at alone never puts rows on Marketplace.
+  const inventoryRows = marketplaceInventoryRowsFromOrder(order);
+  const onMarketplace = inventoryRows.some(
+    (row) =>
+      marketplaceRowIsPushed(row.summary) ||
+      marketplaceRowIsProcessed(row.summary) ||
+      marketplaceRowIsSold(row.summary),
+  );
+  if (!onMarketplace) return null;
 
-  const statuses = marketplacePkStatusesFromOrder(order);
-  if (statuses.some(marketplaceStatusIsListed)) return 'listed';
-  if (statuses.length > 0) return 'processed';
-  return 'pending-processing';
+  // Order stays in Pending Processing while any pushed row is still unprocessed.
+  if (inventoryRows.some((row) => marketplaceRowIsPending(row.summary))) {
+    return 'pending-processing';
+  }
+
+  const hasActiveProcessed = inventoryRows.some(
+    (row) => marketplaceRowIsProcessed(row.summary) && !marketplaceRowIsSold(row.summary),
+  );
+  if (hasActiveProcessed) return 'processed';
+
+  if (inventoryRows.some((row) => marketplaceRowIsSold(row.summary))) return 'listed';
+
+  return 'processed';
 }
 
 function marketplaceStageLabel(stage: MarketplaceStage | undefined): string {
@@ -346,7 +380,7 @@ type OrdersPageProps = {
   afterDockMetrics?: ReactNode;
   /** Marketplace hub: only pushed orders, read-only inventory summary detail. */
   marketplaceMode?: boolean;
-  /** Marketplace sub-page. Pending = pushed with no PK status; processed = PK status but not listed; listed = listing-created/listed PK status. */
+  /** Marketplace sub-page. Pending = pushed rows awaiting processing; processed = rows with marketplace_processed_at; listed = orders whose pushed rows are all listing PK statuses. */
   marketplaceStage?: MarketplaceStage;
 };
 
@@ -384,7 +418,11 @@ export default function OrdersPage({
         ? queuePageTitle(queueNavId)
         : 'Orders';
   const { companies, setCompanies, refreshCompanies, companiesLoaded } = useCompaniesSync();
-  const { inventoryWeightByType, serviceNames: serviceCatalogOrder } = useCrmSharedData();
+  const {
+    inventoryWeightByType,
+    serviceNames: serviceCatalogOrder,
+    marketplacePkStatusNames,
+  } = useCrmSharedData();
   const rows = useMemo(() => {
     return sortOrdersByPickupDate(
       companies.flatMap((company: any) => {
@@ -431,6 +469,13 @@ export default function OrdersPage({
   const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
   const [pushingMarketplaceOrderId, setPushingMarketplaceOrderId] = useState<number | null>(null);
   const [marketplacePushError, setMarketplacePushError] = useState('');
+  const showMarketplaceRowTable =
+    marketplaceMode &&
+    (marketplaceStage === 'processed' || marketplaceStage === 'listed') &&
+    selectedOrderId == null;
+  const storedPermissions = readStoredPermissions();
+  const canViewMarketplacePages = canViewMarketplace(storedPermissions);
+  const canEditMarketplaceProcessedFields = canEditMarketplace(storedPermissions);
 
   const softDeleteOrder = async (orderId: number) => {
     const row = rows.find((r) => r.id === orderId);
@@ -514,6 +559,11 @@ export default function OrdersPage({
     [isMainOrdersList, rows, serviceCatalogOrder],
   );
 
+  const marketplaceStageRows = useMemo(() => {
+    if (!showMarketplaceRowTable) return [];
+    return marketplaceRowsForStage(rows, marketplaceStage as MarketplaceStageRowFilter);
+  }, [rows, showMarketplaceRowTable, marketplaceStage]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const scopeRows =
@@ -528,6 +578,12 @@ export default function OrdersPage({
     });
   }, [search, queueRows, isMainOrdersList, ordersListFilters, serviceCatalogOrder]);
 
+  const filteredMarketplaceStageRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return marketplaceStageRows;
+    return marketplaceStageRows.filter((row) => marketplaceRowSearchBlob(row).includes(q));
+  }, [marketplaceStageRows, search]);
+
   const dockMetricsCards = useMemo(() => {
     if (!queueNavId) return null;
     const wfVariant = serializationWorkflowKpiVariantFromNav(queueNavId);
@@ -541,7 +597,7 @@ export default function OrdersPage({
     return buildDockWorkflowMetricsCards(queueRows, { totalLabel: queueDisplayTitle });
   }, [queueNavId, queueRows, serializationViewMode, serializationCalendarMonth, queueDisplayTitle]);
 
-  const totalsScopeRows = queueStatusFilter ? queueRows : rows;
+  const totalsScopeRows = marketplaceMode || queueStatusFilter ? queueRows : rows;
 
   const {
     page: ordersPage,
@@ -551,6 +607,53 @@ export default function OrdersPage({
     totalItems: ordersTotal,
     pagedItems: pagedOrders,
   } = useClientPagination(filtered, [search, queueStatusFilter, ordersListFilters]);
+
+  const {
+    page: processedRowsPage,
+    setPage: setProcessedRowsPage,
+    pageSize: processedRowsPageSize,
+    setPageSize: setProcessedRowsPageSize,
+    totalItems: processedRowsTotal,
+    pagedItems: pagedMarketplaceStageRows,
+  } = useClientPagination(filteredMarketplaceStageRows, [search, marketplaceStageRows.length]);
+
+  const handleMarketplaceRowSaved = (
+    orderId: number,
+    patch: OrderSavedPatch,
+    apiData?: Record<string, unknown>,
+  ) => {
+    setFetchedOrder((prev) => (prev ? applyOrderSavedPatch(prev, orderId, patch) : prev));
+    setCompanies((prev) => {
+      const company = prev.find((c) => c.orders.some((order) => orderIdsMatch(order.id, orderId)));
+      const companyPayload = (
+        (apiData?.company && typeof apiData.company === 'object' ? apiData.company : company) ?? {}
+      ) as Record<string, unknown>;
+      if (apiData && typeof apiData === 'object') {
+        return mergeOrderIntoCompanies(prev, apiData, companyPayload);
+      }
+      if (!company) return prev;
+      return sortCompaniesNewestFirst(
+        prev.map((c) => {
+          if (!c.orders.some((order) => orderIdsMatch(order.id, orderId))) return c;
+          return {
+            ...c,
+            orders: sortOrdersNewestFirst(
+              c.orders.map((o) =>
+                orderIdsMatch(o.id, orderId)
+                  ? { ...mergeOrderSavedPatch(o, patch), list_summary_only: false }
+                  : o,
+              ),
+            ),
+          };
+        }),
+      );
+    });
+  };
+
+  useEffect(() => {
+    if (!showMarketplaceRowTable || !companiesLoaded) return;
+    void refreshCompanies({ silent: true, full: true });
+  }, [showMarketplaceRowTable, companiesLoaded, refreshCompanies]);
 
   const selectedOrder = useMemo(
     () =>
@@ -691,8 +794,8 @@ export default function OrdersPage({
       }
       const data = payload?.data;
       if (data && typeof data === 'object') {
-        const companyPayload = (data as { company?: unknown }).company ?? {};
-        setCompanies((prev) => mergeOrderIntoCompanies(prev, data, companyPayload));
+        const companyPayload = ((data as { company?: unknown }).company ?? {}) as Record<string, unknown>;
+        setCompanies((prev) => mergeOrderIntoCompanies(prev, data as Record<string, unknown>, companyPayload));
       }
       setStatusDialogOrder(null);
     } catch (e) {
@@ -736,8 +839,8 @@ export default function OrdersPage({
       }
       const data = payload?.data;
       if (data && typeof data === 'object') {
-        const companyPayload = (data as { company?: unknown }).company ?? {};
-        setCompanies((prev) => mergeOrderIntoCompanies(prev, data, companyPayload));
+        const companyPayload = ((data as { company?: unknown }).company ?? {}) as Record<string, unknown>;
+        setCompanies((prev) => mergeOrderIntoCompanies(prev, data as Record<string, unknown>, companyPayload));
       }
       setStatusDialogOrder(null);
     } catch (e) {
@@ -873,7 +976,8 @@ export default function OrdersPage({
       setIsCreateModalOpen(false);
       resetCreateForm();
 
-      const newOrderId = result?.erp_order_id ?? result?.data?.order?.id;
+      const resultData = result as { erp_order_id?: unknown; data?: { order?: { id?: unknown } } };
+      const newOrderId = resultData?.erp_order_id ?? resultData?.data?.order?.id;
       const parsedOrderId = Number(newOrderId);
       if (Number.isFinite(parsedOrderId) && parsedOrderId > 0) {
         setSelectedOrderId(parsedOrderId);
@@ -890,15 +994,23 @@ export default function OrdersPage({
     return <PageLoader label={marketplaceMode ? 'Loading marketplace…' : 'Loading orders…'} layout="screen" />;
   }
 
+  if (marketplaceMode && !canViewMarketplacePages) {
+    return (
+      <div className="px-5 py-12 text-center text-sm text-muted">
+        You do not have permission to view Marketplace.
+      </div>
+    );
+  }
+
   if (activeOrder) {
-    const marketplacePushed =
-      activeOrder.marketplace_pushed_at != null && String(activeOrder.marketplace_pushed_at).trim() !== '';
+    const marketplacePushed = orderMarketplacePushedAtOrderLevel(activeOrder);
     return (
       <div className="space-y-4">
       <OrderInventoryDetailPanel
         company={activeOrder.panelCompany}
         order={activeOrder}
         viewMode={marketplaceMode ? 'marketplace' : 'full'}
+        marketplaceStage={marketplaceMode ? marketplaceStage : undefined}
         stickyHeader
         headerAlert={
           marketplacePushError ? (
@@ -914,7 +1026,7 @@ export default function OrdersPage({
           navigateOrdersHash(null, listRoute);
         }}
         onPushToMarketplace={
-          !marketplaceMode && !marketplacePushed
+          !marketplaceMode && !marketplacePushed && canEditMarketplaceProcessedFields
             ? () => void pushOrderToMarketplace(activeOrder.id)
             : undefined
         }
@@ -931,7 +1043,7 @@ export default function OrdersPage({
             ) : null}
           </>
         }
-        onInventoryDetailSaved={(orderId, patch) => {
+        onInventoryDetailSaved={(orderId, patch, apiData) => {
           const manager = accountManagerFromOrderPayload(patch.crm_payload_json ?? null);
           const orderBefore =
             rows.find((row) => orderIdsMatch(row.id, orderId)) ??
@@ -944,24 +1056,51 @@ export default function OrdersPage({
             navigateOrdersHash,
           );
           setFetchedOrder((prev) => (prev ? applyOrderSavedPatch(prev, orderId, enrichedPatch) : prev));
-          setCompanies((prev) =>
-            sortCompaniesNewestFirst(
-              prev.map((company) => {
-                if (!company.orders.some((order) => order.id === orderId)) return company;
-                const withSavedOrder = {
-                  ...company,
-                  orders: sortOrdersNewestFirst(
-                    company.orders.map((o) =>
-                      o.id === orderId
-                        ? { ...mergeOrderSavedPatch(o, enrichedPatch), list_summary_only: false }
-                        : o,
-                    ),
-                  ),
-                };
-                return manager ? applyAccountManagerToCompany(withSavedOrder, manager) : withSavedOrder;
-              }),
-            ),
-          );
+          setCompanies((prev) => {
+            const company = prev.find((c) => c.orders.some((order) => orderIdsMatch(order.id, orderId)));
+            const companyPayload = (
+              (apiData?.company && typeof apiData.company === 'object' ? apiData.company : company) ??
+              {}
+            ) as Record<string, unknown>;
+            const nextCompanies =
+              apiData && typeof apiData === 'object'
+                ? mergeOrderIntoCompanies(prev, apiData, companyPayload)
+                : company
+                  ? mergeOrderIntoCompanies(
+                      prev,
+                      {
+                        ...mergeOrderSavedPatch(
+                          company.orders.find((order) => orderIdsMatch(order.id, orderId)) ?? {},
+                          enrichedPatch,
+                        ),
+                        id: orderId,
+                        company_id: company.id,
+                      } as Record<string, unknown>,
+                      company as unknown as Record<string, unknown>,
+                    )
+                  : sortCompaniesNewestFirst(
+                      prev.map((c) => {
+                        if (!c.orders.some((order) => orderIdsMatch(order.id, orderId))) return c;
+                        return {
+                          ...c,
+                          orders: sortOrdersNewestFirst(
+                            c.orders.map((o) =>
+                              orderIdsMatch(o.id, orderId)
+                                ? { ...mergeOrderSavedPatch(o, enrichedPatch), list_summary_only: false }
+                                : o,
+                            ),
+                          ),
+                        };
+                      }),
+                    );
+            if (!manager) return nextCompanies;
+            const companyId = Number(apiData?.company_id ?? company?.id ?? 0);
+            return sortCompaniesNewestFirst(
+              nextCompanies.map((c) =>
+                c.id === companyId ? applyAccountManagerToCompany(c, manager) : c,
+              ),
+            );
+          });
         }}
         onCompanyUpdated={(updated) => {
           const manager = String(updated.project_manager ?? '').trim();
@@ -1008,7 +1147,11 @@ export default function OrdersPage({
           title={queueDisplayTitle}
           description={
             marketplaceMode
-              ? `${marketplaceStageLabel(marketplaceStage)} marketplace orders with full inventory summary.`
+              ? showMarketplaceRowTable
+                ? marketplaceStage === 'listed'
+                  ? 'Sold inventory rows from every order.'
+                  : 'All inventory rows on Processed across every order.'
+                : `${marketplaceStageLabel(marketplaceStage)} marketplace orders with full inventory summary.`
               : queueNavId
                 ? queuePageDescription()
                 : 'View, search, and manage orders.'
@@ -1302,7 +1445,13 @@ export default function OrdersPage({
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by order ID or company…"
+                placeholder={
+                  showMarketplaceRowTable
+                    ? marketplaceStage === 'listed'
+                      ? 'Search listed rows…'
+                      : 'Search processed rows…'
+                    : 'Search by order ID or company…'
+                }
                 className="w-full bg-transparent py-2.5 text-sm text-fg outline-none placeholder:text-muted"
               />
             </div>
@@ -1366,6 +1515,37 @@ export default function OrdersPage({
               }}
             />
           </div>
+        ) : showMarketplaceRowTable ? (
+          <>
+            {filteredMarketplaceStageRows.length ? (
+              <MarketplaceProcessedRowsTable
+                rows={pagedMarketplaceStageRows}
+                allowedPkStatuses={marketplacePkStatusNames}
+                stage={marketplaceStage === 'listed' ? 'listed' : 'processed'}
+                editableShipmentAndStatus={canEditMarketplaceProcessedFields}
+                onRowSaved={handleMarketplaceRowSaved}
+              />
+            ) : (
+              <div className="px-5 py-12 text-center text-sm text-muted">
+                {marketplaceStageRows.length
+                  ? marketplaceStage === 'listed'
+                    ? 'No listed rows match your search.'
+                    : 'No processed rows match your search.'
+                  : marketplaceStage === 'listed'
+                    ? 'No sold rows yet.'
+                    : 'No rows in Processed yet. Move rows from Pending Processing to see them here.'}
+              </div>
+            )}
+            {filteredMarketplaceStageRows.length ? (
+              <PaginationBar
+                page={processedRowsPage}
+                pageSize={processedRowsPageSize}
+                totalItems={processedRowsTotal}
+                onPageChange={setProcessedRowsPage}
+                onPageSizeChange={setProcessedRowsPageSize}
+              />
+            ) : null}
+          </>
         ) : (
           <>
         <TableShell

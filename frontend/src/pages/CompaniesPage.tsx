@@ -1778,16 +1778,39 @@ function EditableSelectField({
   );
 }
 
-function Th({ children, className }: { children: ReactNode; className?: string }) {
+function Th({
+  children,
+  className,
+  align,
+}: {
+  children?: ReactNode;
+  className?: string;
+  align?: 'left' | 'right' | 'center';
+}) {
   return (
-    <th className={cn('whitespace-nowrap px-6 py-3.5 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-muted', className)}>
+    <th
+      align={align}
+      className={cn('whitespace-nowrap px-6 py-3.5 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-muted', className)}
+    >
       {children}
     </th>
   );
 }
 
-function Td({ children, className }: { children: ReactNode; className?: string }) {
-  return <td className={cn('px-6 py-4 align-middle text-fg', className)}>{children}</td>;
+function Td({
+  children,
+  className,
+  align,
+}: {
+  children: ReactNode;
+  className?: string;
+  align?: 'left' | 'right' | 'center';
+}) {
+  return (
+    <td align={align} className={cn('px-6 py-4 align-middle text-fg', className)}>
+      {children}
+    </td>
+  );
 }
 
 function formatDate(input: string) {

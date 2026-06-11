@@ -217,6 +217,14 @@ const ITAD_PAGE_NAV_IDS = new Set([
 export const MARKETPLACE_VIEW_PERMISSION = 'marketplace.view';
 export const MARKETPLACE_EDIT_PERMISSION = 'orders.detail.marketplace.edit';
 
+export function canViewMarketplace(permissions: string[]): boolean {
+  return permissions.includes(MARKETPLACE_VIEW_PERMISSION);
+}
+
+export function canEditMarketplace(permissions: string[]): boolean {
+  return permissions.includes(MARKETPLACE_EDIT_PERMISSION);
+}
+
 function pageDef(navId: string): SidebarPageDef | undefined {
   return SIDEBAR_PAGES.find((p) => p.navId === navId);
 }

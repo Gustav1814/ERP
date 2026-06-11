@@ -62,7 +62,7 @@ export function inboundAssetProcessingStatusShortLabel(stage: InboundAssetProces
   }
 }
 
-const INBOUND_STAGE_RANK: Record<InboundAssetProcessingStage, number> = {
+const INBOUND_STAGE_RANK: Partial<Record<InboundAssetProcessingStage, number>> = {
   dock_received: 0,
   serialization_pending: 1,
   serialization_in_progress: 2,
@@ -70,7 +70,7 @@ const INBOUND_STAGE_RANK: Record<InboundAssetProcessingStage, number> = {
 };
 
 export function inboundAssetProcessingStageRank(stage: InboundAssetProcessingStage): number {
-  return INBOUND_STAGE_RANK[stage];
+  return INBOUND_STAGE_RANK[stage] ?? -1;
 }
 
 /** Forward-only: same stage or any later stage (skipping intermediate steps is allowed). */

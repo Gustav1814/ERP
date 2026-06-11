@@ -19,6 +19,7 @@ use App\Services\Crm\OrderCertificateService;
 use App\Services\Crm\OrderPickupPhotoService;
 use App\Services\Crm\OrderSummaryPhotoService;
 use App\Services\Crm\PickupBySyncService;
+use App\Support\MarketplaceListingStatus;
 use App\Support\MarketplacePkStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +34,7 @@ class OrderIngestController extends Controller
         'pk_date',
         'asin',
         'pk_team_notes',
+        'marketplace_adjustments',
     ];
 
     public function __construct(
@@ -64,7 +66,8 @@ class OrderIngestController extends Controller
         ]);
     }
 
-    public function pushToMarketplace(ErpOrder $order)
+    /** Order-level push: sets order.marketplace_pushed_at and stamps every summary row. */
+    public function pushToMarketplace(Request $request, ErpOrder $order)
     {
         if ($order->marketplace_pushed_at !== null) {
             return response()->json([
@@ -73,7 +76,9 @@ class OrderIngestController extends Controller
             ], 422);
         }
 
-        $order->forceFill(['marketplace_pushed_at' => now()])->save();
+        $pushedAt = now();
+        $this->stampAllMarketplaceSummaryRowsPushed($order, $pushedAt, $request->user());
+        $order->forceFill(['marketplace_pushed_at' => $pushedAt])->save();
 
         ActivityLogger::record(
             'order.marketplace_pushed',
@@ -130,18 +135,11 @@ class OrderIngestController extends Controller
     public function patchMarketplaceSummaryRow(Request $request, ErpOrder $order)
     {
         $user = $request->user();
-        if (! $user || (! $user->can('orders.edit') && ! $user->can('orders.detail.marketplace.edit'))) {
+        if (! $user || ! $user->can('orders.detail.marketplace.edit')) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'You do not have permission to edit marketplace fields.',
             ], 403);
-        }
-
-        if ($order->marketplace_pushed_at === null) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Order is not on Marketplace.',
-            ], 422);
         }
 
         $data = $request->validate([
@@ -160,6 +158,26 @@ class OrderIngestController extends Controller
             'pk_date' => ['nullable', 'string', 'max:50'],
             'asin' => ['nullable', 'string', 'max:100'],
             'pk_team_notes' => ['nullable', 'string', 'max:5000'],
+            'marketplace_shipment_id' => ['nullable', 'string', 'max:150'],
+            'marketplace_shipment_date' => ['nullable', 'string', 'max:50'],
+            'marketplace_listing_status' => [
+                'nullable',
+                'string',
+                'max:50',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! MarketplaceListingStatus::isAllowed(is_string($value) ? $value : null)) {
+                        $fail('The selected listing status is not valid.');
+                    }
+                },
+            ],
+            'marketplace_adjustments' => ['nullable', 'array', 'max:20'],
+            'marketplace_adjustments.*.id' => ['nullable', 'string', 'max:80'],
+            'marketplace_adjustments.*.label' => ['nullable', 'string', 'max:80'],
+            'marketplace_adjustments.*.value' => ['nullable', 'string', 'max:500'],
+            'marketplace_adjustments.*.enabled' => ['nullable', 'boolean'],
+            'marketplace_adjustments.*.custom' => ['nullable', 'boolean'],
+            'move_to_processed' => ['nullable', 'boolean'],
+            'push_to_marketplace' => ['nullable', 'boolean'],
         ]);
 
         $serial = strtolower(trim((string) ($data['serial_number'] ?? '')));
@@ -171,66 +189,161 @@ class OrderIngestController extends Controller
             ], 422);
         }
 
-        $pkStatus = MarketplacePkStatus::normalize($data['pk_status'] ?? null);
-        $pkDate = trim((string) ($data['pk_date'] ?? ''));
-        $asin = trim((string) ($data['asin'] ?? ''));
-        $pkTeamNotes = trim((string) ($data['pk_team_notes'] ?? ''));
+        $pushToMarketplace = ! empty($data['push_to_marketplace']);
+        $moveToProcessed = ! empty($data['move_to_processed']);
+
+        $pkStatus = array_key_exists('pk_status', $data)
+            ? MarketplacePkStatus::normalize($data['pk_status'] ?? null)
+            : null;
+        $pkDate = array_key_exists('pk_date', $data) ? trim((string) ($data['pk_date'] ?? '')) : null;
+        $asin = array_key_exists('asin', $data) ? trim((string) ($data['asin'] ?? '')) : null;
+        $pkTeamNotes = array_key_exists('pk_team_notes', $data) ? trim((string) ($data['pk_team_notes'] ?? '')) : null;
+        $marketplaceShipmentId = array_key_exists('marketplace_shipment_id', $data)
+            ? trim((string) ($data['marketplace_shipment_id'] ?? ''))
+            : null;
+        $marketplaceShipmentDate = array_key_exists('marketplace_shipment_date', $data)
+            ? $this->normalizeMarketplaceShipmentDate($data['marketplace_shipment_date'] ?? null)
+            : null;
+        $marketplaceListingStatus = array_key_exists('marketplace_listing_status', $data)
+            ? MarketplaceListingStatus::normalize($data['marketplace_listing_status'] ?? null)
+            : null;
+        $marketplaceAdjustments = array_key_exists('marketplace_adjustments', $data)
+            ? $this->normalizeMarketplaceAdjustments((array) ($data['marketplace_adjustments'] ?? []))
+            : null;
 
         $payload = (array) ($order->crm_payload_json ?? []);
         $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
         $devices = (array) ($inventoryDetail['devices'] ?? []);
-        $matchedIndex = null;
+        $rowRef = $this->findMarketplaceSummaryRowRef($devices, $serial, $orderId);
 
-        foreach ($devices as $index => $device) {
-            if (! is_array($device)) {
-                continue;
-            }
-            $summary = (array) ($device['summary'] ?? []);
-            $summarySerial = strtolower(trim((string) ($summary['serial_number'] ?? '')));
-            $summaryOrderId = strtolower(trim((string) ($summary['order_id'] ?? '')));
-            if ($serial !== '' && $summarySerial === $serial) {
-                $matchedIndex = $index;
-                break;
-            }
-            if ($orderId !== '' && $summaryOrderId !== '' && (
-                $summaryOrderId === $orderId
-                || str_ends_with($summaryOrderId, $orderId)
-                || str_ends_with($orderId, $summaryOrderId)
-            )) {
-                $matchedIndex = $index;
-                break;
-            }
-        }
-
-        if ($matchedIndex === null) {
+        if ($rowRef === null) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Could not find a matching summary row for this order.',
             ], 404);
         }
 
-        $summary = (array) ($devices[$matchedIndex]['summary'] ?? []);
+        $summary = $this->readMarketplaceSummaryRow($devices, $rowRef);
+
+        // Marketplace edits require the row itself to be on Marketplace; the
+        // order-level timestamp alone is not enough.
+        if (! $pushToMarketplace && trim((string) ($summary['marketplace_pushed_at'] ?? '')) === '') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'This row has not been pushed to Marketplace.',
+            ], 422);
+        }
+
         $summaryBefore = [
             'pk_status' => (string) ($summary['pk_status'] ?? ''),
             'pk_date' => (string) ($summary['pk_date'] ?? ''),
             'asin' => (string) ($summary['asin'] ?? ''),
             'pk_team_notes' => (string) ($summary['pk_team_notes'] ?? ''),
+            'marketplace_processed_at' => (string) ($summary['marketplace_processed_at'] ?? ''),
+            'marketplace_shipment_id' => (string) ($summary['marketplace_shipment_id'] ?? ''),
+            'marketplace_shipment_date' => (string) ($summary['marketplace_shipment_date'] ?? ''),
+            'marketplace_listing_status' => (string) ($summary['marketplace_listing_status'] ?? ''),
+            'marketplace_pushed_at' => (string) ($summary['marketplace_pushed_at'] ?? ''),
+            'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
+            'marketplace_adjustments' => (array) ($summary['marketplace_adjustments'] ?? []),
         ];
-        $summary['pk_status'] = $pkStatus;
-        $summary['pk_date'] = $pkDate;
-        $summary['asin'] = $asin;
-        $summary['pk_team_notes'] = $pkTeamNotes;
+
+        if ($pkStatus !== null) {
+            $summary['pk_status'] = $pkStatus;
+        }
+        if ($pkDate !== null) {
+            $summary['pk_date'] = $pkDate;
+        }
+        if ($asin !== null) {
+            $summary['asin'] = $asin;
+        }
+        if ($pkTeamNotes !== null) {
+            $summary['pk_team_notes'] = $pkTeamNotes;
+        }
+        if ($marketplaceAdjustments !== null) {
+            $summary['marketplace_adjustments'] = $marketplaceAdjustments;
+        }
+
+        if ($marketplaceShipmentId !== null || $marketplaceShipmentDate !== null || $marketplaceListingStatus !== null) {
+            if (trim((string) ($summary['marketplace_processed_at'] ?? '')) === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Row must be on Processed before setting shipment ID or listing status.',
+                ], 422);
+            }
+        }
+        if ($marketplaceShipmentId !== null) {
+            $summary['marketplace_shipment_id'] = $marketplaceShipmentId;
+        }
+        if ($marketplaceShipmentDate !== null) {
+            $summary['marketplace_shipment_date'] = $marketplaceShipmentDate;
+        }
+        if ($marketplaceListingStatus !== null) {
+            $summary['marketplace_listing_status'] = $marketplaceListingStatus;
+            if (MarketplaceListingStatus::isSold($marketplaceListingStatus)) {
+                $summary['marketplace_listed_at'] = now()->toIso8601String();
+            } else {
+                $summary['marketplace_listed_at'] = '';
+            }
+        }
+
+        if ($pushToMarketplace) {
+            if (trim((string) ($summary['marketplace_pushed_at'] ?? '')) !== '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'This row is already on Marketplace.',
+                ], 422);
+            }
+            // Row-level push only — does not set order.marketplace_pushed_at (order-level workflow).
+            $summary['marketplace_pushed_at'] = now()->toIso8601String();
+            $summary['marketplace_pushed_by'] = (string) ($user->name ?? $user->email ?? 'User #'.$user->id);
+        }
+
+        if ($moveToProcessed) {
+            $existingPk = MarketplacePkStatus::normalize($summary['pk_status'] ?? null);
+            if ($existingPk === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Set PK status before moving this row to Processed.',
+                ], 422);
+            }
+            if (trim((string) ($summary['marketplace_processed_at'] ?? '')) !== '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'This row is already on Processed.',
+                ], 422);
+            }
+            $summary['marketplace_processed_at'] = now()->toIso8601String();
+            $summary['marketplace_processed_by'] = (string) ($user->name ?? $user->email ?? 'User #'.$user->id);
+            if (trim((string) ($summary['marketplace_shipment_date'] ?? '')) === '') {
+                $summary['marketplace_shipment_date'] = now()->format('Y-m-d');
+            }
+        }
+
         $summaryAfter = [
-            'pk_status' => $pkStatus,
-            'pk_date' => $pkDate,
-            'asin' => $asin,
-            'pk_team_notes' => $pkTeamNotes,
+            'pk_status' => (string) ($summary['pk_status'] ?? ''),
+            'pk_date' => (string) ($summary['pk_date'] ?? ''),
+            'asin' => (string) ($summary['asin'] ?? ''),
+            'pk_team_notes' => (string) ($summary['pk_team_notes'] ?? ''),
+            'marketplace_processed_at' => (string) ($summary['marketplace_processed_at'] ?? ''),
+            'marketplace_shipment_id' => (string) ($summary['marketplace_shipment_id'] ?? ''),
+            'marketplace_shipment_date' => (string) ($summary['marketplace_shipment_date'] ?? ''),
+            'marketplace_listing_status' => (string) ($summary['marketplace_listing_status'] ?? ''),
+            'marketplace_listed_at' => (string) ($summary['marketplace_listed_at'] ?? ''),
+            'marketplace_pushed_at' => (string) ($summary['marketplace_pushed_at'] ?? ''),
+            'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
+            'marketplace_adjustments' => (array) ($summary['marketplace_adjustments'] ?? []),
         ];
-        $devices[$matchedIndex]['summary'] = $summary;
+
+        $this->writeMarketplaceSummaryRow($devices, $rowRef, $summary);
         $inventoryDetail['devices'] = $devices;
         $payload['inventory_detail'] = $inventoryDetail;
         $order->crm_payload_json = $payload;
         $order->save();
+
+        $resolvedPkStatus = (string) ($summary['pk_status'] ?? '');
+        $resolvedAsin = (string) ($summary['asin'] ?? '');
+        $resolvedPkTeamNotes = (string) ($summary['pk_team_notes'] ?? '');
 
         $detailQuery = ErpOrderDetail::query()->where('erp_order_id', $order->id);
         if ($serial !== '') {
@@ -244,14 +357,21 @@ class OrderIngestController extends Controller
         $detailRow = $detailQuery->first();
         if ($detailRow) {
             $detailRow->forceFill([
-                'pk_status' => $pkStatus !== '' ? $pkStatus : $detailRow->pk_status,
-                'asin' => $asin !== '' ? $asin : $detailRow->asin,
-                'notes' => $pkTeamNotes !== '' ? $pkTeamNotes : $detailRow->notes,
+                'pk_status' => $resolvedPkStatus !== '' ? $resolvedPkStatus : $detailRow->pk_status,
+                'asin' => $resolvedAsin !== '' ? $resolvedAsin : $detailRow->asin,
+                'notes' => $resolvedPkTeamNotes !== '' ? $resolvedPkTeamNotes : $detailRow->notes,
             ])->save();
         }
 
+        $activityAction = 'order.marketplace_summary_row_updated';
+        if ($pushToMarketplace) {
+            $activityAction = 'order.marketplace_summary_row_pushed';
+        } elseif ($moveToProcessed) {
+            $activityAction = 'order.marketplace_summary_row_processed';
+        }
+
         ActivityLogger::record(
-            'order.marketplace_summary_row_updated',
+            $activityAction,
             'erp_order',
             (int) $order->id,
             [
@@ -269,6 +389,183 @@ class OrderIngestController extends Controller
             'status' => 'ok',
             'data' => $order->fresh()->load(['company', 'detailRows']),
         ]);
+    }
+
+    private function stampAllMarketplaceSummaryRowsPushed(ErpOrder $order, \DateTimeInterface $pushedAt, ?User $user): void
+    {
+        $payload = (array) ($order->crm_payload_json ?? []);
+        $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+        $devices = (array) ($inventoryDetail['devices'] ?? []);
+        if ($devices === []) {
+            return;
+        }
+
+        $pushedIso = $pushedAt->format(\DateTimeInterface::ATOM);
+        $pushedBy = (string) ($user?->name ?? $user?->email ?? 'User #'.($user?->id ?? 0));
+        $devices = $this->mapMarketplaceSummaryRows($devices, function (array $summary) use ($pushedIso, $pushedBy) {
+            if (trim((string) ($summary['marketplace_pushed_at'] ?? '')) !== '') {
+                return $summary;
+            }
+            $summary['marketplace_pushed_at'] = $pushedIso;
+            $summary['marketplace_pushed_by'] = $pushedBy;
+
+            return $summary;
+        });
+
+        $inventoryDetail['devices'] = $devices;
+        $payload['inventory_detail'] = $inventoryDetail;
+        $order->crm_payload_json = $payload;
+        $order->save();
+    }
+
+    /**
+     * @param  array<int, mixed>  $devices
+     */
+    private function devicesHaveRowLevelMarketplacePushStamps(array $devices): bool
+    {
+        foreach ($devices as $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $summaries = $device['summaries'] ?? null;
+            if (is_array($summaries) && $summaries !== []) {
+                foreach ($summaries as $summary) {
+                    if (! is_array($summary)) {
+                        continue;
+                    }
+                    if (trim((string) ($summary['marketplace_pushed_at'] ?? '')) !== '') {
+                        return true;
+                    }
+                }
+            } elseif (isset($device['summary']) && is_array($device['summary'])) {
+                if (trim((string) ($device['summary']['marketplace_pushed_at'] ?? '')) !== '') {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<int, mixed>  $devices
+     * @param  callable(array<string, mixed>): array<string, mixed>  $mapper
+     * @return array<int, mixed>
+     */
+    private function mapMarketplaceSummaryRows(array $devices, callable $mapper): array
+    {
+        foreach ($devices as $deviceIndex => $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $summaries = $device['summaries'] ?? null;
+            if (is_array($summaries) && $summaries !== []) {
+                foreach ($summaries as $summaryIndex => $summary) {
+                    if (! is_array($summary)) {
+                        continue;
+                    }
+                    $summaries[$summaryIndex] = $mapper($summary);
+                }
+                $device['summaries'] = $summaries;
+            } elseif (isset($device['summary']) && is_array($device['summary'])) {
+                $device['summary'] = $mapper((array) $device['summary']);
+            }
+            $devices[$deviceIndex] = $device;
+        }
+
+        return $devices;
+    }
+
+    /**
+     * @param  array<int, mixed>  $devices
+     * @return array{device:int,summary:int|null,mode:'summary'|'summaries'}|null
+     */
+    private function findMarketplaceSummaryRowRef(array $devices, string $serial, string $orderId): ?array
+    {
+        foreach ($devices as $deviceIndex => $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $summaries = $device['summaries'] ?? null;
+            if (is_array($summaries) && $summaries !== []) {
+                foreach ($summaries as $summaryIndex => $summary) {
+                    if (! is_array($summary)) {
+                        continue;
+                    }
+                    if ($this->marketplaceSummaryRowMatches($summary, $serial, $orderId)) {
+                        return [
+                            'device' => (int) $deviceIndex,
+                            'summary' => (int) $summaryIndex,
+                            'mode' => 'summaries',
+                        ];
+                    }
+                }
+
+                continue;
+            }
+            $summary = (array) ($device['summary'] ?? []);
+            if ($summary !== [] && $this->marketplaceSummaryRowMatches($summary, $serial, $orderId)) {
+                return [
+                    'device' => (int) $deviceIndex,
+                    'summary' => null,
+                    'mode' => 'summary',
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     */
+    private function marketplaceSummaryRowMatches(array $summary, string $serial, string $orderId): bool
+    {
+        $summarySerial = strtolower(trim((string) ($summary['serial_number'] ?? '')));
+        $summaryOrderId = strtolower(trim((string) ($summary['order_id'] ?? '')));
+        if ($serial !== '' && $summarySerial === $serial) {
+            return true;
+        }
+        if ($orderId !== '' && $summaryOrderId !== '') {
+            return $summaryOrderId === $orderId
+                || str_ends_with($summaryOrderId, $orderId)
+                || str_ends_with($orderId, $summaryOrderId);
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<int, mixed>  $devices
+     * @param  array{device:int,summary:int|null,mode:'summary'|'summaries'}  $rowRef
+     * @return array<string, mixed>
+     */
+    private function readMarketplaceSummaryRow(array $devices, array $rowRef): array
+    {
+        $device = (array) ($devices[$rowRef['device']] ?? []);
+        if ($rowRef['mode'] === 'summaries' && $rowRef['summary'] !== null) {
+            return (array) (($device['summaries'][$rowRef['summary']] ?? []));
+        }
+
+        return (array) ($device['summary'] ?? []);
+    }
+
+    /**
+     * @param  array<int, mixed>  $devices
+     * @param  array{device:int,summary:int|null,mode:'summary'|'summaries'}  $rowRef
+     * @param  array<string, mixed>  $summary
+     */
+    private function writeMarketplaceSummaryRow(array &$devices, array $rowRef, array $summary): void
+    {
+        $device = (array) ($devices[$rowRef['device']] ?? []);
+        if ($rowRef['mode'] === 'summaries' && $rowRef['summary'] !== null) {
+            $summaries = (array) ($device['summaries'] ?? []);
+            $summaries[$rowRef['summary']] = $summary;
+            $device['summaries'] = $summaries;
+        } else {
+            $device['summary'] = $summary;
+        }
+        $devices[$rowRef['device']] = $device;
     }
 
     public function update(Request $request, ErpOrder $order)
@@ -591,6 +888,7 @@ class OrderIngestController extends Controller
                 'pk_date',
                 'asin',
                 'pk_team_notes',
+                'marketplace_shipment_date',
             ];
             $existingSummaryLock = $this->normalizeSummaryTableLock((array) ($existingInventoryDetail['summary_table_lock'] ?? []));
             $existingSummaryLocked = trim((string) ($existingSummaryLock['locked_at'] ?? '')) !== '';
@@ -672,7 +970,10 @@ class OrderIngestController extends Controller
                 $summaryLayout = array_key_exists('summary_layout', $incomingInventoryDetail)
                     ? trim((string) ($incomingInventoryDetail['summary_layout'] ?? ''))
                     : trim((string) ($existingInventoryDetail['summary_layout'] ?? ''));
-                if ($order->marketplace_pushed_at !== null) {
+                if (
+                    $order->marketplace_pushed_at !== null
+                    || $this->devicesHaveRowLevelMarketplacePushStamps($existingDevices)
+                ) {
                     $normalizedSummary = $this->preserveMarketplacePkFieldsOnSummary($existingSummary, $normalizedSummary);
                     $normalizedDevices = $this->preserveMarketplacePkFieldsOnDeviceSummaries($existingDevices, $normalizedDevices);
                 }
@@ -2646,13 +2947,97 @@ class OrderIngestController extends Controller
                 ? (array) ($incomingSummary['pictures'] ?? [])
                 : (array) ($existingSummary['pictures'] ?? [])
         );
+        $normalizedSummary['marketplace_adjustments'] = $this->normalizeMarketplaceAdjustments(
+            array_key_exists('marketplace_adjustments', $incomingSummary)
+                ? (array) ($incomingSummary['marketplace_adjustments'] ?? [])
+                : (array) ($existingSummary['marketplace_adjustments'] ?? [])
+        );
 
         return $normalizedSummary;
     }
 
     /**
+     * @param  array<int, mixed>  $items
+     * @return array<int, array{id: string, label: string, value: string, enabled: bool, custom: bool}>
+     */
+    private function normalizeMarketplaceAdjustments(array $items): array
+    {
+        $normalized = [];
+        $seen = [];
+
+        foreach ($items as $index => $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $label = trim((string) ($item['label'] ?? ''));
+            $id = strtolower(trim((string) ($item['id'] ?? '')));
+            $custom = (bool) ($item['custom'] ?? false);
+            $value = trim((string) ($item['value'] ?? ''));
+            $enabled = (bool) ($item['enabled'] ?? false);
+
+            $baseLabel = match ($id) {
+                'processor' => 'processor',
+                'ram' => 'ram',
+                'gpu' => 'gpu',
+                'ssd' => 'ssd',
+                default => $label,
+            };
+            $label = trim((string) $baseLabel);
+            if ($label !== '' && ! preg_match('/^market\s+place\b/i', $label)) {
+                $label = 'Market place '.$label;
+            }
+            if ($label === '') {
+                continue;
+            }
+            if ($id === '') {
+                $slug = strtolower(preg_replace('/[^a-z0-9]+/i', '-', $label) ?: '');
+                $id = ($custom ? 'custom-' : '').trim($slug, '-');
+            }
+            if ($id === '') {
+                $id = 'custom-'.$index;
+                $custom = true;
+            }
+            if (isset($seen[$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+
+            if (! $enabled && $value === '') {
+                continue;
+            }
+
+            $normalized[] = [
+                'id' => substr($id, 0, 80),
+                'label' => substr($label, 0, 80),
+                'value' => substr($value, 0, 500),
+                'enabled' => $enabled,
+                'custom' => $custom,
+            ];
+        }
+
+        return $normalized;
+    }
+
+    /**
      * Accept Excel / US datetime strings and store as Y-m-d for summary wipe dates.
      */
+    private function normalizeMarketplaceShipmentDate(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $normalized = $this->normalizeWipeCalendarDate($value);
+        if ($normalized !== null) {
+            return $normalized;
+        }
+
+        $fallback = trim((string) $value);
+
+        return $fallback !== '' ? substr($fallback, 0, 50) : null;
+    }
+
     private function normalizeWipeCalendarDate(mixed $value): ?string
     {
         if ($value === null || $value === '') {

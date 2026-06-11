@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import OrdersPage from './OrdersPage';
 import type { MarketplaceStage } from './OrdersPage';
 
@@ -16,6 +17,16 @@ function marketplaceStageFromHash(): { stage: MarketplaceStage; listRoute: strin
 
 /** Marketplace list + detail (read-only summary table). Routes use `#/marketplace/{stage}` and `#/marketplace/{stage}/{id}`. */
 export default function MarketplacePage() {
-  const { stage, listRoute } = marketplaceStageFromHash();
-  return <OrdersPage marketplaceMode marketplaceStage={stage} hashListRoute={listRoute} />;
+  const [route, setRoute] = useState(() => marketplaceStageFromHash());
+
+  useEffect(() => {
+    const syncFromHash = () => setRoute(marketplaceStageFromHash());
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
+
+  return (
+    <OrdersPage marketplaceMode marketplaceStage={route.stage} hashListRoute={route.listRoute} />
+  );
 }

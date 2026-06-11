@@ -394,7 +394,7 @@ function printJsonLabelViaDtpWeb(
         timeout: 60_000,
         printerInfo: printerInfo(printer),
         jobInfo: labelJobInfo(),
-        jobPages: [jobPage],
+        jobPages: [jobPage as never],
         callback: (result) => {
           finish(result?.statusCode === LPA_Result.OK);
         },

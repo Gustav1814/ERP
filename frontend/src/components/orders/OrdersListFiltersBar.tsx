@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type Key, type ReactNode } from 'react';
 import { ChevronDown, Filter, X } from 'lucide-react';
 import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
 import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
@@ -83,6 +83,7 @@ function DropdownCheckItem({
   checked: boolean;
   onToggle: () => void;
   children: ReactNode;
+  key?: Key;
   meta?: string;
 }) {
   return (

@@ -112,20 +112,65 @@ class CompanyLookupController extends Controller
             foreach ($company->orders as $order) {
                 $payload = (array) ($order->crm_payload_json ?? []);
                 $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+                $summaryFields = [
+                    'device_type',
+                    'order_id',
+                    'serial_number',
+                    'location',
+                    'part_number',
+                    'model_type',
+                    'processor',
+                    'gpu',
+                    'ram',
+                    'storage',
+                    'os',
+                    'battery_health',
+                    'display',
+                    'touch',
+                    'cosmetic_condition_grade',
+                    'data_wipe_enabled',
+                    'data_wipe_calendar',
+                    'hdd_model',
+                    'hdd_serial_number',
+                    'secondary_hdd_model',
+                    'secondary_hdd_serial_number',
+                    'next_step',
+                    'notes',
+                    'marketplace_pushed_at',
+                    'marketplace_pushed_by',
+                    'marketplace_processed_at',
+                    'marketplace_shipment_id',
+                    'marketplace_shipment_date',
+                    'marketplace_listing_status',
+                    'marketplace_listed_at',
+                    'pk_status',
+                    'pk_date',
+                    'asin',
+                    'pk_team_notes',
+                ];
                 $devices = collect((array) ($inventoryDetail['devices'] ?? []))
                     ->filter(fn ($device) => is_array($device))
-                    ->map(function (array $device) {
-                        $summary = (array) ($device['summary'] ?? []);
-
-                        return [
+                    ->map(function (array $device) use ($summaryFields) {
+                        $compact = [
+                            'id' => $device['id'] ?? null,
                             'inventory_type' => $device['inventory_type'] ?? null,
                             'inventory_number' => $device['inventory_number'] ?? null,
-                            'summary' => collect($summary)->only([
-                                'device_type',
-                                'order_id',
-                                'serial_number',
-                            ])->all(),
                         ];
+
+                        $summaries = $device['summaries'] ?? null;
+                        if (is_array($summaries) && $summaries !== []) {
+                            $compact['summaries'] = collect($summaries)
+                                ->filter(fn ($summary) => is_array($summary))
+                                ->map(fn (array $summary) => collect($summary)->only($summaryFields)->all())
+                                ->values()
+                                ->all();
+                        } else {
+                            $compact['summary'] = collect((array) ($device['summary'] ?? []))
+                                ->only($summaryFields)
+                                ->all();
+                        }
+
+                        return $compact;
                     })
                     ->values()
                     ->all();

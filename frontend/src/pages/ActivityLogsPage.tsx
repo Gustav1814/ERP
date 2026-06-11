@@ -184,6 +184,14 @@ function getHumanReadableDescription(it: LogItem): string {
       const sub = it.metadata?.order_id || it.metadata?.serial_number;
       return `${actorName} updated marketplace row on ${orderLabel}${sub ? ` (${sub})` : ''}`;
     }
+    if (it.action === 'order.marketplace_summary_row_pushed') {
+      const sub = it.metadata?.order_id || it.metadata?.serial_number;
+      return `${actorName} pushed marketplace row on ${orderLabel}${sub ? ` (${sub})` : ''}`;
+    }
+    if (it.action === 'order.marketplace_summary_row_processed') {
+      const sub = it.metadata?.order_id || it.metadata?.serial_number;
+      return `${actorName} moved marketplace row to Processed on ${orderLabel}${sub ? ` (${sub})` : ''}`;
+    }
     if (it.action === 'erp_order.summary_table_locked') {
       return `${actorName} locked the summary table for order ${orderLabel}`;
     }
@@ -749,18 +757,13 @@ function ActivityDetailModal({
             <div className="rounded-2xl border border-divider bg-card p-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 {otherContextItems.map((item) => (
-                  <div
-                    key={item.label}
-                    className={item.type === 'rough_summary' ? 'sm:col-span-2' : undefined}
-                  >
+                  <div key={item.label}>
                     <span className="text-muted text-xs">{item.label}</span>
                     <div className="mt-1 font-medium text-fg break-words">
                       {item.type === 'text' ? (
                         item.value
-                      ) : item.type === 'user' ? (
-                        <ActivityLogValueDisplay fieldKey="locked_by" value={item.value} />
                       ) : (
-                        <ActivityLogValueDisplay fieldKey="rough_summary" value={item.value} />
+                        <ActivityLogValueDisplay fieldKey="locked_by" value={item.value} />
                       )}
                     </div>
                   </div>

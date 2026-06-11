@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar, ThemedSelect } from '../components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
@@ -66,7 +66,7 @@ function PremiumModalShell({
   title: string;
   subtitle?: string;
   onClose: () => void;
-  children: React.ReactNode;
+  children: ReactNode;
   panelClassName?: string;
 }) {
   return (

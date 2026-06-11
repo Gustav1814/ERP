@@ -79,7 +79,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     });
 
     // Orders
-    Route::middleware(['permission:marketplace.view,sanctum', 'permission:orders.edit|orders.detail.marketplace.edit,sanctum'])->group(function () {
+    Route::middleware('permission:orders.detail.marketplace.edit,sanctum')->group(function () {
         Route::patch('/orders/{order}/marketplace-summary-row', [OrderIngestController::class, 'patchMarketplaceSummaryRow']);
     });
     Route::middleware(ErpOrderViewPermissions::middleware())->group(function () {
@@ -94,8 +94,10 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     Route::middleware('permission:orders.create|orders.edit,sanctum')->group(function () {
         Route::post('/orders', [OrderIngestController::class, 'store']);
     });
-    Route::middleware('permission:orders.edit,sanctum')->group(function () {
+    Route::middleware('permission:orders.detail.marketplace.edit,sanctum')->group(function () {
         Route::post('/orders/{order}/push-marketplace', [OrderIngestController::class, 'pushToMarketplace']);
+    });
+    Route::middleware('permission:orders.edit,sanctum')->group(function () {
         Route::delete('/orders/{order}', [OrderIngestController::class, 'destroy']);
     });
     Route::middleware(ErpOrderDetailEditPermissions::orderPatchMiddleware())->group(function () {

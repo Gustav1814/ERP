@@ -62,6 +62,7 @@ export function Pill({
   className?: string;
   /** Keeps label on one line — use for short status/qualify chips. */
   nowrap?: boolean;
+  key?: React.Key;
 }) {
   return (
     <span
@@ -344,14 +345,27 @@ export function Td({
   children,
   align = 'left',
   className = '',
+  onMouseDown,
+  onClick,
+  onDoubleClick,
 }: {
   key?: string;
   children: ReactNode;
   align?: 'left' | 'right' | 'center';
   className?: string;
+  onMouseDown?: React.MouseEventHandler<HTMLTableCellElement>;
+  onClick?: React.MouseEventHandler<HTMLTableCellElement>;
+  onDoubleClick?: React.MouseEventHandler<HTMLTableCellElement>;
 }) {
   return (
-    <td className={`px-5 py-3 text-[13px] text-fg ${alignStyles[align]} ${className}`}>{children}</td>
+    <td
+      className={`px-5 py-3 text-[13px] text-fg ${alignStyles[align]} ${className}`}
+      onMouseDown={onMouseDown}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+    >
+      {children}
+    </td>
   );
 }
 

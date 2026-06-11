@@ -174,6 +174,190 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
 .bg-subtle-strong { background-color: var(--subtle-strong); }
 .border-divider { border-color: var(--divider); }
 
+.erp-theme-checkbox {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  appearance: none;
+  border-radius: 0.35rem;
+  background: var(--bg-card);
+  cursor: pointer;
+  vertical-align: middle;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--divider) 72%, transparent),
+    inset 0 1px 0 var(--card-shine),
+    0 1px 2px color-mix(in srgb, var(--card-shadow) 55%, transparent);
+  transition: background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.erp-theme-checkbox:hover {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, var(--divider)),
+    inset 0 1px 0 var(--card-shine),
+    0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.erp-theme-checkbox:checked {
+  background:
+    linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #000 28%));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 80%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 24%, transparent),
+    0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.erp-theme-checkbox:checked::after {
+  content: '';
+  display: block;
+  width: 0.32rem;
+  height: 0.58rem;
+  margin: 0.15rem auto 0;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.erp-theme-checkbox:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 72%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.erp-theme-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.erp-table-icon-button {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.65rem;
+  color: var(--muted);
+  background: var(--bg-card);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--divider) 58%, transparent),
+    inset 0 1px 0 var(--card-shine),
+    0 4px 12px color-mix(in srgb, var(--card-shadow) 55%, transparent);
+  transition: color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.erp-table-icon-button:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-card));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent),
+    inset 0 1px 0 var(--card-shine),
+    0 8px 18px color-mix(in srgb, var(--card-shadow) 65%, transparent);
+  transform: translateY(-1px);
+}
+
+.erp-table-icon-button:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 56%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.erp-marketplace-adjustment-row {
+  display: grid;
+  grid-template-columns: 1rem minmax(4.5rem, 7.5rem) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.9rem;
+}
+
+.erp-marketplace-adjustment-row__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erp-marketplace-adjustment-row__input {
+  min-width: 0 !important;
+  width: 100% !important;
+  max-width: 100%;
+}
+
+.erp-marketplace-summary-table .erp-marketplace-adjustment-col {
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-card));
+  box-shadow:
+    inset 1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.erp-marketplace-summary-table .erp-marketplace-adjustment-col--empty {
+  background: transparent;
+  box-shadow: inset 1px 0 0 color-mix(in srgb, var(--divider) 18%, transparent);
+}
+
+@media (max-width: 560px) {
+  .erp-marketplace-adjustment-row {
+    grid-template-columns: 1rem minmax(0, 1fr);
+    row-gap: 0.55rem;
+  }
+
+  .erp-marketplace-adjustment-row__input {
+    grid-column: 1 / -1;
+  }
+}
+
+.erp-marketplace-push-confirm-note {
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent) 10%, transparent),
+      var(--bg-card) 48%,
+      color-mix(in srgb, var(--amber) 10%, transparent)
+    );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent),
+    inset 0 1px 0 var(--card-shine),
+    0 10px 26px color-mix(in srgb, var(--card-shadow) 35%, transparent);
+}
+
+.erp-marketplace-push-confirm-list {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--divider) 42%, transparent),
+    inset 0 1px 0 var(--card-shine),
+    0 16px 38px color-mix(in srgb, var(--card-shadow) 55%, transparent);
+}
+
+.erp-marketplace-push-confirm-list__top {
+  background: color-mix(in srgb, var(--bg-card) 94%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--divider) 36%, transparent);
+}
+
+.erp-marketplace-push-confirm-list__icon {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent),
+    inset 0 1px 0 var(--card-shine);
+}
+
+.erp-marketplace-push-confirm-list__hint {
+  background: var(--subtle);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--divider) 55%, transparent),
+    inset 0 1px 0 var(--card-shine);
+}
+
+.erp-marketplace-push-confirm-list__head {
+  background: color-mix(in srgb, var(--subtle) 92%, var(--bg-card));
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--divider) 38%, transparent);
+}
+
+.erp-marketplace-push-confirm-list__body tr + tr {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--divider) 28%, transparent);
+}
+
+.erp-marketplace-push-confirm-list__row-alt {
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-card));
+}
+
 /* Summary / marketplace laptop table — sticky header without overlap, no heavy frame */
 .glass-card--scrollable-table {
   backdrop-filter: none;
@@ -212,8 +396,9 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
 .erp-summary-table-scroll-viewport {
   flex: 1 1 0;
   min-height: 0;
-  overflow-x: hidden;
+  overflow-x: auto;
   overflow-y: auto;
+  overflow-anchor: none;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--muted) 60%, transparent) transparent;
 }
@@ -355,6 +540,11 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   z-index: 1;
   background-color: var(--bg-card);
 }
+.erp-summary-table-scroll-viewport input,
+.erp-summary-table-scroll-viewport select,
+.erp-summary-table-scroll-viewport textarea {
+  scroll-margin: 0;
+}
 .erp-summary-table-scroll-viewport tbody tr + tr td {
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--divider) 40%, transparent);
 }
@@ -428,6 +618,228 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   padding-left: 0.5rem;
   padding-right: 0.5rem;
   text-align: center;
+}
+.erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed > td,
+tbody tr.erp-summary-row--pushed-marketplace > td {
+  background-color: color-mix(in srgb, var(--subtle) 70%, var(--card));
+  color: var(--muted);
+  pointer-events: none;
+  user-select: none;
+}
+.erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-summary-cell-text,
+tbody tr.erp-summary-row--pushed-marketplace .erp-summary-cell-text {
+  color: var(--muted);
+}
+.erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-select,
+tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-select {
+  pointer-events: auto;
+  user-select: text;
+}
+.erp-marketplace-processed-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0 1.25rem 1.25rem;
+}
+.erp-marketplace-processed-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 55%, transparent);
+  border-radius: 0.875rem;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--card) 92%, var(--subtle)) 0%,
+    var(--card) 100%
+  );
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--divider) 35%, transparent);
+}
+.erp-marketplace-processed-error {
+  margin: 0;
+  border-radius: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--rose) 35%, transparent);
+  background: color-mix(in srgb, var(--rose) 10%, var(--card));
+  padding: 0.625rem 0.875rem;
+  font-size: 13px;
+  color: var(--rose);
+}
+/* Processed / Listed row table — native vertical + horizontal scroll in one viewport */
+.erp-summary-table-scroll--dual.erp-summary-table-scroll-host {
+  height: min(72vh, 720px);
+  min-height: 320px;
+  max-height: min(72vh, 720px);
+}
+.erp-summary-table-scroll--dual .erp-summary-table-scroll-viewport {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent;
+}
+.erp-summary-table-scroll--dual .erp-summary-table-scroll-viewport::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+.erp-summary-table-scroll--dual .erp-summary-table-scroll-x {
+  display: none;
+}
+.erp-marketplace-processed-scroll.erp-summary-table-scroll-host {
+  border: 1px solid color-mix(in srgb, var(--divider) 55%, transparent);
+  border-radius: 0.875rem;
+  background: var(--card);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--divider) 25%, transparent);
+  overflow: hidden;
+}
+.erp-marketplace-processed-table {
+  --erp-mkt-shipment-col-w: 11.5rem;
+  --erp-mkt-shipment-date-col-w: 11rem;
+}
+.erp-marketplace-processed-table thead th {
+  padding: 0.75rem 1rem;
+  font-size: 11px;
+  background: color-mix(in srgb, var(--subtle) 65%, var(--card));
+  border-bottom: 1px solid color-mix(in srgb, var(--divider) 50%, transparent);
+}
+.erp-marketplace-processed-table tbody td {
+  padding: 0.75rem 1rem !important;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.erp-marketplace-processed-table .erp-summary-cell-text {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.erp-marketplace-processed-table .erp-summary-cell-text--mono {
+  font-size: 13px;
+}
+.erp-marketplace-processed-table .erp-mkt-col-pk-status {
+  min-width: 12.5rem;
+  max-width: none;
+}
+.erp-marketplace-processed-table .erp-mkt-col-date {
+  width: 7.5rem;
+  min-width: 7.5rem;
+}
+.erp-marketplace-processed-table .erp-mkt-col-asin {
+  min-width: 8.5rem;
+}
+.erp-marketplace-processed-table .erp-mkt-col-pk-notes {
+  min-width: 14rem;
+  max-width: 20rem;
+}
+.erp-marketplace-processed-table .erp-mkt-col-order_id,
+.erp-marketplace-processed-table .erp-mkt-col-serial,
+.erp-marketplace-processed-table .erp-mkt-col-part_number {
+  min-width: 7.5rem;
+}
+.erp-marketplace-processed-table .erp-mkt-col-location {
+  min-width: 12rem;
+  max-width: 18rem;
+}
+.erp-marketplace-processed-table .erp-mkt-col-type {
+  min-width: 6.5rem;
+}
+.erp-marketplace-processed-table .erp-mkt-col-model_type,
+.erp-marketplace-processed-table .erp-mkt-col-processor,
+.erp-marketplace-processed-table .erp-mkt-col-hdd_model,
+.erp-marketplace-processed-table .erp-mkt-col-secondary_hdd_model {
+  min-width: 8rem;
+}
+.erp-marketplace-processed-table .erp-mkt-col-notes,
+.erp-marketplace-processed-table .erp-mkt-col-next_step {
+  min-width: 9rem;
+}
+.erp-summary-table-scroll--dual .erp-marketplace-processed-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: color-mix(in srgb, var(--subtle) 72%, var(--card));
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--divider) 45%, transparent);
+}
+.erp-marketplace-processed-table tbody tr:nth-child(even) > td {
+  background: color-mix(in srgb, var(--subtle) 22%, var(--card));
+}
+.erp-marketplace-processed-table tbody tr:hover > td {
+  background: color-mix(in srgb, var(--subtle) 48%, var(--card));
+}
+.erp-marketplace-processed-table .erp-mkt-col-shipment {
+  width: var(--erp-mkt-shipment-col-w);
+  min-width: var(--erp-mkt-shipment-col-w);
+  max-width: 14rem;
+}
+.erp-marketplace-processed-table .erp-mkt-col-shipment-date {
+  width: var(--erp-mkt-shipment-date-col-w);
+  min-width: var(--erp-mkt-shipment-date-col-w);
+  max-width: 13rem;
+}
+.erp-marketplace-processed-table .erp-mkt-col-sticky-left {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background-color: var(--card);
+  box-shadow: 1px 0 0 color-mix(in srgb, var(--divider) 45%, transparent);
+}
+.erp-marketplace-processed-table .erp-mkt-col-sticky-left-2 {
+  position: sticky;
+  left: var(--erp-mkt-shipment-col-w);
+  z-index: 3;
+  background-color: var(--card);
+  box-shadow: 1px 0 0 color-mix(in srgb, var(--divider) 45%, transparent);
+}
+.erp-marketplace-processed-table tbody tr:nth-child(even) > .erp-mkt-col-sticky-left,
+.erp-marketplace-processed-table tbody tr:nth-child(even) > .erp-mkt-col-sticky-left-2 {
+  background-color: color-mix(in srgb, var(--subtle) 22%, var(--card));
+}
+.erp-marketplace-processed-table tbody tr:hover > .erp-mkt-col-sticky-left,
+.erp-marketplace-processed-table tbody tr:hover > .erp-mkt-col-sticky-left-2 {
+  background-color: color-mix(in srgb, var(--subtle) 48%, var(--card));
+}
+.erp-marketplace-processed-table thead .erp-mkt-col-sticky-left,
+.erp-marketplace-processed-table thead .erp-mkt-col-sticky-left-2 {
+  z-index: 6;
+  background: color-mix(in srgb, var(--subtle) 72%, var(--card));
+}
+.erp-mkt-editable-cell {
+  cursor: cell;
+}
+.erp-mkt-editable-cell--active {
+  background: color-mix(in srgb, var(--accent) 8%, var(--card)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.erp-marketplace-inline-field {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--divider));
+  border-radius: 0.5rem;
+  background: var(--card);
+  padding: 0.375rem 0.5rem;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--fg);
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.erp-marketplace-inline-field--mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+}
+.erp-marketplace-inline-date {
+  height: 2.25rem !important;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--divider)) !important;
+  border-radius: 0.5rem !important;
+  background: var(--card) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  font-size: 13px !important;
+}
+.erp-marketplace-processed-shell {
+  padding: 0 1.25rem 1.25rem;
+}
+.erp-marketplace-processed-shell .table-sticky-head thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: color-mix(in srgb, var(--bg-card) 96%, var(--subtle));
 }
 /* Marketplace PK inline edit — soft row tint, no box border around the row */
 .erp-summary-table-scroll tbody tr.erp-summary-row--pk-edit > td {

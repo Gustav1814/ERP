@@ -11,7 +11,7 @@ if (typeof globalThis.IntersectionObserver === 'undefined') {
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as typeof IntersectionObserver;
+  } as unknown as typeof IntersectionObserver;
 }
 
 createRoot(document.getElementById('root')!).render(

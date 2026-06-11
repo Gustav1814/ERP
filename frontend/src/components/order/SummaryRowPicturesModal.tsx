@@ -77,7 +77,7 @@ export function SummaryRowPicturesModal({
   );
 
   const handleUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
+    const files = Array.from<File>(event.target.files ?? []);
     event.target.value = '';
     if (!files.length || !canEdit) return;
 

@@ -89,7 +89,7 @@ export function storedRoughSummaryPayload(
 export function buildRoughSummaryPayload(lines: RoughSummaryLinePayload[]): { lines: RoughSummaryLinePayload[] } {
   return {
     lines: lines
-      .map((l) => ({
+      .map((l): RoughSummaryLinePayload => ({
         device_type: String(l.device_type ?? '').trim(),
         count: String(l.count ?? '').trim(),
         weight_lbs: String(l.weight_lbs ?? '').trim(),

@@ -55,7 +55,16 @@ const DEFAULT_CATEGORIES = ['Meeting', 'Task', 'Reminder', 'Personal'];
 const DEFAULT_TAGS = ['Important', 'Urgent', 'Work', 'Personal', 'Team', 'Client'];
 
 /* ─── Small shared pieces ─── */
-function Pill({ children, active = false, style }: { children: ReactNode; active?: boolean; style?: React.CSSProperties }) {
+function Pill({
+  children,
+  active = false,
+  style,
+}: {
+  children: ReactNode;
+  active?: boolean;
+  style?: React.CSSProperties;
+  key?: React.Key;
+}) {
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide border transition-colors ${
@@ -163,6 +172,7 @@ function DropdownCheckItem({
   onToggle: () => void;
   children: ReactNode;
   dotColor?: string;
+  key?: React.Key;
 }) {
   return (
     <button

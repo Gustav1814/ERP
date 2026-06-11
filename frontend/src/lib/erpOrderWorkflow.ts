@@ -8,6 +8,7 @@ import {
   orderItadSerializationWorkflowComplete,
   orderRequiresItadSerializationWorkflow,
   resolveOrderServiceLabels,
+  type ItadSerializationOrderRow,
 } from './itadSerializationWorkflow';
 import { inboundProcessingIsSummaryOnly, normalizeSerializationServices } from './serializationServices';
 import { tracksForServices } from './inhouseServiceTracks';
@@ -58,8 +59,8 @@ export function orderMarketplaceReadyFromOrder(order: {
   services?: string[] | null;
   crm_payload_json?: Record<string, unknown> | null;
 }): boolean {
-  const services = resolveOrderServiceLabels(order);
-  const enriched = { ...order, services };
+  const services = resolveOrderServiceLabels(order as ItadSerializationOrderRow);
+  const enriched = { ...order, services } as ItadSerializationOrderRow;
 
   if (!orderInhouseCrmTracksCompletedForMarketplace(enriched)) {
     return false;
