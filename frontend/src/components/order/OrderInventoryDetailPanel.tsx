@@ -7025,7 +7025,7 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {!isMarketplaceView && canPrintSummaryStickers && canViewSummaryTableSection ? (
+            {false && !isMarketplaceView && canPrintSummaryStickers && canViewSummaryTableSection ? (
               <button
                 type="button"
                 className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
