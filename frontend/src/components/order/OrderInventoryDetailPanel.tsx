@@ -325,6 +325,202 @@ function joinNextStepValues(values: string[]): string {
   return uniqueNonEmptyValues(values).join(', ');
 }
 
+function SearchableDeviceTypeSelect({
+  value,
+  options,
+  disabled = false,
+  className,
+  onChange,
+}: {
+  value: string;
+  options: string[];
+  disabled?: boolean;
+  className?: string;
+  onChange: (next: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [activeTypeaheadOption, setActiveTypeaheadOption] = useState('');
+  const typeaheadRef = useRef('');
+  const typeaheadClearRef = useRef<number | null>(null);
+  const selectedValue = String(value ?? '').trim();
+  const mergedOptions = useMemo(
+    () => uniqueNonEmptyValues([selectedValue, ...options]),
+    [options, selectedValue],
+  );
+  const optionRefs = useRef(new Map<string, HTMLButtonElement>());
+
+  const scrollOptionIntoView = (option: string) => {
+    window.requestAnimationFrame(() => {
+      optionRefs.current.get(option.toLowerCase())?.scrollIntoView({ block: 'nearest' });
+    });
+  };
+
+  const clearTypeahead = () => {
+    typeaheadRef.current = '';
+    setActiveTypeaheadOption('');
+    if (typeaheadClearRef.current != null) window.clearTimeout(typeaheadClearRef.current);
+    typeaheadClearRef.current = null;
+  };
+
+  const close = () => {
+    setOpen(false);
+    setAnchor(null);
+    clearTypeahead();
+  };
+
+  const selectValue = (next: string) => {
+    onChange(next);
+    close();
+  };
+
+  const jumpToTypeaheadMatch = (key: string) => {
+    const pressed = key.toLowerCase();
+    const current = typeaheadRef.current;
+    const activeLower = activeTypeaheadOption.toLowerCase();
+    let match = '';
+    let nextSearch = `${current}${pressed}`;
+
+    if (current === pressed && activeLower.startsWith(pressed)) {
+      const sameLetterMatches = mergedOptions.filter((option) => option.toLowerCase().startsWith(pressed));
+      const currentIndex = sameLetterMatches.findIndex((option) => option.toLowerCase() === activeLower);
+      match = sameLetterMatches[(currentIndex + 1) % sameLetterMatches.length] ?? '';
+      nextSearch = pressed;
+    } else {
+      match =
+        mergedOptions.find((option) => option.toLowerCase().startsWith(nextSearch)) ??
+        mergedOptions.find((option) => option.toLowerCase().startsWith(pressed)) ??
+        '';
+      if (!match?.toLowerCase().startsWith(nextSearch)) nextSearch = pressed;
+    }
+
+    typeaheadRef.current = nextSearch;
+    setActiveTypeaheadOption(match);
+    if (match) scrollOptionIntoView(match);
+    if (typeaheadClearRef.current != null) window.clearTimeout(typeaheadClearRef.current);
+    typeaheadClearRef.current = window.setTimeout(clearTypeahead, 900);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+        return;
+      }
+      if (event.key === 'Enter' && activeTypeaheadOption) {
+        event.preventDefault();
+        selectValue(activeTypeaheadOption);
+        return;
+      }
+      if (event.key.length !== 1 || event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      jumpToTypeaheadMatch(event.key);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [activeTypeaheadOption, mergedOptions, open]);
+
+  useEffect(() => {
+    return () => {
+      if (typeaheadClearRef.current != null) window.clearTimeout(typeaheadClearRef.current);
+    };
+  }, []);
+
+  return (
+    <div className="relative w-full">
+      <button
+        type="button"
+        className={cn(
+          'input-surface flex h-10 w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-60',
+          className,
+        )}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Device type"
+        data-open={open ? 'true' : undefined}
+        onClick={(event) => {
+          if (disabled) return;
+          if (open) {
+            close();
+            return;
+          }
+          setAnchor(event.currentTarget);
+          clearTypeahead();
+          setOpen(true);
+        }}
+      >
+        <span className={cn('min-w-0 truncate', !selectedValue && 'text-muted')}>
+          {selectedValue || '—'}
+        </span>
+        <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted transition-transform', open && 'rotate-180')} />
+      </button>
+
+      <FloatingPortalMenu
+        open={open}
+        anchor={open ? anchor : null}
+        onClose={close}
+        minWidth={Math.max(220, anchor?.getBoundingClientRect().width ?? 220)}
+        estimatedHeight={320}
+        aria-label="Device type options"
+        className="p-1"
+      >
+        <button
+          type="button"
+          role="option"
+          aria-selected={selectedValue === ''}
+          data-selected={selectedValue === '' ? 'true' : undefined}
+          className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-muted transition-colors"
+          onClick={() => selectValue('')}
+        >
+          <span>—</span>
+          {selectedValue === '' ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
+        </button>
+        {mergedOptions.length > 0 ? (
+          mergedOptions.map((option) => {
+            const isSelected = option.toLowerCase() === selectedValue.toLowerCase();
+            const isActive = option.toLowerCase() === activeTypeaheadOption.toLowerCase();
+            return (
+              <button
+                key={option}
+                ref={(el) => {
+                  if (el) optionRefs.current.set(option.toLowerCase(), el);
+                  else optionRefs.current.delete(option.toLowerCase());
+                }}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                data-selected={isSelected ? 'true' : undefined}
+                className={cn(
+                  'inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors',
+                  isActive && !isSelected && 'bg-subtle text-fg',
+                )}
+                onClick={() => selectValue(option)}
+              >
+                <span className="min-w-0 truncate">{option}</span>
+                {isSelected ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
+              </button>
+            );
+          })
+        ) : (
+          <div className="px-3 py-2 text-sm text-muted">No device types in Settings.</div>
+        )}
+      </FloatingPortalMenu>
+    </div>
+  );
+}
+
 function NextStepMultiSelect({
   value,
   options,
@@ -6604,8 +6800,8 @@ export function OrderInventoryDetailPanel({
           <table className="w-full table-fixed border-collapse text-[13px]">
             <colgroup>
               <col />
-              <col className="w-[6.5rem]" />
-              <col className="w-[8.5rem]" />
+              <col className="w-[10rem]" />
+              <col className="w-[9.25rem]" />
               <col className="w-[6rem]" />
               <col className="w-[3rem]" />
             </colgroup>
@@ -6634,31 +6830,20 @@ export function OrderInventoryDetailPanel({
                 >
                   <td className="min-w-0 px-3 py-2.5">
                     {deviceTypeOptions.length > 0 ? (
-                      <ThemedSelect
-                        wrapperClassName="w-full max-w-[26rem] min-w-0"
-                        className="h-10 text-[13px] disabled:cursor-not-allowed disabled:opacity-60"
+                      <SearchableDeviceTypeSelect
                         value={line.device_type}
+                        options={deviceTypeOptions}
                         disabled={roughWeightReadOnly}
-                        onChange={(e) => {
+                        onChange={(next) => {
                           if (roughWeightReadOnly) return;
                           setRoughTableDirty(true);
                           setRoughSummaryLines((prev) =>
                             prev.map((l) =>
-                              l.id === line.id ? { ...l, device_type: e.target.value } : l,
+                              l.id === line.id ? { ...l, device_type: next } : l,
                             ),
                           );
                         }}
-                      >
-                        <option value="">—</option>
-                        {line.device_type && !deviceTypeOptions.includes(line.device_type) ? (
-                          <option value={line.device_type}>{line.device_type}</option>
-                        ) : null}
-                        {deviceTypeOptions.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </ThemedSelect>
+                      />
                     ) : (
                       <input
                         className="input-surface h-10 w-full max-w-[26rem] min-w-0 py-2 px-3 text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-60"
@@ -6676,8 +6861,8 @@ export function OrderInventoryDetailPanel({
                       />
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-2.5 text-right align-middle">
-                    <div className="flex justify-end">
+                  <td className="whitespace-nowrap px-2 py-2.5 align-middle">
+                    <div className="flex min-w-0 justify-end">
                       <input
                         type="text"
                         autoComplete="off"
@@ -6686,7 +6871,7 @@ export function OrderInventoryDetailPanel({
                         placeholder="1 box"
                         aria-label="Count"
                         disabled={roughWeightReadOnly}
-                        className="input-surface box-border h-10 w-[9.5rem] min-w-[9.5rem] max-w-[9.5rem] shrink-0 py-2 px-2 text-left text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-60"
+                        className="input-surface box-border h-10 w-full min-w-0 py-2 px-3 text-left text-[13px] leading-normal disabled:cursor-not-allowed disabled:opacity-60"
                         value={line.count}
                         onChange={(e) => {
                           if (roughWeightReadOnly) return;
