@@ -87,9 +87,9 @@ import {
   EMPTY_ORDERS_LIST_FILTERS,
   type OrdersListFilters,
 } from '@/src/lib/ordersListFilters';
-import { marketplacePkStatusIsListed } from '@/src/lib/marketplacePkStatus';
 import {
   marketplaceInventoryRowsFromOrder,
+  marketplaceRowIsListed,
   marketplaceRowIsPending,
   marketplaceRowIsPushed,
   orderMarketplacePushedAtOrderLevel,
@@ -108,7 +108,7 @@ type OrderRow = ErpOrder & {
   crm_payload_json?: Record<string, unknown> | null;
 };
 
-export type MarketplaceStage = 'pending-processing' | 'processed' | 'listed';
+export type MarketplaceStage = 'pending-processing' | 'processed' | 'listed' | 'sold';
 
 function orderIdsMatch(left: unknown, right: unknown): boolean {
   const a = Number(left);
@@ -284,10 +284,6 @@ function marketplacePkStatusesFromOrder(order: OrderRow): string[] {
   return [...new Set(statuses)];
 }
 
-function marketplaceStatusIsListed(status: string): boolean {
-  return marketplacePkStatusIsListed(status);
-}
-
 function marketplaceStageForOrder(order: OrderRow): MarketplaceStage | null {
   // Stage is driven purely by row-level marketplace stamps; order-level
   // marketplace_pushed_at alone never puts rows on Marketplace.
@@ -296,6 +292,7 @@ function marketplaceStageForOrder(order: OrderRow): MarketplaceStage | null {
     (row) =>
       marketplaceRowIsPushed(row.summary) ||
       marketplaceRowIsProcessed(row.summary) ||
+      marketplaceRowIsListed(row.summary) ||
       marketplaceRowIsSold(row.summary),
   );
   if (!onMarketplace) return null;
@@ -306,19 +303,61 @@ function marketplaceStageForOrder(order: OrderRow): MarketplaceStage | null {
   }
 
   const hasActiveProcessed = inventoryRows.some(
-    (row) => marketplaceRowIsProcessed(row.summary) && !marketplaceRowIsSold(row.summary),
+    (row) =>
+      marketplaceRowIsProcessed(row.summary) &&
+      !marketplaceRowIsListed(row.summary) &&
+      !marketplaceRowIsSold(row.summary),
   );
   if (hasActiveProcessed) return 'processed';
 
-  if (inventoryRows.some((row) => marketplaceRowIsSold(row.summary))) return 'listed';
+  if (inventoryRows.some((row) => marketplaceRowIsListed(row.summary))) return 'listed';
+
+  if (inventoryRows.some((row) => marketplaceRowIsSold(row.summary))) return 'sold';
 
   return 'processed';
 }
 
 function marketplaceStageLabel(stage: MarketplaceStage | undefined): string {
+  if (stage === 'sold') return 'Sold';
   if (stage === 'listed') return 'Listed';
   if (stage === 'processed') return 'Processed';
   return 'Pending Processing';
+}
+
+function orderInventoryTableDeviceCount(order: OrderRow): number {
+  const inventoryDetail = (order.crm_payload_json?.inventory_detail ?? {}) as Record<string, unknown>;
+  const simpleRows = Array.isArray(inventoryDetail.simple_summary) ? inventoryDetail.simple_summary : [];
+  if (simpleRows.length > 0) {
+    return simpleRows.reduce((total, row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return total;
+      const count = Number.parseInt(String((row as Record<string, unknown>).count ?? ''), 10);
+      return total + (Number.isFinite(count) && count > 0 ? count : 0);
+    }, 0);
+  }
+
+  const devices = Array.isArray(inventoryDetail.devices) ? inventoryDetail.devices : [];
+  if (devices.length > 0) {
+    return devices.reduce((total, row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return total;
+      const device = row as Record<string, unknown>;
+      const summaries = Array.isArray(device.summaries) ? device.summaries : [];
+      if (summaries.length > 0) {
+        return total + summaries.filter((summary) => summary && typeof summary === 'object' && !Array.isArray(summary)).length;
+      }
+      const summary = device.summary && typeof device.summary === 'object' && !Array.isArray(device.summary)
+        ? (device.summary as Record<string, unknown>)
+        : {};
+      const hasTableSignal = String(device.inventory_type ?? summary.device_type ?? summary.order_id ?? summary.serial_number ?? '').trim() !== '';
+      if (!hasTableSignal) return total;
+      const legacyCount = Number.parseInt(String(device.inventory_number ?? ''), 10);
+      return total + (devices.length === 1 && Number.isFinite(legacyCount) && legacyCount > 1 ? legacyCount : 1);
+    }, 0);
+  }
+
+  const summary = inventoryDetail.summary && typeof inventoryDetail.summary === 'object' && !Array.isArray(inventoryDetail.summary)
+    ? (inventoryDetail.summary as Record<string, unknown>)
+    : {};
+  return String(summary.device_type ?? summary.order_id ?? summary.serial_number ?? '').trim() !== '' ? 1 : 0;
 }
 
 const CALENDAR_SERIALIZATION_STATUS_OPTIONS: Array<{
@@ -422,6 +461,7 @@ export default function OrdersPage({
     inventoryWeightByType,
     serviceNames: serviceCatalogOrder,
     marketplacePkStatusNames,
+    marketplaceListingStatusNames,
   } = useCrmSharedData();
   const rows = useMemo(() => {
     return sortOrdersByPickupDate(
@@ -471,7 +511,7 @@ export default function OrdersPage({
   const [marketplacePushError, setMarketplacePushError] = useState('');
   const showMarketplaceRowTable =
     marketplaceMode &&
-    (marketplaceStage === 'processed' || marketplaceStage === 'listed') &&
+    (marketplaceStage === 'processed' || marketplaceStage === 'listed' || marketplaceStage === 'sold') &&
     selectedOrderId == null;
   const storedPermissions = readStoredPermissions();
   const canViewMarketplacePages = canViewMarketplace(storedPermissions);
@@ -1148,9 +1188,11 @@ export default function OrdersPage({
           description={
             marketplaceMode
               ? showMarketplaceRowTable
-                ? marketplaceStage === 'listed'
+                ? marketplaceStage === 'sold'
                   ? 'Sold inventory rows from every order.'
-                  : 'All inventory rows on Processed across every order.'
+                  : marketplaceStage === 'listed'
+                    ? 'Active listing inventory rows from every order.'
+                    : 'All inventory rows on Processed across every order.'
                 : `${marketplaceStageLabel(marketplaceStage)} marketplace orders with full inventory summary.`
               : queueNavId
                 ? queuePageDescription()
@@ -1447,7 +1489,9 @@ export default function OrdersPage({
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
                   showMarketplaceRowTable
-                    ? marketplaceStage === 'listed'
+                    ? marketplaceStage === 'sold'
+                      ? 'Search sold rows…'
+                      : marketplaceStage === 'listed'
                       ? 'Search listed rows…'
                       : 'Search processed rows…'
                     : 'Search by order ID or company…'
@@ -1521,18 +1565,23 @@ export default function OrdersPage({
               <MarketplaceProcessedRowsTable
                 rows={pagedMarketplaceStageRows}
                 allowedPkStatuses={marketplacePkStatusNames}
-                stage={marketplaceStage === 'listed' ? 'listed' : 'processed'}
-                editableShipmentAndStatus={canEditMarketplaceProcessedFields}
+                listingStatusOptions={marketplaceListingStatusNames}
+                stage={marketplaceStage === 'sold' ? 'sold' : marketplaceStage === 'listed' ? 'listed' : 'processed'}
+                editableShipmentAndStatus={marketplaceStage !== 'sold' && canEditMarketplaceProcessedFields}
                 onRowSaved={handleMarketplaceRowSaved}
               />
             ) : (
               <div className="px-5 py-12 text-center text-sm text-muted">
                 {marketplaceStageRows.length
-                  ? marketplaceStage === 'listed'
+                  ? marketplaceStage === 'sold'
+                    ? 'No sold rows match your search.'
+                    : marketplaceStage === 'listed'
                     ? 'No listed rows match your search.'
                     : 'No processed rows match your search.'
-                  : marketplaceStage === 'listed'
+                  : marketplaceStage === 'sold'
                     ? 'No sold rows yet.'
+                    : marketplaceStage === 'listed'
+                      ? 'No listed rows yet. Set a processed row to Active Listing to see it here.'
                     : 'No rows in Processed yet. Move rows from Pending Processing to see them here.'}
               </div>
             )}
@@ -1564,7 +1613,9 @@ export default function OrdersPage({
                   <Th>Status</Th>
                 </>
               )}
-              <Th className="hidden md:table-cell" align="right">Volume</Th>
+              <Th className="hidden md:table-cell" align="right">
+                {marketplaceMode && marketplaceStage === 'pending-processing' ? 'Count' : 'Volume'}
+              </Th>
               {!marketplaceMode ? <Th className="erp-orders-list-table__dates min-w-0">Dates</Th> : null}
               <Th align="right" className="erp-orders-list-table__action hidden md:table-cell">{' '}</Th>
               {showDeleteColumn && (
@@ -1599,6 +1650,13 @@ export default function OrdersPage({
               const q = Number(r.quantity);
               const volumeDisplay =
                 fromInv > 0 ? String(Math.round(fromInv)) : Number.isFinite(q) && q > 0 ? String(Math.round(q)) : '—';
+              const tableDeviceCount = orderInventoryTableDeviceCount(r);
+              const marketplaceMetricDisplay =
+                tableDeviceCount > 0 ? String(tableDeviceCount) : '—';
+              const quantityMetricDisplay =
+                marketplaceMode && marketplaceStage === 'pending-processing'
+                  ? marketplaceMetricDisplay
+                  : volumeDisplay;
               return (
               <tr
                 key={r.id}
@@ -1707,7 +1765,7 @@ export default function OrdersPage({
                   </>
                 )}
                 <Td align="right" className="hidden md:table-cell tabular-nums text-[13px] font-medium text-fg">
-                  {volumeDisplay}
+                  {quantityMetricDisplay}
                 </Td>
                 {!marketplaceMode ? (
                   <Td className="erp-orders-list-table__dates align-middle min-w-0">

@@ -9,7 +9,12 @@ function marketplaceStageFromHash(): { stage: MarketplaceStage; listRoute: strin
   const route = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
   const parts = route.split('/').filter(Boolean);
   const maybeStage = parts[1];
-  if (maybeStage === 'processed' || maybeStage === 'listed' || maybeStage === 'pending-processing') {
+  if (
+    maybeStage === 'processed' ||
+    maybeStage === 'listed' ||
+    maybeStage === 'sold' ||
+    maybeStage === 'pending-processing'
+  ) {
     return { stage: maybeStage, listRoute: `marketplace/${maybeStage}` };
   }
   return { stage: 'pending-processing', listRoute: 'marketplace' };

@@ -713,6 +713,9 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-select {
 .erp-marketplace-processed-table .erp-summary-cell-text--mono {
   font-size: 13px;
 }
+.erp-marketplace-processed-table .erp-mkt-col-listing-status {
+  min-width: 10rem;
+}
 .erp-marketplace-processed-table .erp-mkt-col-pk-status {
   min-width: 12.5rem;
   max-width: none;

@@ -1,8 +1,11 @@
 import type { ErpOrder } from '@/src/data/companies';
-import { marketplaceListingStatusIsSold } from '@/src/lib/marketplaceListingStatus';
+import {
+  marketplaceListingStatusIsActive,
+  marketplaceListingStatusIsSold,
+} from '@/src/lib/marketplaceListingStatus';
 import { marketplacePkStatusIsListed, normalizeMarketplacePkStatus } from '@/src/lib/marketplacePkStatus';
 
-export type MarketplaceStageRowFilter = 'pending-processing' | 'processed' | 'listed';
+export type MarketplaceStageRowFilter = 'pending-processing' | 'processed' | 'listed' | 'sold';
 
 export type MarketplaceInventoryRow = {
   key: string;
@@ -100,7 +103,7 @@ export function marketplaceRowIsSold(summary: Record<string, unknown>): boolean 
 }
 
 export function marketplaceRowIsListed(summary: Record<string, unknown>): boolean {
-  return marketplaceRowIsSold(summary);
+  return marketplaceListingStatusIsActive(textValue(summary.marketplace_listing_status));
 }
 
 export function marketplaceRowsForStage(
@@ -110,10 +113,16 @@ export function marketplaceRowsForStage(
   const all = orders.flatMap((order) => marketplaceInventoryRowsFromOrder(order));
   if (stage === 'processed') {
     return all.filter(
-      (row) => marketplaceRowIsProcessed(row.summary) && !marketplaceRowIsSold(row.summary),
+      (row) =>
+        marketplaceRowIsProcessed(row.summary) &&
+        !marketplaceRowIsListed(row.summary) &&
+        !marketplaceRowIsSold(row.summary),
     );
   }
   if (stage === 'listed') {
+    return all.filter((row) => marketplaceRowIsProcessed(row.summary) && marketplaceRowIsListed(row.summary));
+  }
+  if (stage === 'sold') {
     return all.filter((row) => marketplaceRowIsSold(row.summary));
   }
   return all.filter((row) => marketplaceRowIsPending(row.summary));

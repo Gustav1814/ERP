@@ -165,6 +165,9 @@ function marketplaceNavIdFromRoute(route) {
   if (normalized === 'marketplace/listed' || normalized.startsWith('marketplace/listed/')) {
     return 'marketplace-listed';
   }
+  if (normalized === 'marketplace/sold' || normalized.startsWith('marketplace/sold/')) {
+    return 'marketplace-sold';
+  }
   return null;
 }
 
@@ -172,6 +175,7 @@ function marketplaceHashRouteForNavId(navId) {
   if (navId === 'marketplace-pending-processing') return 'marketplace/pending-processing';
   if (navId === 'marketplace-processed') return 'marketplace/processed';
   if (navId === 'marketplace-listed') return 'marketplace/listed';
+  if (navId === 'marketplace-sold') return 'marketplace/sold';
   return null;
 }
 
@@ -851,6 +855,7 @@ export default function App() {
       case 'marketplace-pending-processing':
       case 'marketplace-processed':
       case 'marketplace-listed':
+      case 'marketplace-sold':
         return <MarketplacePage />;
       case 'reporting':
         return <DynamicReportingPage />;

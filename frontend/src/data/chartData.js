@@ -1,8 +1,8 @@
 export const navItems = [
   { id: 'dashboard', label: 'Dashboard', requireAnyPermission: ['dashboard.view'] },
+  { id: 'reporting', label: 'Dynamic Reporting', requireAnyPermission: ['reporting.view', 'reporting.edit'] },
   { id: 'companies', label: 'Companies', requireAnyPermission: ['companies.view'] },
   { id: 'orders', label: 'Orders', requireAnyPermission: ['orders.view'] },
-  { id: 'reporting', label: 'Dynamic Reporting', requireAnyPermission: ['reporting.view', 'reporting.edit'] },
   {
     id: 'marketplace',
     label: 'Marketplace',
@@ -10,6 +10,7 @@ export const navItems = [
       { id: 'marketplace-pending-processing', label: 'Pending Processing' },
       { id: 'marketplace-processed', label: 'Processed' },
       { id: 'marketplace-listed', label: 'Listed' },
+      { id: 'marketplace-sold', label: 'Sold' },
     ],
   },
   { id: 'users', label: 'User Management', requireAnyPermission: ['users.manage', 'roles.manage'] },

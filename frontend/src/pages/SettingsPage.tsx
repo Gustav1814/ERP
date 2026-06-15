@@ -43,6 +43,12 @@ type MarketplacePkStatusItem = {
   sort_order: number;
 };
 
+type MarketplaceListingStatusItem = {
+  id: number;
+  name: string;
+  sort_order: number;
+};
+
 type IndustryTypeItem = {
   id: number;
   name: string;
@@ -61,6 +67,7 @@ type DeleteTarget =
   | { kind: 'pickupBy'; id: number; name: string }
   | { kind: 'nextStep'; id: number; name: string }
   | { kind: 'marketplacePkStatus'; id: number; name: string }
+  | { kind: 'marketplaceListingStatus'; id: number; name: string }
   | { kind: 'industryType'; id: number; name: string }
   | { kind: 'accountManager'; id: number; name: string };
 
@@ -105,6 +112,7 @@ export default function SettingsPage({
   const [pickupByOptions, setPickupByOptions] = useState<PickupByItem[]>([]);
   const [nextStepOptions, setNextStepOptions] = useState<NextStepItem[]>([]);
   const [marketplacePkStatusOptions, setMarketplacePkStatusOptions] = useState<MarketplacePkStatusItem[]>([]);
+  const [marketplaceListingStatusOptions, setMarketplaceListingStatusOptions] = useState<MarketplaceListingStatusItem[]>([]);
   const [industryTypes, setIndustryTypes] = useState<IndustryTypeItem[]>([]);
   const [accountManagers, setAccountManagers] = useState<AccountManagerItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -129,6 +137,10 @@ export default function SettingsPage({
   const [marketplacePkStatusModalOpen, setMarketplacePkStatusModalOpen] = useState(false);
   const [marketplacePkStatusEditing, setMarketplacePkStatusEditing] = useState<MarketplacePkStatusItem | null>(null);
   const [marketplacePkStatusName, setMarketplacePkStatusName] = useState('');
+  const [marketplaceListingStatusModalOpen, setMarketplaceListingStatusModalOpen] = useState(false);
+  const [marketplaceListingStatusEditing, setMarketplaceListingStatusEditing] = useState<MarketplaceListingStatusItem | null>(null);
+  const [marketplaceListingStatusName, setMarketplaceListingStatusName] = useState('');
+  const [marketplaceListingStatusSortOrder, setMarketplaceListingStatusSortOrder] = useState('');
   const [industryModalOpen, setIndustryModalOpen] = useState(false);
   const [industryEditing, setIndustryEditing] = useState<IndustryTypeItem | null>(null);
   const [industryName, setIndustryName] = useState('');
@@ -138,7 +150,7 @@ export default function SettingsPage({
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [activeSection, setActiveSection] = useState<
-    'services' | 'inventory' | 'pickupBy' | 'nextSteps' | 'marketplacePkStatuses' | 'industry' | 'accountManagers'
+    'services' | 'inventory' | 'pickupBy' | 'nextSteps' | 'marketplacePkStatuses' | 'marketplaceListingStatuses' | 'industry' | 'accountManagers'
   >('services');
 
   const sectionItems = useMemo(() => {
@@ -147,6 +159,7 @@ export default function SettingsPage({
     if (activeSection === 'pickupBy') return pickupByOptions;
     if (activeSection === 'nextSteps') return nextStepOptions;
     if (activeSection === 'marketplacePkStatuses') return marketplacePkStatusOptions;
+    if (activeSection === 'marketplaceListingStatuses') return marketplaceListingStatusOptions;
     if (activeSection === 'industry') return industryTypes;
     return accountManagers;
   }, [
@@ -156,6 +169,7 @@ export default function SettingsPage({
     pickupByOptions,
     nextStepOptions,
     marketplacePkStatusOptions,
+    marketplaceListingStatusOptions,
     industryTypes,
     accountManagers,
   ]);
@@ -174,13 +188,14 @@ export default function SettingsPage({
     setError('');
     setCrmUnavailable(false);
     try {
-      const [servicesJson, inventoryJson, pickupByJson, nextStepsJson, marketplacePkStatusesJson] =
+      const [servicesJson, inventoryJson, pickupByJson, nextStepsJson, marketplacePkStatusesJson, marketplaceListingStatusesJson] =
         await Promise.all([
           fetchJson('/api/v1/crm/settings/services'),
           fetchJson('/api/v1/crm/settings/inventory-types'),
           fetchJson('/api/v1/crm/settings/pickup-by'),
           fetchJson('/api/v1/crm/settings/next-steps'),
           fetchJson('/api/v1/crm/settings/marketplace-pk-statuses'),
+          fetchJson('/api/v1/crm/settings/marketplace-listing-statuses'),
         ]);
       setServices(Array.isArray(servicesJson?.data) ? servicesJson.data : []);
       setInventoryTypes(Array.isArray(inventoryJson?.data) ? inventoryJson.data : []);
@@ -188,6 +203,9 @@ export default function SettingsPage({
       setNextStepOptions(Array.isArray(nextStepsJson?.data) ? nextStepsJson.data : []);
       setMarketplacePkStatusOptions(
         Array.isArray(marketplacePkStatusesJson?.data) ? marketplacePkStatusesJson.data : [],
+      );
+      setMarketplaceListingStatusOptions(
+        Array.isArray(marketplaceListingStatusesJson?.data) ? marketplaceListingStatusesJson.data : [],
       );
       try {
         const [industryJson, accountManagersJson] = await Promise.all([
@@ -209,6 +227,7 @@ export default function SettingsPage({
         setPickupByOptions([]);
         setNextStepOptions([]);
         setMarketplacePkStatusOptions([]);
+        setMarketplaceListingStatusOptions([]);
         setIndustryTypes([]);
         setAccountManagers([]);
       } else {
@@ -303,6 +322,10 @@ export default function SettingsPage({
   const marketplacePkStatusModalTitle = useMemo(
     () => (marketplacePkStatusEditing ? 'Edit PK Status' : 'Add PK Status'),
     [marketplacePkStatusEditing],
+  );
+  const marketplaceListingStatusModalTitle = useMemo(
+    () => (marketplaceListingStatusEditing ? 'Edit Listing Status' : 'Add Listing Status'),
+    [marketplaceListingStatusEditing],
   );
 
   const openServiceCreateModal = () => {
@@ -438,6 +461,27 @@ export default function SettingsPage({
     setMarketplacePkStatusModalOpen(false);
     setMarketplacePkStatusEditing(null);
     setMarketplacePkStatusName('');
+  };
+
+  const openMarketplaceListingStatusCreateModal = () => {
+    setMarketplaceListingStatusEditing(null);
+    setMarketplaceListingStatusName('');
+    setMarketplaceListingStatusSortOrder(String(marketplaceListingStatusOptions.length));
+    setMarketplaceListingStatusModalOpen(true);
+  };
+
+  const openMarketplaceListingStatusEditModal = (item: MarketplaceListingStatusItem) => {
+    setMarketplaceListingStatusEditing(item);
+    setMarketplaceListingStatusName(item.name);
+    setMarketplaceListingStatusSortOrder(String(item.sort_order ?? 0));
+    setMarketplaceListingStatusModalOpen(true);
+  };
+
+  const closeMarketplaceListingStatusModal = () => {
+    setMarketplaceListingStatusModalOpen(false);
+    setMarketplaceListingStatusEditing(null);
+    setMarketplaceListingStatusName('');
+    setMarketplaceListingStatusSortOrder('');
   };
 
   const openIndustryCreateModal = () => {
@@ -580,6 +624,50 @@ export default function SettingsPage({
       return;
     }
     closeMarketplacePkStatusModal();
+    await loadSettings();
+    await refreshSharedCrmData();
+    setSaving(false);
+  };
+
+  const submitMarketplaceListingStatus = async () => {
+    const name = marketplaceListingStatusName.trim();
+    if (!name) return;
+    const sortOrder = Number.parseInt(marketplaceListingStatusSortOrder.trim(), 10);
+    if (
+      marketplaceListingStatusEditing &&
+      !(await confirmAction(confirmUpdateRecord('this listing status option')))
+    ) {
+      return;
+    }
+    setSaving(true);
+    setError('');
+    const res = await fetchWithFallback(
+      marketplaceListingStatusEditing
+        ? `/api/v1/crm/settings/marketplace-listing-statuses/${marketplaceListingStatusEditing.id}`
+        : '/api/v1/crm/settings/marketplace-listing-statuses',
+      {
+        method: marketplaceListingStatusEditing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          sort_order: Number.isFinite(sortOrder)
+            ? sortOrder
+            : marketplaceListingStatusEditing?.sort_order ?? marketplaceListingStatusOptions.length,
+        }),
+      },
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setError(
+        json?.message ||
+          (marketplaceListingStatusEditing
+            ? 'Unable to update listing status option.'
+            : 'Unable to create listing status option.'),
+      );
+      setSaving(false);
+      return;
+    }
+    closeMarketplaceListingStatusModal();
     await loadSettings();
     await refreshSharedCrmData();
     setSaving(false);
@@ -748,6 +836,17 @@ export default function SettingsPage({
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         setError(json?.message || 'Unable to delete PK status option.');
+        setSaving(false);
+        return;
+      }
+    } else if (deleteTarget.kind === 'marketplaceListingStatus') {
+      const res = await fetchWithFallback(
+        `/api/v1/crm/settings/marketplace-listing-statuses/${deleteTarget.id}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json?.message || 'Unable to delete listing status option.');
         setSaving(false);
         return;
       }
@@ -943,6 +1042,17 @@ export default function SettingsPage({
               </button>
               <button
                 type="button"
+                onClick={() => setActiveSection('marketplaceListingStatuses')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  activeSection === 'marketplaceListingStatuses'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                Listing status
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveSection('industry')}
                 className={`rounded-full px-3 py-1 text-xs font-semibold ${
                   activeSection === 'industry'
@@ -1009,6 +1119,15 @@ export default function SettingsPage({
                 disabled={crmUnavailable}
               >
                 Add PK Status
+              </button>
+            ) : activeSection === 'marketplaceListingStatuses' ? (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={openMarketplaceListingStatusCreateModal}
+                disabled={crmUnavailable}
+              >
+                Add Listing Status
               </button>
             ) : activeSection === 'industry' ? (
               <button
@@ -1235,6 +1354,48 @@ export default function SettingsPage({
                 </>
               ) : (
                 <Empty label="No PK status options found." />
+              )
+            ) : activeSection === 'marketplaceListingStatuses' ? (
+              sectionTotal > 0 ? (
+                <>
+                  <div className="rounded-xl border border-divider bg-subtle/40 px-3 py-2 text-xs text-muted">
+                    Used in <span className="font-semibold text-fg">Marketplace</span> → Processed rows →{' '}
+                    <span className="font-semibold text-fg">Status</span> dropdown.
+                    <a href="#/marketplace/processed" className="ml-2 font-semibold text-accent hover:underline">
+                      Go to Processed
+                    </a>
+                  </div>
+                  {pagedSectionItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
+                    >
+                      <span className="text-sm text-fg">{item.name}</span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                          onClick={() => openMarketplaceListingStatusEditModal(item)}
+                          disabled={crmUnavailable}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="text-xs text-rose hover:underline"
+                          onClick={() =>
+                            setDeleteTarget({ kind: 'marketplaceListingStatus', id: item.id, name: item.name })
+                          }
+                          disabled={crmUnavailable}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <Empty label="No listing status options found." />
               )
             ) : activeSection === 'industry' ? (
               sectionTotal > 0 ? (
@@ -1487,6 +1648,56 @@ export default function SettingsPage({
                   : marketplacePkStatusEditing
                     ? 'Update PK Status'
                     : 'Create PK Status'}
+              </button>
+            </div>
+          </div>
+        </ModalShell>
+      ) : null}
+
+      {marketplaceListingStatusModalOpen ? (
+        <ModalShell
+          title={marketplaceListingStatusModalTitle}
+          subtitle="Manage Status options for Processed marketplace rows."
+          onClose={closeMarketplaceListingStatusModal}
+        >
+          <div className="space-y-4">
+            <div>
+              <label className="label-mono">Listing Status Name</label>
+              <input
+                value={marketplaceListingStatusName}
+                onChange={(e) => setMarketplaceListingStatusName(e.target.value)}
+                placeholder="e.g. Active Listing"
+                className="input-surface mt-1 w-full"
+              />
+            </div>
+            <div>
+              <label className="label-mono">Sort Order</label>
+              <input
+                value={marketplaceListingStatusSortOrder}
+                onChange={(e) => setMarketplaceListingStatusSortOrder(e.target.value.replace(/[^\d]/g, ''))}
+                placeholder="0"
+                className="input-surface mt-1 w-full"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={closeMarketplaceListingStatusModal}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void submitMarketplaceListingStatus()}
+                disabled={saving}
+              >
+                {saving
+                  ? 'Saving...'
+                  : marketplaceListingStatusEditing
+                    ? 'Update Listing Status'
+                    : 'Create Listing Status'}
               </button>
             </div>
           </div>

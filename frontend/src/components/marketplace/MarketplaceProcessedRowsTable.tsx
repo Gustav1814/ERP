@@ -1,10 +1,11 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Check } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { Td, Th } from '@/src/components/ui';
 import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
+import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
 import { SummaryTableScrollShell } from '@/src/components/order/SummaryTableScrollShell';
 import {
-  MARKETPLACE_LISTING_STATUS_OPTIONS,
+  marketplaceListingStatusOptions,
   marketplaceListingStatusLabel,
   normalizeMarketplaceListingStatus,
 } from '@/src/lib/marketplaceListingStatus';
@@ -27,7 +28,8 @@ import { cn } from '@/src/lib/utils';
 type MarketplaceProcessedRowsTableProps = {
   rows: MarketplaceInventoryRow[];
   allowedPkStatuses: string[];
-  stage?: 'processed' | 'listed';
+  listingStatusOptions?: string[];
+  stage?: 'processed' | 'listed' | 'sold';
   editableShipmentAndStatus?: boolean;
   onRowSaved?: (orderId: number, patch: OrderSavedPatch, apiData?: Record<string, unknown>) => void;
 };
@@ -127,6 +129,100 @@ function ListingStatusBadge({ value }: { value: string }) {
   );
 }
 
+function ListingStatusDropdown({
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  options: string[];
+  onChange: (next: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const normalized = normalizeMarketplaceListingStatus(value, options);
+  const menuOptions = ['', ...options.filter(Boolean)];
+  const estimatedHeight = Math.min(320, Math.max(130, menuOptions.length * 40 + 12));
+
+  const close = () => {
+    setOpen(false);
+    setAnchor(null);
+  };
+
+  return (
+    <div className="relative w-full">
+      <button
+        type="button"
+        className="erp-marketplace-pk-status-trigger erp-marketplace-pk-status-trigger--compact inhouse-status-trigger w-full min-w-0"
+        data-open={open ? 'true' : undefined}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Listing status"
+        disabled={disabled}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (open) {
+            close();
+            return;
+          }
+          setAnchor(event.currentTarget);
+          setOpen(true);
+        }}
+        onKeyDown={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        <span className={cn('min-w-0 truncate text-left', !normalized && 'text-muted')}>
+          {normalized || '— Select status —'}
+        </span>
+        <ChevronDown
+          className={cn(
+            'inhouse-status-trigger__chevron',
+            open && 'inhouse-status-trigger__chevron--open',
+          )}
+          aria-hidden
+        />
+      </button>
+
+      <FloatingPortalMenu
+        open={open}
+        anchor={open ? anchor : null}
+        onClose={close}
+        minWidth={Math.max(220, anchor?.getBoundingClientRect().width ?? 220)}
+        estimatedHeight={estimatedHeight}
+        aria-label="Listing status"
+        className="erp-marketplace-pk-status-menu"
+      >
+        {menuOptions.map((option) => {
+          const optionValue = normalizeMarketplaceListingStatus(option, options);
+          const isSelected = optionValue === normalized;
+          return (
+            <button
+              key={option || '__empty__'}
+              type="button"
+              role="option"
+              aria-selected={isSelected}
+              data-selected={isSelected ? 'true' : undefined}
+              className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors"
+              onClick={(event) => {
+                event.stopPropagation();
+                onChange(optionValue);
+                close();
+              }}
+            >
+              <span className={cn(!optionValue && 'text-muted')}>
+                {optionValue || '— Select status —'}
+              </span>
+              {isSelected ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
+            </button>
+          );
+        })}
+      </FloatingPortalMenu>
+    </div>
+  );
+}
+
 function summaryCellDisplay(row: SortableProcessedRow, columnId: SummaryColumnId) {
   const s = row.summary;
   switch (columnId) {
@@ -157,6 +253,7 @@ function summaryCellDisplay(row: SortableProcessedRow, columnId: SummaryColumnId
 export function MarketplaceProcessedRowsTable({
   rows,
   allowedPkStatuses,
+  listingStatusOptions,
   stage = 'processed',
   editableShipmentAndStatus = false,
   onRowSaved,
@@ -170,7 +267,12 @@ export function MarketplaceProcessedRowsTable({
   const [saveError, setSaveError] = useState('');
   const saveInFlightRef = useRef(false);
   const canEditProcessedShipment = stage === 'processed' && editableShipmentAndStatus;
-  const canEditListedStatus = stage === 'listed' && editableShipmentAndStatus;
+  const canEditListingStatus =
+    (stage === 'processed' || stage === 'listed') && editableShipmentAndStatus;
+  const resolvedListingStatusOptions = useMemo(
+    () => marketplaceListingStatusOptions(listingStatusOptions),
+    [listingStatusOptions],
+  );
 
   const displayedRows = useMemo(() => {
     const sortable: SortableProcessedRow[] = rows.map((row) => ({
@@ -220,31 +322,32 @@ export function MarketplaceProcessedRowsTable({
     const currentShipmentDate = shipmentDateValue(editingRow.rawSummary.marketplace_shipment_date);
     const currentStatus = normalizeMarketplaceListingStatus(
       text(editingRow.rawSummary.marketplace_listing_status),
+      resolvedListingStatusOptions,
     );
     const nextShipment = draftShipmentId.trim();
     const nextShipmentDate = shipmentDateValue(draftShipmentDate);
-    const nextStatus = normalizeMarketplaceListingStatus(draftListingStatus);
+    const nextStatus = normalizeMarketplaceListingStatus(draftListingStatus, resolvedListingStatusOptions);
     if (stage === 'processed') {
-      return nextShipment !== currentShipment || nextShipmentDate !== currentShipmentDate;
+      return nextShipment !== currentShipment || nextShipmentDate !== currentShipmentDate || nextStatus !== currentStatus;
     }
     if (stage === 'listed') {
       return nextStatus !== currentStatus;
     }
     return false;
-  }, [draftListingStatus, draftShipmentDate, draftShipmentId, editingRow, stage]);
+  }, [draftListingStatus, draftShipmentDate, draftShipmentId, editingRow, resolvedListingStatusOptions, stage]);
 
   const beginEdit = useCallback(
     (row: SortableProcessedRow) => {
-      if (!canEditProcessedShipment && !canEditListedStatus) return;
+      if (!canEditProcessedShipment && !canEditListingStatus) return;
       setSaveError('');
       setEditingRowKey(row.key);
       setDraftShipmentId(text(row.rawSummary.marketplace_shipment_id));
       setDraftShipmentDate(shipmentDateValue(row.rawSummary.marketplace_shipment_date) || todayIsoLocal());
       setDraftListingStatus(
-        normalizeMarketplaceListingStatus(text(row.rawSummary.marketplace_listing_status)),
+        normalizeMarketplaceListingStatus(text(row.rawSummary.marketplace_listing_status), resolvedListingStatusOptions),
       );
     },
-    [canEditListedStatus, canEditProcessedShipment],
+    [canEditListingStatus, canEditProcessedShipment, resolvedListingStatusOptions],
   );
 
   const cancelEdit = useCallback(() => {
@@ -256,18 +359,24 @@ export function MarketplaceProcessedRowsTable({
 
   const commitEdit = useCallback(async () => {
     if (!editingRow || saveInFlightRef.current) return;
+    if (!canEditProcessedShipment && !canEditListingStatus) return;
     const currentShipment = text(editingRow.rawSummary.marketplace_shipment_id);
     const currentShipmentDate = shipmentDateValue(editingRow.rawSummary.marketplace_shipment_date);
     const currentStatus = normalizeMarketplaceListingStatus(
       text(editingRow.rawSummary.marketplace_listing_status),
+      resolvedListingStatusOptions,
     );
     const nextShipment = draftShipmentId.trim();
     const nextShipmentDate = shipmentDateValue(draftShipmentDate) || todayIsoLocal();
-    const nextStatus = normalizeMarketplaceListingStatus(draftListingStatus);
+    const nextStatus = normalizeMarketplaceListingStatus(draftListingStatus, resolvedListingStatusOptions);
 
     const shipmentUnchanged = nextShipment === currentShipment && nextShipmentDate === currentShipmentDate;
     const statusUnchanged = nextStatus === currentStatus;
-    if ((stage === 'processed' && shipmentUnchanged) || (stage === 'listed' && statusUnchanged)) {
+    if (stage === 'processed' && shipmentUnchanged && statusUnchanged) {
+      cancelEdit();
+      return;
+    }
+    if (stage === 'listed' && statusUnchanged) {
       cancelEdit();
       return;
     }
@@ -281,8 +390,13 @@ export function MarketplaceProcessedRowsTable({
         order_id: text(editingRow.rawSummary.order_id),
         ...(stage === 'processed'
           ? {
-              marketplace_shipment_id: nextShipment,
-              marketplace_shipment_date: nextShipmentDate,
+              ...(!shipmentUnchanged
+                ? {
+                    marketplace_shipment_id: nextShipment,
+                    marketplace_shipment_date: nextShipmentDate,
+                  }
+                : {}),
+              ...(!statusUnchanged ? { marketplace_listing_status: nextStatus } : {}),
             }
           : {
               marketplace_listing_status: nextStatus,
@@ -296,7 +410,7 @@ export function MarketplaceProcessedRowsTable({
       saveInFlightRef.current = false;
       setSavingRowKey(null);
     }
-  }, [cancelEdit, draftListingStatus, draftShipmentDate, draftShipmentId, editingRow, onRowSaved, stage]);
+  }, [canEditListingStatus, canEditProcessedShipment, cancelEdit, draftListingStatus, draftShipmentDate, draftShipmentId, editingRow, onRowSaved, resolvedListingStatusOptions, stage]);
 
   const handleEditKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
     if (event.key === 'Enter') {
@@ -314,20 +428,24 @@ export function MarketplaceProcessedRowsTable({
       <div className="erp-marketplace-processed-toolbar">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
-            {stage === 'listed' ? 'Listed inventory' : 'Processed inventory'}
+            {stage === 'sold'
+              ? 'Sold inventory'
+              : stage === 'listed'
+                ? 'Listed inventory'
+                : 'Processed inventory'}
           </p>
           <p className="mt-0.5 text-xs text-muted">
             {canEditProcessedShipment
-              ? 'Double-click Shipment ID or Shipment Date to edit, then click Save.'
-              : canEditListedStatus
+              ? 'Double-click Status, Shipment ID, or Shipment Date to edit, then click Save.'
+              : canEditListingStatus
                 ? 'Double-click Status to edit, then click Save.'
-              : stage === 'listed'
-                ? 'Sold rows from Processed. All columns are read-only here.'
+              : stage === 'sold'
+                ? 'Sold rows are read-only.'
                 : 'Read-only view.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {(canEditProcessedShipment || canEditListedStatus) && editingRow ? (
+          {(canEditProcessedShipment || canEditListingStatus) && editingRow ? (
             <>
               <button
                 type="button"
@@ -360,15 +478,14 @@ export function MarketplaceProcessedRowsTable({
 
       <SummaryTableScrollShell
         className="erp-marketplace-processed-scroll erp-summary-table-scroll--dual"
-        aria-label="Processed marketplace rows"
+        aria-label={`${stage === 'sold' ? 'Sold' : stage === 'listed' ? 'Listed' : 'Processed'} marketplace rows`}
       >
         <table className="table-sticky-head erp-marketplace-summary-table erp-marketplace-processed-table min-w-[3200px] w-full border-separate border-spacing-0 text-[14px]">
           <thead>
             <tr>
-              <Th className="erp-mkt-col-shipment erp-mkt-col-sticky-left">Shipment ID</Th>
-              <Th className="erp-mkt-col-shipment-date erp-mkt-col-sticky-left-2">
-                {stage === 'listed' ? 'Status' : 'Shipment Date'}
-              </Th>
+              <Th className="erp-mkt-col-listing-status">Status</Th>
+              <Th className="erp-mkt-col-shipment">Shipment ID</Th>
+              <Th className="erp-mkt-col-shipment-date">Shipment Date</Th>
               <Th className="erp-mkt-col-pk-status">PK STATUS</Th>
               <Th className="erp-mkt-col-date">Date</Th>
               <Th className="erp-mkt-col-asin">ASIN</Th>
@@ -406,6 +523,7 @@ export function MarketplaceProcessedRowsTable({
               const shipmentDate = shipmentDateValue(row.rawSummary.marketplace_shipment_date);
               const statusValue = marketplaceListingStatusLabel(
                 text(row.rawSummary.marketplace_listing_status),
+                resolvedListingStatusOptions,
               );
 
               return (
@@ -414,12 +532,33 @@ export function MarketplaceProcessedRowsTable({
                   className={cn(
                     'transition-colors',
                     isSaving && 'opacity-70',
-                    (canEditProcessedShipment || canEditListedStatus) && 'hover:bg-subtle/50',
+                    (canEditProcessedShipment || canEditListingStatus) && 'hover:bg-subtle/50',
                   )}
                 >
                   <Td
                     className={cn(
-                      'erp-mkt-col-shipment erp-mkt-col-sticky-left',
+                      'erp-mkt-col-listing-status',
+                      canEditListingStatus && 'erp-mkt-editable-cell',
+                      canEditListingStatus && isEditingRow && 'erp-mkt-editable-cell--active',
+                    )}
+                    onDoubleClick={() => beginEdit(row)}
+                  >
+                    {canEditListingStatus && isEditingRow ? (
+                      <ListingStatusDropdown
+                        value={draftListingStatus}
+                        options={resolvedListingStatusOptions}
+                        onChange={setDraftListingStatus}
+                        disabled={isSaving}
+                      />
+                    ) : statusValue === '—' ? (
+                      cellText('—')
+                    ) : (
+                      <ListingStatusBadge value={statusValue} />
+                    )}
+                  </Td>
+                  <Td
+                    className={cn(
+                      'erp-mkt-col-shipment',
                       canEditProcessedShipment && 'erp-mkt-editable-cell',
                       canEditProcessedShipment && isEditingRow && 'erp-mkt-editable-cell--active',
                     )}
@@ -440,60 +579,27 @@ export function MarketplaceProcessedRowsTable({
                       cellText(shipmentValue, { mono: true })
                     )}
                   </Td>
-                  {stage === 'listed' ? (
-                    <Td
-                      className={cn(
-                        'erp-mkt-col-shipment-date erp-mkt-col-sticky-left-2',
-                        canEditListedStatus && 'erp-mkt-editable-cell',
-                        canEditListedStatus && isEditingRow && 'erp-mkt-editable-cell--active',
-                      )}
-                      onDoubleClick={() => beginEdit(row)}
-                    >
-                      {canEditListedStatus && isEditingRow ? (
-                        <select
-                          className="erp-marketplace-inline-field h-9 w-full min-w-[9rem] text-[13px]"
-                          value={draftListingStatus}
-                          onChange={(event) => setDraftListingStatus(event.target.value)}
-                          onKeyDown={handleEditKeyDown}
-                          disabled={isSaving}
-                          aria-label="Listing status"
-                        >
-                          <option value="">—</option>
-                          {MARKETPLACE_LISTING_STATUS_OPTIONS.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
-                      ) : statusValue === '—' ? (
-                        cellText('—')
-                      ) : (
-                        <ListingStatusBadge value={statusValue} />
-                      )}
-                    </Td>
-                  ) : (
-                    <Td
-                      className={cn(
-                        'erp-mkt-col-shipment-date erp-mkt-col-sticky-left-2',
-                        canEditProcessedShipment && 'erp-mkt-editable-cell',
-                        canEditProcessedShipment && isEditingRow && 'erp-mkt-editable-cell--active',
-                      )}
-                      onDoubleClick={() => beginEdit(row)}
-                    >
-                      {canEditProcessedShipment && isEditingRow ? (
-                        <MdyDatePicker
-                          value={draftShipmentDate}
-                          onChange={setDraftShipmentDate}
-                          allowClear={false}
-                          size="compact"
-                          className="erp-marketplace-inline-date"
-                          aria-label="Shipment date"
-                        />
-                      ) : (
-                        cellText(shipmentDate ? shipmentDateDisplay(shipmentDate) : '—')
-                      )}
-                    </Td>
-                  )}
+                  <Td
+                    className={cn(
+                      'erp-mkt-col-shipment-date',
+                      canEditProcessedShipment && 'erp-mkt-editable-cell',
+                      canEditProcessedShipment && isEditingRow && 'erp-mkt-editable-cell--active',
+                    )}
+                    onDoubleClick={() => beginEdit(row)}
+                  >
+                    {canEditProcessedShipment && isEditingRow ? (
+                      <MdyDatePicker
+                        value={draftShipmentDate}
+                        onChange={setDraftShipmentDate}
+                        allowClear={false}
+                        size="compact"
+                        className="erp-marketplace-inline-date"
+                        aria-label="Shipment date"
+                      />
+                    ) : (
+                      cellText(shipmentDate ? shipmentDateDisplay(shipmentDate) : '—')
+                    )}
+                  </Td>
                   <Td className="erp-mkt-col-pk-status">{cellText(marketplaceCells.pkStatus)}</Td>
                   <Td className="erp-mkt-col-date">{cellText(marketplaceCells.date)}</Td>
                   <Td className="erp-mkt-col-asin">{cellText(marketplaceCells.asin, { mono: true })}</Td>
