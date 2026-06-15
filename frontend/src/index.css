@@ -2417,6 +2417,31 @@ table tbody tr:hover td {
   table-layout: fixed;
   width: 100%;
 }
+@keyframes erp-marketplace-pushed-today-dot-blink {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(1.35);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+}
+.erp-orders-list-table tbody tr.erp-marketplace-row--pushed-today > td {
+  box-shadow: none;
+}
+.erp-marketplace-pushed-today-dot {
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: erp-marketplace-pushed-today-dot-blink 1s ease-in-out infinite;
+}
 .erp-orders-list-table th,
 .erp-orders-list-table td {
   padding: 0.625rem 0.5rem !important;

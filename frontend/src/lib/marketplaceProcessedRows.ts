@@ -1,4 +1,5 @@
 import type { ErpOrder } from '@/src/data/companies';
+import { todayIsoLocal } from '@/src/lib/erpOrderDates';
 import {
   marketplaceListingStatusIsActive,
   marketplaceListingStatusIsSold,
@@ -38,6 +39,41 @@ function deviceSummaries(device: Record<string, unknown>): Record<string, unknow
 
 function resolveInventoryType(device: Record<string, unknown>, summary: Record<string, unknown>): string {
   return textValue(device.inventory_type) || textValue(summary.device_type);
+}
+
+export type MarketplaceOrderPushMetrics = {
+  totalRows: number;
+  pushedRows: number;
+  pushedTodayRows: number;
+};
+
+function marketplacePushDateKey(value: unknown): string {
+  const raw = textValue(value);
+  if (!raw) return '';
+  const isoPrefix = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
+  if (isoPrefix) return isoPrefix[1]!;
+  const date = new Date(raw);
+  if (!Number.isFinite(date.getTime())) return '';
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function marketplaceOrderPushMetrics(
+  order: ErpOrder & { company_name?: string },
+  todayIso: string = todayIsoLocal(),
+): MarketplaceOrderPushMetrics {
+  const rows = marketplaceInventoryRowsFromOrder(order);
+  const pushedRows = rows.filter((row) => marketplaceRowIsPushed(row.summary));
+  const pushedTodayRows = pushedRows.filter(
+    (row) => marketplacePushDateKey(row.summary.marketplace_pushed_at) === todayIso,
+  );
+  return {
+    totalRows: rows.length,
+    pushedRows: pushedRows.length,
+    pushedTodayRows: pushedTodayRows.length,
+  };
 }
 
 export function marketplaceInventoryRowsFromOrder(

@@ -89,6 +89,7 @@ import {
 } from '@/src/lib/ordersListFilters';
 import {
   marketplaceInventoryRowsFromOrder,
+  marketplaceOrderPushMetrics,
   marketplaceRowIsListed,
   marketplaceRowIsPending,
   marketplaceRowIsPushed,
@@ -1692,6 +1693,11 @@ export default function OrdersPage({
                   <Th>Status</Th>
                 </>
               )}
+              {marketplaceMode && marketplaceStage === 'pending-processing' ? (
+                <Th className="hidden md:table-cell" align="right">
+                  Pushed Today
+                </Th>
+              ) : null}
               <Th className="hidden md:table-cell" align="right">
                 {marketplaceMode && marketplaceStage === 'pending-processing' ? 'Count' : 'Volume'}
               </Th>
@@ -1730,8 +1736,27 @@ export default function OrdersPage({
               const volumeDisplay =
                 fromInv > 0 ? String(Math.round(fromInv)) : Number.isFinite(q) && q > 0 ? String(Math.round(q)) : '—';
               const tableDeviceCount = orderInventoryTableDeviceCount(r);
+              const marketplacePushMetrics =
+                marketplaceMode && marketplaceStage === 'pending-processing'
+                  ? marketplaceOrderPushMetrics(r)
+                  : null;
+              const marketplaceTotalItems =
+                marketplacePushMetrics && marketplacePushMetrics.totalRows > 0
+                  ? marketplacePushMetrics.totalRows
+                  : tableDeviceCount;
               const marketplaceMetricDisplay =
-                tableDeviceCount > 0 ? String(tableDeviceCount) : '—';
+                marketplacePushMetrics
+                  ? marketplaceTotalItems > 0
+                    ? `${marketplacePushMetrics.pushedRows} / ${marketplaceTotalItems}`
+                    : '—'
+                  : tableDeviceCount > 0
+                    ? String(tableDeviceCount)
+                    : '—';
+              const marketplacePushedTodayDisplay =
+                marketplacePushMetrics && marketplacePushMetrics.pushedTodayRows > 0
+                  ? String(marketplacePushMetrics.pushedTodayRows)
+                  : '—';
+              const hasMarketplacePushToday = (marketplacePushMetrics?.pushedTodayRows ?? 0) > 0;
               const quantityMetricDisplay =
                 marketplaceMode && marketplaceStage === 'pending-processing'
                   ? marketplaceMetricDisplay
@@ -1740,8 +1765,10 @@ export default function OrdersPage({
               <tr
                 key={r.id}
                 className={cn(
-                  'group align-middle transition-colors hover:bg-subtle/60',
-                  'cursor-pointer',
+                  'group align-middle cursor-pointer',
+                  hasMarketplacePushToday
+                    ? 'erp-marketplace-row--pushed-today'
+                    : 'transition-colors hover:bg-subtle/60',
                 )}
                 onClick={() => {
                   if (isQueueWorkflowNav(queueNavId)) {
@@ -1843,6 +1870,24 @@ export default function OrdersPage({
                     </Td>
                   </>
                 )}
+                {marketplaceMode && marketplaceStage === 'pending-processing' ? (
+                  <Td
+                    align="right"
+                    className={cn(
+                      'hidden md:table-cell tabular-nums text-[13px] font-semibold',
+                      hasMarketplacePushToday
+                        ? 'erp-marketplace-pushed-today-count text-accent'
+                        : 'font-medium text-fg',
+                    )}
+                  >
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      {hasMarketplacePushToday ? (
+                        <span className="erp-marketplace-pushed-today-dot" aria-label="New push today" />
+                      ) : null}
+                      <span>{marketplacePushedTodayDisplay}</span>
+                    </span>
+                  </Td>
+                ) : null}
                 <Td align="right" className="hidden md:table-cell tabular-nums text-[13px] font-medium text-fg">
                   {quantityMetricDisplay}
                 </Td>
