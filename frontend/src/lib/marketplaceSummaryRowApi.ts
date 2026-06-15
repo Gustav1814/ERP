@@ -26,8 +26,10 @@ export type MarketplaceSummaryRowPatchBody = {
   marketplace_shipment_id?: string;
   marketplace_shipment_date?: string;
   marketplace_listing_status?: string;
+  marketplace_listed_type?: string;
   marketplace_adjustments?: MarketplaceAdjustmentItem[];
   move_to_processed?: boolean;
+  move_to_listed?: boolean;
   push_to_marketplace?: boolean;
 };
 
@@ -58,6 +60,20 @@ export async function moveMarketplaceInventoryRowsToProcessed(
       serial_number: String(row.summary.serial_number ?? ''),
       order_id: String(row.summary.order_id ?? ''),
       move_to_processed: true,
+    });
+  }
+  return last;
+}
+
+export async function moveMarketplaceInventoryRowsToListed(
+  rows: MarketplaceInventoryRow[],
+): Promise<{ patch: OrderSavedPatch; data: Record<string, unknown> } | null> {
+  let last: { patch: OrderSavedPatch; data: Record<string, unknown> } | null = null;
+  for (const row of rows) {
+    last = await patchMarketplaceSummaryRow(Number(row.order.id), {
+      serial_number: String(row.summary.serial_number ?? ''),
+      order_id: String(row.summary.order_id ?? ''),
+      move_to_listed: true,
     });
   }
   return last;

@@ -100,6 +100,11 @@ import {
   type MarketplaceStageRowFilter,
 } from '@/src/lib/marketplaceProcessedRows';
 import { MarketplaceProcessedRowsTable } from '@/src/components/marketplace/MarketplaceProcessedRowsTable';
+import {
+  marketplaceListedTypeOptions,
+  marketplaceListedTypeTabCounts as countMarketplaceListedTypeTabs,
+  marketplaceRowMatchesListedTypeTab,
+} from '@/src/lib/marketplaceListedType';
 
 type OrderRow = ErpOrder & {
   company_name: string;
@@ -462,6 +467,7 @@ export default function OrdersPage({
     serviceNames: serviceCatalogOrder,
     marketplacePkStatusNames,
     marketplaceListingStatusNames,
+    marketplaceListedTypeNames,
   } = useCrmSharedData();
   const rows = useMemo(() => {
     return sortOrdersByPickupDate(
@@ -509,6 +515,7 @@ export default function OrdersPage({
   const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
   const [pushingMarketplaceOrderId, setPushingMarketplaceOrderId] = useState<number | null>(null);
   const [marketplacePushError, setMarketplacePushError] = useState('');
+  const [marketplaceListedTypeTab, setMarketplaceListedTypeTab] = useState<string>('all');
   const showMarketplaceRowTable =
     marketplaceMode &&
     (marketplaceStage === 'processed' || marketplaceStage === 'listed' || marketplaceStage === 'sold') &&
@@ -599,6 +606,10 @@ export default function OrdersPage({
     [isMainOrdersList, rows, serviceCatalogOrder],
   );
 
+  useEffect(() => {
+    setMarketplaceListedTypeTab('all');
+  }, [marketplaceStage]);
+
   const marketplaceStageRows = useMemo(() => {
     if (!showMarketplaceRowTable) return [];
     return marketplaceRowsForStage(rows, marketplaceStage as MarketplaceStageRowFilter);
@@ -618,11 +629,35 @@ export default function OrdersPage({
     });
   }, [search, queueRows, isMainOrdersList, ordersListFilters, serviceCatalogOrder]);
 
-  const filteredMarketplaceStageRows = useMemo(() => {
+  const searchedMarketplaceStageRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return marketplaceStageRows;
     return marketplaceStageRows.filter((row) => marketplaceRowSearchBlob(row).includes(q));
   }, [marketplaceStageRows, search]);
+
+  const marketplaceListedTypeTabCounts = useMemo(() => {
+    if (marketplaceStage !== 'listed' && marketplaceStage !== 'sold') {
+      return { all: 0, byType: {} as Record<string, number> };
+    }
+    return countMarketplaceListedTypeTabs(searchedMarketplaceStageRows, marketplaceListedTypeNames);
+  }, [marketplaceStage, marketplaceListedTypeNames, searchedMarketplaceStageRows]);
+
+  const filteredMarketplaceStageRows = useMemo(() => {
+    if (marketplaceStage !== 'listed' && marketplaceStage !== 'sold') {
+      return searchedMarketplaceStageRows;
+    }
+    if (marketplaceListedTypeTab === 'all') {
+      return searchedMarketplaceStageRows;
+    }
+    return searchedMarketplaceStageRows.filter((row) =>
+      marketplaceRowMatchesListedTypeTab(row.summary, marketplaceListedTypeTab, marketplaceListedTypeNames),
+    );
+  }, [
+    marketplaceListedTypeNames,
+    marketplaceListedTypeTab,
+    marketplaceStage,
+    searchedMarketplaceStageRows,
+  ]);
 
   const dockMetricsCards = useMemo(() => {
     if (!queueNavId) return null;
@@ -655,7 +690,11 @@ export default function OrdersPage({
     setPageSize: setProcessedRowsPageSize,
     totalItems: processedRowsTotal,
     pagedItems: pagedMarketplaceStageRows,
-  } = useClientPagination(filteredMarketplaceStageRows, [search, marketplaceStageRows.length]);
+  } = useClientPagination(filteredMarketplaceStageRows, [
+    search,
+    marketplaceStageRows.length,
+    marketplaceListedTypeTab,
+  ]);
 
   const handleMarketplaceRowSaved = (
     orderId: number,
@@ -1213,6 +1252,36 @@ export default function OrdersPage({
 
       {afterDockMetrics ? <div className="space-y-4">{afterDockMetrics}</div> : null}
 
+      {showMarketplaceRowTable &&
+      (marketplaceStage === 'listed' || marketplaceStage === 'sold') ? (
+        <div className="flex items-center gap-0 border-b border-divider">
+          {[
+            { id: 'all', label: `All (${marketplaceListedTypeTabCounts.all})` },
+            ...marketplaceListedTypeOptions(marketplaceListedTypeNames).map((listedType) => ({
+              id: listedType,
+              label: `${listedType} (${marketplaceListedTypeTabCounts.byType[listedType] ?? 0})`,
+            })),
+          ].map((tab) => {
+            const active = marketplaceListedTypeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setMarketplaceListedTypeTab(tab.id)}
+                className={`relative px-5 py-2.5 text-[13px] font-semibold transition-colors ${
+                  active ? 'text-accent' : 'text-muted hover:text-fg'
+                }`}
+              >
+                {tab.label}
+                {active ? (
+                  <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-accent" />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
       {/* Create Order Modal */}
       {isCreateModalOpen && canCreateNewOrder && (
         <ModalFrame
@@ -1566,17 +1635,27 @@ export default function OrdersPage({
                 rows={pagedMarketplaceStageRows}
                 allowedPkStatuses={marketplacePkStatusNames}
                 listingStatusOptions={marketplaceListingStatusNames}
+                listedTypeOptions={marketplaceListedTypeNames}
                 stage={marketplaceStage === 'sold' ? 'sold' : marketplaceStage === 'listed' ? 'listed' : 'processed'}
-                editableShipmentAndStatus={marketplaceStage !== 'sold' && canEditMarketplaceProcessedFields}
+                editableShipmentAndStatus={
+                  marketplaceStage === 'processed' && canEditMarketplaceProcessedFields
+                }
+                editableListingStatus={
+                  marketplaceStage === 'listed' && canEditMarketplaceProcessedFields
+                }
                 onRowSaved={handleMarketplaceRowSaved}
               />
             ) : (
               <div className="px-5 py-12 text-center text-sm text-muted">
-                {marketplaceStageRows.length
+                {searchedMarketplaceStageRows.length
                   ? marketplaceStage === 'sold'
-                    ? 'No sold rows match your search.'
+                    ? marketplaceListedTypeTab === 'all'
+                      ? 'No sold rows match your search.'
+                      : `No sold ${marketplaceListedTypeTab} rows match your filters.`
                     : marketplaceStage === 'listed'
-                    ? 'No listed rows match your search.'
+                    ? marketplaceListedTypeTab === 'all'
+                      ? 'No listed rows match your search.'
+                      : `No listed ${marketplaceListedTypeTab} rows match your filters.`
                     : 'No processed rows match your search.'
                   : marketplaceStage === 'sold'
                     ? 'No sold rows yet.'

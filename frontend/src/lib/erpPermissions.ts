@@ -243,6 +243,7 @@ export function canViewMarketplace(permissions: string[]): boolean {
 }
 
 export function canEditMarketplace(permissions: string[]): boolean {
+  if (readStoredIsStrictSuperAdmin()) return true;
   return permissions.includes(MARKETPLACE_EDIT_PERMISSION);
 }
 

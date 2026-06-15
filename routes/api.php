@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\Crm\IndustryTypeController;
 use App\Http\Controllers\Api\Crm\IntakeController;
 use App\Http\Controllers\Api\Crm\InventoryTypeController;
 use App\Http\Controllers\Api\Crm\MarketplacePkStatusOptionController;
+use App\Http\Controllers\Api\Crm\MarketplaceListedTypeOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceListingStatusOptionController;
 use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
@@ -127,6 +128,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
     Route::get('/settings/marketplace-pk-statuses', [MarketplacePkStatusOptionController::class, 'index']);
     Route::get('/settings/marketplace-listing-statuses', [MarketplaceListingStatusOptionController::class, 'index']);
+    Route::get('/settings/marketplace-listed-types', [MarketplaceListedTypeOptionController::class, 'index']);
 
     // Settings (CRM options used in ERP)
     Route::middleware('permission:settings.view,sanctum')->group(function () {
@@ -160,6 +162,10 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::post('/settings/marketplace-listing-statuses', [MarketplaceListingStatusOptionController::class, 'store']);
         Route::patch('/settings/marketplace-listing-statuses/{marketplaceListingStatusOption}', [MarketplaceListingStatusOptionController::class, 'update']);
         Route::delete('/settings/marketplace-listing-statuses/{marketplaceListingStatusOption}', [MarketplaceListingStatusOptionController::class, 'destroy']);
+
+        Route::post('/settings/marketplace-listed-types', [MarketplaceListedTypeOptionController::class, 'store']);
+        Route::patch('/settings/marketplace-listed-types/{marketplaceListedTypeOption}', [MarketplaceListedTypeOptionController::class, 'update']);
+        Route::delete('/settings/marketplace-listed-types/{marketplaceListedTypeOption}', [MarketplaceListedTypeOptionController::class, 'destroy']);
 
         Route::post('/settings/industry-types', [IndustryTypeController::class, 'store']);
         Route::patch('/settings/industry-types/{industryType}', [IndustryTypeController::class, 'update']);

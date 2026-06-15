@@ -631,6 +631,8 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-summary-cell-text {
   color: var(--muted);
 }
 .erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-select,
+.erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-listed-type,
+.erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-listing-status,
 tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-select {
   pointer-events: auto;
   user-select: text;
@@ -715,6 +717,14 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-select {
 }
 .erp-marketplace-processed-table .erp-mkt-col-listing-status {
   min-width: 10rem;
+  position: relative;
+  z-index: 2;
+}
+.erp-marketplace-processed-table tbody tr:hover .erp-mkt-col-listing-status {
+  z-index: 3;
+}
+.erp-marketplace-processed-table .erp-mkt-col-listed-type {
+  min-width: 11rem;
 }
 .erp-marketplace-processed-table .erp-mkt-col-pk-status {
   min-width: 12.5rem;

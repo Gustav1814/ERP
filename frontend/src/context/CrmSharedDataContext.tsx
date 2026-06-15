@@ -28,6 +28,7 @@ export type CrmSharedDataContextValue = {
   nextStepNames: string[];
   marketplacePkStatusNames: string[];
   marketplaceListingStatusNames: string[];
+  marketplaceListedTypeNames: string[];
   accountManagerNames: string[];
   refresh: () => Promise<void>;
 };
@@ -42,6 +43,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
   const [nextStepsJson, setNextStepsJson] = useState<unknown | null>(null);
   const [marketplacePkStatusesJson, setMarketplacePkStatusesJson] = useState<unknown | null>(null);
   const [marketplaceListingStatusesJson, setMarketplaceListingStatusesJson] = useState<unknown | null>(null);
+  const [marketplaceListedTypesJson, setMarketplaceListedTypesJson] = useState<unknown | null>(null);
   const [accountManagersJson, setAccountManagersJson] = useState<unknown | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -56,7 +58,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
     };
 
     try {
-      const [inv, svc, ind, pickup, nextSteps, marketplacePkStatuses, marketplaceListingStatuses, accountManagers] = await Promise.all([
+      const [inv, svc, ind, pickup, nextSteps, marketplacePkStatuses, marketplaceListingStatuses, marketplaceListedTypes, accountManagers] = await Promise.all([
         CRM_OPTIONAL_MODE
           ? safeFetch('/api/v1/crm/settings/inventory-types')
           : fetchJson('/api/v1/crm/settings/inventory-types'),
@@ -73,6 +75,9 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
           ? safeFetch('/api/v1/crm/settings/marketplace-listing-statuses')
           : fetchJson('/api/v1/crm/settings/marketplace-listing-statuses'),
         CRM_OPTIONAL_MODE
+          ? safeFetch('/api/v1/crm/settings/marketplace-listed-types')
+          : fetchJson('/api/v1/crm/settings/marketplace-listed-types'),
+        CRM_OPTIONAL_MODE
           ? safeFetch('/api/v1/crm/settings/account-managers')
           : fetchJson('/api/v1/crm/settings/account-managers'),
       ]);
@@ -83,6 +88,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
       setNextStepsJson(nextSteps ?? null);
       setMarketplacePkStatusesJson(marketplacePkStatuses ?? null);
       setMarketplaceListingStatusesJson(marketplaceListingStatuses ?? null);
+      setMarketplaceListedTypesJson(marketplaceListedTypes ?? null);
       setAccountManagersJson(accountManagers ?? null);
     } catch {
       setInventoryTypesJson(null);
@@ -92,6 +98,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
       setNextStepsJson(null);
       setMarketplacePkStatusesJson(null);
       setMarketplaceListingStatusesJson(null);
+      setMarketplaceListedTypesJson(null);
       setAccountManagersJson(null);
     } finally {
       setLoaded(true);
@@ -124,6 +131,10 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
     () => parseNameList(marketplaceListingStatusesJson),
     [marketplaceListingStatusesJson],
   );
+  const marketplaceListedTypeNames = useMemo(
+    () => parseNameList(marketplaceListedTypesJson),
+    [marketplaceListedTypesJson],
+  );
   const accountManagerNames = useMemo(() => parseNameList(accountManagersJson), [accountManagersJson]);
 
   const value = useMemo(
@@ -139,6 +150,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
         nextStepNames,
         marketplacePkStatusNames,
         marketplaceListingStatusNames,
+        marketplaceListedTypeNames,
         accountManagerNames,
         refresh,
       }) satisfies CrmSharedDataContextValue,
@@ -153,6 +165,7 @@ export function CrmSharedDataProvider({ children, enabled }: { children: ReactNo
       nextStepNames,
       marketplacePkStatusNames,
       marketplaceListingStatusNames,
+      marketplaceListedTypeNames,
       accountManagerNames,
       refresh,
     ],

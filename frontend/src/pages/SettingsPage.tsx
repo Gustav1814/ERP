@@ -49,6 +49,12 @@ type MarketplaceListingStatusItem = {
   sort_order: number;
 };
 
+type MarketplaceListedTypeItem = {
+  id: number;
+  name: string;
+  sort_order: number;
+};
+
 type IndustryTypeItem = {
   id: number;
   name: string;
@@ -68,6 +74,7 @@ type DeleteTarget =
   | { kind: 'nextStep'; id: number; name: string }
   | { kind: 'marketplacePkStatus'; id: number; name: string }
   | { kind: 'marketplaceListingStatus'; id: number; name: string }
+  | { kind: 'marketplaceListedType'; id: number; name: string }
   | { kind: 'industryType'; id: number; name: string }
   | { kind: 'accountManager'; id: number; name: string };
 
@@ -113,6 +120,7 @@ export default function SettingsPage({
   const [nextStepOptions, setNextStepOptions] = useState<NextStepItem[]>([]);
   const [marketplacePkStatusOptions, setMarketplacePkStatusOptions] = useState<MarketplacePkStatusItem[]>([]);
   const [marketplaceListingStatusOptions, setMarketplaceListingStatusOptions] = useState<MarketplaceListingStatusItem[]>([]);
+  const [marketplaceListedTypeOptions, setMarketplaceListedTypeOptions] = useState<MarketplaceListedTypeItem[]>([]);
   const [industryTypes, setIndustryTypes] = useState<IndustryTypeItem[]>([]);
   const [accountManagers, setAccountManagers] = useState<AccountManagerItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -141,6 +149,10 @@ export default function SettingsPage({
   const [marketplaceListingStatusEditing, setMarketplaceListingStatusEditing] = useState<MarketplaceListingStatusItem | null>(null);
   const [marketplaceListingStatusName, setMarketplaceListingStatusName] = useState('');
   const [marketplaceListingStatusSortOrder, setMarketplaceListingStatusSortOrder] = useState('');
+  const [marketplaceListedTypeModalOpen, setMarketplaceListedTypeModalOpen] = useState(false);
+  const [marketplaceListedTypeEditing, setMarketplaceListedTypeEditing] = useState<MarketplaceListedTypeItem | null>(null);
+  const [marketplaceListedTypeName, setMarketplaceListedTypeName] = useState('');
+  const [marketplaceListedTypeSortOrder, setMarketplaceListedTypeSortOrder] = useState('');
   const [industryModalOpen, setIndustryModalOpen] = useState(false);
   const [industryEditing, setIndustryEditing] = useState<IndustryTypeItem | null>(null);
   const [industryName, setIndustryName] = useState('');
@@ -150,7 +162,7 @@ export default function SettingsPage({
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [activeSection, setActiveSection] = useState<
-    'services' | 'inventory' | 'pickupBy' | 'nextSteps' | 'marketplacePkStatuses' | 'marketplaceListingStatuses' | 'industry' | 'accountManagers'
+    'services' | 'inventory' | 'pickupBy' | 'nextSteps' | 'marketplacePkStatuses' | 'marketplaceListingStatuses' | 'marketplaceListedTypes' | 'industry' | 'accountManagers'
   >('services');
 
   const sectionItems = useMemo(() => {
@@ -160,6 +172,7 @@ export default function SettingsPage({
     if (activeSection === 'nextSteps') return nextStepOptions;
     if (activeSection === 'marketplacePkStatuses') return marketplacePkStatusOptions;
     if (activeSection === 'marketplaceListingStatuses') return marketplaceListingStatusOptions;
+    if (activeSection === 'marketplaceListedTypes') return marketplaceListedTypeOptions;
     if (activeSection === 'industry') return industryTypes;
     return accountManagers;
   }, [
@@ -170,6 +183,7 @@ export default function SettingsPage({
     nextStepOptions,
     marketplacePkStatusOptions,
     marketplaceListingStatusOptions,
+    marketplaceListedTypeOptions,
     industryTypes,
     accountManagers,
   ]);
@@ -188,7 +202,7 @@ export default function SettingsPage({
     setError('');
     setCrmUnavailable(false);
     try {
-      const [servicesJson, inventoryJson, pickupByJson, nextStepsJson, marketplacePkStatusesJson, marketplaceListingStatusesJson] =
+      const [servicesJson, inventoryJson, pickupByJson, nextStepsJson, marketplacePkStatusesJson, marketplaceListingStatusesJson, marketplaceListedTypesJson] =
         await Promise.all([
           fetchJson('/api/v1/crm/settings/services'),
           fetchJson('/api/v1/crm/settings/inventory-types'),
@@ -196,6 +210,7 @@ export default function SettingsPage({
           fetchJson('/api/v1/crm/settings/next-steps'),
           fetchJson('/api/v1/crm/settings/marketplace-pk-statuses'),
           fetchJson('/api/v1/crm/settings/marketplace-listing-statuses'),
+          fetchJson('/api/v1/crm/settings/marketplace-listed-types'),
         ]);
       setServices(Array.isArray(servicesJson?.data) ? servicesJson.data : []);
       setInventoryTypes(Array.isArray(inventoryJson?.data) ? inventoryJson.data : []);
@@ -206,6 +221,9 @@ export default function SettingsPage({
       );
       setMarketplaceListingStatusOptions(
         Array.isArray(marketplaceListingStatusesJson?.data) ? marketplaceListingStatusesJson.data : [],
+      );
+      setMarketplaceListedTypeOptions(
+        Array.isArray(marketplaceListedTypesJson?.data) ? marketplaceListedTypesJson.data : [],
       );
       try {
         const [industryJson, accountManagersJson] = await Promise.all([
@@ -228,6 +246,7 @@ export default function SettingsPage({
         setNextStepOptions([]);
         setMarketplacePkStatusOptions([]);
         setMarketplaceListingStatusOptions([]);
+        setMarketplaceListedTypeOptions([]);
         setIndustryTypes([]);
         setAccountManagers([]);
       } else {
@@ -326,6 +345,11 @@ export default function SettingsPage({
   const marketplaceListingStatusModalTitle = useMemo(
     () => (marketplaceListingStatusEditing ? 'Edit Listing Status' : 'Add Listing Status'),
     [marketplaceListingStatusEditing],
+  );
+
+  const marketplaceListedTypeModalTitle = useMemo(
+    () => (marketplaceListedTypeEditing ? 'Edit Marketplace Listed Type' : 'Add Marketplace Listed Type'),
+    [marketplaceListedTypeEditing],
   );
 
   const openServiceCreateModal = () => {
@@ -482,6 +506,27 @@ export default function SettingsPage({
     setMarketplaceListingStatusEditing(null);
     setMarketplaceListingStatusName('');
     setMarketplaceListingStatusSortOrder('');
+  };
+
+  const openMarketplaceListedTypeCreateModal = () => {
+    setMarketplaceListedTypeEditing(null);
+    setMarketplaceListedTypeName('');
+    setMarketplaceListedTypeSortOrder(String(marketplaceListedTypeOptions.length));
+    setMarketplaceListedTypeModalOpen(true);
+  };
+
+  const openMarketplaceListedTypeEditModal = (item: MarketplaceListedTypeItem) => {
+    setMarketplaceListedTypeEditing(item);
+    setMarketplaceListedTypeName(item.name);
+    setMarketplaceListedTypeSortOrder(String(item.sort_order ?? 0));
+    setMarketplaceListedTypeModalOpen(true);
+  };
+
+  const closeMarketplaceListedTypeModal = () => {
+    setMarketplaceListedTypeModalOpen(false);
+    setMarketplaceListedTypeEditing(null);
+    setMarketplaceListedTypeName('');
+    setMarketplaceListedTypeSortOrder('');
   };
 
   const openIndustryCreateModal = () => {
@@ -673,6 +718,50 @@ export default function SettingsPage({
     setSaving(false);
   };
 
+  const submitMarketplaceListedType = async () => {
+    const name = marketplaceListedTypeName.trim();
+    if (!name) return;
+    const sortOrder = Number.parseInt(marketplaceListedTypeSortOrder.trim(), 10);
+    if (
+      marketplaceListedTypeEditing &&
+      !(await confirmAction(confirmUpdateRecord('this marketplace listed type')))
+    ) {
+      return;
+    }
+    setSaving(true);
+    setError('');
+    const res = await fetchWithFallback(
+      marketplaceListedTypeEditing
+        ? `/api/v1/crm/settings/marketplace-listed-types/${marketplaceListedTypeEditing.id}`
+        : '/api/v1/crm/settings/marketplace-listed-types',
+      {
+        method: marketplaceListedTypeEditing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          sort_order: Number.isFinite(sortOrder)
+            ? sortOrder
+            : marketplaceListedTypeEditing?.sort_order ?? marketplaceListedTypeOptions.length,
+        }),
+      },
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setError(
+        json?.message ||
+          (marketplaceListedTypeEditing
+            ? 'Unable to update marketplace listed type.'
+            : 'Unable to create marketplace listed type.'),
+      );
+      setSaving(false);
+      return;
+    }
+    closeMarketplaceListedTypeModal();
+    await loadSettings();
+    await refreshSharedCrmData();
+    setSaving(false);
+  };
+
   const submitIndustryType = async () => {
     const name = industryName.trim();
     if (!name) return;
@@ -847,6 +936,17 @@ export default function SettingsPage({
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         setError(json?.message || 'Unable to delete listing status option.');
+        setSaving(false);
+        return;
+      }
+    } else if (deleteTarget.kind === 'marketplaceListedType') {
+      const res = await fetchWithFallback(
+        `/api/v1/crm/settings/marketplace-listed-types/${deleteTarget.id}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json?.message || 'Unable to delete marketplace listed type.');
         setSaving(false);
         return;
       }
@@ -1053,6 +1153,17 @@ export default function SettingsPage({
               </button>
               <button
                 type="button"
+                onClick={() => setActiveSection('marketplaceListedTypes')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  activeSection === 'marketplaceListedTypes'
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                Marketplace listed
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveSection('industry')}
                 className={`rounded-full px-3 py-1 text-xs font-semibold ${
                   activeSection === 'industry'
@@ -1128,6 +1239,15 @@ export default function SettingsPage({
                 disabled={crmUnavailable}
               >
                 Add Listing Status
+              </button>
+            ) : activeSection === 'marketplaceListedTypes' ? (
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={openMarketplaceListedTypeCreateModal}
+                disabled={crmUnavailable}
+              >
+                Add Marketplace Listed Type
               </button>
             ) : activeSection === 'industry' ? (
               <button
@@ -1359,10 +1479,10 @@ export default function SettingsPage({
               sectionTotal > 0 ? (
                 <>
                   <div className="rounded-xl border border-divider bg-subtle/40 px-3 py-2 text-xs text-muted">
-                    Used in <span className="font-semibold text-fg">Marketplace</span> → Processed rows →{' '}
+                    Used in <span className="font-semibold text-fg">Marketplace</span> → Listed / Sold rows →{' '}
                     <span className="font-semibold text-fg">Status</span> dropdown.
-                    <a href="#/marketplace/processed" className="ml-2 font-semibold text-accent hover:underline">
-                      Go to Processed
+                    <a href="#/marketplace/listed" className="ml-2 font-semibold text-accent hover:underline">
+                      Go to Listed
                     </a>
                   </div>
                   {pagedSectionItems.map((item) => (
@@ -1396,6 +1516,49 @@ export default function SettingsPage({
                 </>
               ) : (
                 <Empty label="No listing status options found." />
+              )
+            ) : activeSection === 'marketplaceListedTypes' ? (
+              sectionTotal > 0 ? (
+                <>
+                  <div className="rounded-xl border border-divider bg-subtle/40 px-3 py-2 text-xs text-muted">
+                    Used in <span className="font-semibold text-fg">Marketplace</span> → Processed rows →{' '}
+                    <span className="font-semibold text-fg">Marketplace Listed</span> dropdown. FBA requires Shipment ID
+                    and Shipment Date; other types disable those fields.
+                    <a href="#/marketplace/processed" className="ml-2 font-semibold text-accent hover:underline">
+                      Go to Processed
+                    </a>
+                  </div>
+                  {pagedSectionItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
+                    >
+                      <span className="text-sm text-fg">{item.name}</span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          className="text-xs text-accent hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                          onClick={() => openMarketplaceListedTypeEditModal(item)}
+                          disabled={crmUnavailable}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="text-xs text-rose hover:underline"
+                          onClick={() =>
+                            setDeleteTarget({ kind: 'marketplaceListedType', id: item.id, name: item.name })
+                          }
+                          disabled={crmUnavailable}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <Empty label="No marketplace listed types found." />
               )
             ) : activeSection === 'industry' ? (
               sectionTotal > 0 ? (
@@ -1698,6 +1861,56 @@ export default function SettingsPage({
                   : marketplaceListingStatusEditing
                     ? 'Update Listing Status'
                     : 'Create Listing Status'}
+              </button>
+            </div>
+          </div>
+        </ModalShell>
+      ) : null}
+
+      {marketplaceListedTypeModalOpen ? (
+        <ModalShell
+          title={marketplaceListedTypeModalTitle}
+          subtitle="Manage Marketplace Listed options for Processed rows (FBA requires shipment fields)."
+          onClose={closeMarketplaceListedTypeModal}
+        >
+          <div className="space-y-4">
+            <div>
+              <label className="label-mono">Marketplace Listed Name</label>
+              <input
+                value={marketplaceListedTypeName}
+                onChange={(e) => setMarketplaceListedTypeName(e.target.value)}
+                placeholder="e.g. FBA"
+                className="input-surface mt-1 w-full"
+              />
+            </div>
+            <div>
+              <label className="label-mono">Sort Order</label>
+              <input
+                value={marketplaceListedTypeSortOrder}
+                onChange={(e) => setMarketplaceListedTypeSortOrder(e.target.value.replace(/[^\d]/g, ''))}
+                placeholder="0"
+                className="input-surface mt-1 w-full"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-4 py-2 text-sm"
+                onClick={closeMarketplaceListedTypeModal}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => void submitMarketplaceListedType()}
+                disabled={saving}
+              >
+                {saving
+                  ? 'Saving...'
+                  : marketplaceListedTypeEditing
+                    ? 'Update Marketplace Listed Type'
+                    : 'Create Marketplace Listed Type'}
               </button>
             </div>
           </div>

@@ -142,6 +142,7 @@ class CompanyLookupController extends Controller
                     'marketplace_shipment_id',
                     'marketplace_shipment_date',
                     'marketplace_listing_status',
+                    'marketplace_listed_type',
                     'marketplace_listed_at',
                     'pk_status',
                     'pk_date',

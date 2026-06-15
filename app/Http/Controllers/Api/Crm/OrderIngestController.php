@@ -19,6 +19,7 @@ use App\Services\Crm\OrderCertificateService;
 use App\Services\Crm\OrderPickupPhotoService;
 use App\Services\Crm\OrderSummaryPhotoService;
 use App\Services\Crm\PickupBySyncService;
+use App\Support\MarketplaceListedType;
 use App\Support\MarketplaceListingStatus;
 use App\Support\MarketplacePkStatus;
 use Illuminate\Http\Request;
@@ -35,6 +36,18 @@ class OrderIngestController extends Controller
         'asin',
         'pk_team_notes',
         'marketplace_adjustments',
+    ];
+
+    /** Row-level marketplace workflow stamps — must survive summary table unlock/re-normalize. */
+    private const MARKETPLACE_WORKFLOW_SUMMARY_FIELDS = [
+        'marketplace_pushed_at',
+        'marketplace_pushed_by',
+        'marketplace_processed_at',
+        'marketplace_processed_by',
+        'marketplace_shipment_id',
+        'marketplace_listing_status',
+        'marketplace_listed_at',
+        'marketplace_listed_type',
     ];
 
     public function __construct(
@@ -170,6 +183,16 @@ class OrderIngestController extends Controller
                     }
                 },
             ],
+            'marketplace_listed_type' => [
+                'nullable',
+                'string',
+                'max:100',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! MarketplaceListedType::isAllowed(is_string($value) ? $value : null)) {
+                        $fail('The selected marketplace listed type is not valid.');
+                    }
+                },
+            ],
             'marketplace_adjustments' => ['nullable', 'array', 'max:20'],
             'marketplace_adjustments.*.id' => ['nullable', 'string', 'max:80'],
             'marketplace_adjustments.*.label' => ['nullable', 'string', 'max:80'],
@@ -177,6 +200,7 @@ class OrderIngestController extends Controller
             'marketplace_adjustments.*.enabled' => ['nullable', 'boolean'],
             'marketplace_adjustments.*.custom' => ['nullable', 'boolean'],
             'move_to_processed' => ['nullable', 'boolean'],
+            'move_to_listed' => ['nullable', 'boolean'],
             'push_to_marketplace' => ['nullable', 'boolean'],
         ]);
 
@@ -191,6 +215,7 @@ class OrderIngestController extends Controller
 
         $pushToMarketplace = ! empty($data['push_to_marketplace']);
         $moveToProcessed = ! empty($data['move_to_processed']);
+        $moveToListed = ! empty($data['move_to_listed']);
 
         $pkStatus = array_key_exists('pk_status', $data)
             ? MarketplacePkStatus::normalize($data['pk_status'] ?? null)
@@ -206,6 +231,9 @@ class OrderIngestController extends Controller
             : null;
         $marketplaceListingStatus = array_key_exists('marketplace_listing_status', $data)
             ? MarketplaceListingStatus::normalize($data['marketplace_listing_status'] ?? null)
+            : null;
+        $marketplaceListedType = array_key_exists('marketplace_listed_type', $data)
+            ? MarketplaceListedType::normalize($data['marketplace_listed_type'] ?? null)
             : null;
         $marketplaceAdjustments = array_key_exists('marketplace_adjustments', $data)
             ? $this->normalizeMarketplaceAdjustments((array) ($data['marketplace_adjustments'] ?? []))
@@ -243,6 +271,7 @@ class OrderIngestController extends Controller
             'marketplace_shipment_id' => (string) ($summary['marketplace_shipment_id'] ?? ''),
             'marketplace_shipment_date' => (string) ($summary['marketplace_shipment_date'] ?? ''),
             'marketplace_listing_status' => (string) ($summary['marketplace_listing_status'] ?? ''),
+            'marketplace_listed_type' => (string) ($summary['marketplace_listed_type'] ?? ''),
             'marketplace_pushed_at' => (string) ($summary['marketplace_pushed_at'] ?? ''),
             'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
             'marketplace_adjustments' => (array) ($summary['marketplace_adjustments'] ?? []),
@@ -264,14 +293,51 @@ class OrderIngestController extends Controller
             $summary['marketplace_adjustments'] = $marketplaceAdjustments;
         }
 
-        if ($marketplaceShipmentId !== null || $marketplaceShipmentDate !== null || $marketplaceListingStatus !== null) {
+        if (
+            $marketplaceShipmentId !== null
+            || $marketplaceShipmentDate !== null
+            || $marketplaceListingStatus !== null
+            || $marketplaceListedType !== null
+        ) {
             if (trim((string) ($summary['marketplace_processed_at'] ?? '')) === '') {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Row must be on Processed before setting shipment ID or listing status.',
+                    'message' => 'Row must be on Processed before setting shipment, listing status, or marketplace listed type.',
                 ], 422);
             }
         }
+
+        if ($marketplaceListedType !== null) {
+            $summary['marketplace_listed_type'] = $marketplaceListedType;
+            if (! MarketplaceListedType::requiresShipment($marketplaceListedType)) {
+                $summary['marketplace_shipment_id'] = '';
+                $summary['marketplace_shipment_date'] = '';
+                $marketplaceShipmentId = null;
+                $marketplaceShipmentDate = null;
+            }
+        }
+
+        $effectiveListedType = $marketplaceListedType !== null
+            ? $marketplaceListedType
+            : MarketplaceListedType::normalize($summary['marketplace_listed_type'] ?? null);
+        if (
+            MarketplaceListedType::requiresShipment($effectiveListedType)
+            && ($marketplaceListedType !== null || $marketplaceShipmentId !== null || $marketplaceShipmentDate !== null)
+        ) {
+            $nextShipmentId = $marketplaceShipmentId !== null
+                ? $marketplaceShipmentId
+                : trim((string) ($summary['marketplace_shipment_id'] ?? ''));
+            $nextShipmentDate = $marketplaceShipmentDate !== null
+                ? $marketplaceShipmentDate
+                : trim((string) ($summary['marketplace_shipment_date'] ?? ''));
+            if ($nextShipmentId === '' || $nextShipmentDate === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Shipment ID and Shipment Date are required when Marketplace Listed is FBA.',
+                ], 422);
+            }
+        }
+
         if ($marketplaceShipmentId !== null) {
             $summary['marketplace_shipment_id'] = $marketplaceShipmentId;
         }
@@ -320,6 +386,41 @@ class OrderIngestController extends Controller
             }
         }
 
+        if ($moveToListed) {
+            if (trim((string) ($summary['marketplace_processed_at'] ?? '')) === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Row must be on Processed before moving to Listed.',
+                ], 422);
+            }
+            $existingListingStatus = MarketplaceListingStatus::normalize($summary['marketplace_listing_status'] ?? null);
+            if ($existingListingStatus === MarketplaceListingStatus::ACTIVE_LISTING) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'This row is already on Listed.',
+                ], 422);
+            }
+            $effectiveListedType = MarketplaceListedType::normalize($summary['marketplace_listed_type'] ?? null);
+            if ($effectiveListedType === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Set Marketplace Listed type before moving this row to Listed.',
+                ], 422);
+            }
+            if (MarketplaceListedType::requiresShipment($effectiveListedType)) {
+                $nextShipmentId = trim((string) ($summary['marketplace_shipment_id'] ?? ''));
+                $nextShipmentDate = trim((string) ($summary['marketplace_shipment_date'] ?? ''));
+                if ($nextShipmentId === '' || $nextShipmentDate === '') {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Shipment ID and Shipment Date are required when Marketplace Listed is FBA.',
+                    ], 422);
+                }
+            }
+            $summary['marketplace_listing_status'] = MarketplaceListingStatus::ACTIVE_LISTING;
+            $summary['marketplace_listed_at'] = '';
+        }
+
         $summaryAfter = [
             'pk_status' => (string) ($summary['pk_status'] ?? ''),
             'pk_date' => (string) ($summary['pk_date'] ?? ''),
@@ -329,6 +430,7 @@ class OrderIngestController extends Controller
             'marketplace_shipment_id' => (string) ($summary['marketplace_shipment_id'] ?? ''),
             'marketplace_shipment_date' => (string) ($summary['marketplace_shipment_date'] ?? ''),
             'marketplace_listing_status' => (string) ($summary['marketplace_listing_status'] ?? ''),
+            'marketplace_listed_type' => (string) ($summary['marketplace_listed_type'] ?? ''),
             'marketplace_listed_at' => (string) ($summary['marketplace_listed_at'] ?? ''),
             'marketplace_pushed_at' => (string) ($summary['marketplace_pushed_at'] ?? ''),
             'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
@@ -909,7 +1011,7 @@ class OrderIngestController extends Controller
             $existingSummaryLock = $this->normalizeSummaryTableLock((array) ($existingInventoryDetail['summary_table_lock'] ?? []));
             $existingSummaryLocked = trim((string) ($existingSummaryLock['locked_at'] ?? '')) !== '';
 
-            if ($existingSummaryLocked && ! $isSuperAdmin) {
+            if (($existingSummaryLocked && ! $isSuperAdmin) || $unlockSummaryTable) {
                 $normalizedSummary = (array) ($existingInventoryDetail['summary'] ?? []);
                 $normalizedDevices = (array) ($existingInventoryDetail['devices'] ?? []);
                 $normalizedSimpleSummary = (array) ($existingInventoryDetail['simple_summary'] ?? []);
@@ -2954,7 +3056,7 @@ class OrderIngestController extends Controller
 
     private function preserveMarketplacePkFieldsOnSummary(array $existingSummary, array $normalizedSummary): array
     {
-        foreach (self::MARKETPLACE_PK_SUMMARY_FIELDS as $field) {
+        foreach ($this->marketplacePreservedSummaryFields() as $field) {
             if (array_key_exists($field, $existingSummary)) {
                 $normalizedSummary[$field] = $existingSummary[$field];
             }
@@ -2986,7 +3088,7 @@ class OrderIngestController extends Controller
             if ($key === '' || ! isset($existingByKey[$key])) {
                 continue;
             }
-            foreach (self::MARKETPLACE_PK_SUMMARY_FIELDS as $field) {
+            foreach ($this->marketplacePreservedSummaryFields() as $field) {
                 if (array_key_exists($field, $existingByKey[$key])) {
                     $summary[$field] = $existingByKey[$key][$field];
                 }
@@ -2995,6 +3097,17 @@ class OrderIngestController extends Controller
         }
 
         return $normalizedDevices;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function marketplacePreservedSummaryFields(): array
+    {
+        return array_values(array_unique(array_merge(
+            self::MARKETPLACE_PK_SUMMARY_FIELDS,
+            self::MARKETPLACE_WORKFLOW_SUMMARY_FIELDS,
+        )));
     }
 
     private function marketplaceSummaryRowMatchKey(array $summary): string
