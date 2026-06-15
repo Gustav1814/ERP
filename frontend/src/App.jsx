@@ -59,6 +59,7 @@ import UserManagementPage from './pages/UserManagementPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import DynamicReportingPage from './pages/DynamicReportingPage';
+import BarcodePrinterPage from './pages/BarcodePrinterPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
 import { compareOrdersNewestFirst } from '@/src/lib/sortByRecency';
@@ -147,6 +148,7 @@ function resolveActiveNavFromRoute(route) {
     'mapping',
     'settings',
     'calendar',
+    'barcode-printer',
   ]);
   return validRoutes.has(section) ? section : DEFAULT_NAV;
 }
@@ -866,6 +868,8 @@ export default function App() {
         return <FieldMappingPage />;
       case 'calendar':
         return <CalendarPage />;
+      case 'barcode-printer':
+        return <BarcodePrinterPage />;
       case 'settings':
         return <SettingsPage accentId={accentId} onAccentChange={setAccentId} />;
       default:

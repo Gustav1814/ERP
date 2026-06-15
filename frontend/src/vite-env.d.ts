@@ -8,3 +8,17 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+interface SerialPort {
+  open(options: { baudRate: number }): Promise<void>;
+  readonly readable: ReadableStream<Uint8Array>;
+  readonly writable: WritableStream<Uint8Array>;
+}
+
+interface Serial extends EventTarget {
+  requestPort(): Promise<SerialPort>;
+}
+
+interface Navigator {
+  readonly serial?: Serial;
+}
