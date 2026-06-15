@@ -602,6 +602,8 @@ class OrderIngestController extends Controller
                 'complete_serialization' => ['nullable', 'boolean'],
                 'lock_rough_summary' => ['nullable', 'boolean'],
                 'lock_summary_table' => ['nullable', 'boolean'],
+                'unlock_rough_summary' => ['nullable', 'boolean'],
+                'unlock_summary_table' => ['nullable', 'boolean'],
                 'summary_row_baselines' => ['nullable', 'array'],
                 'devices' => ['nullable', 'array'],
                 'devices.*.order_seq' => ['nullable', 'string'],
@@ -787,6 +789,20 @@ class OrderIngestController extends Controller
         }
         $lockSummaryTable = ! empty($data['lock_summary_table']);
         $lockRoughSummary = ! empty($data['lock_rough_summary']);
+        $unlockSummaryTable = ! empty($data['unlock_summary_table']);
+        $unlockRoughSummary = ! empty($data['unlock_rough_summary']);
+        if (($lockSummaryTable && $unlockSummaryTable) || ($lockRoughSummary && $unlockRoughSummary)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Choose either lock or unlock, not both.',
+            ], 422);
+        }
+        if (($unlockSummaryTable || $unlockRoughSummary) && ! $isSuperAdmin) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Only Super Admin can unlock order tables.',
+            ], 403);
+        }
         $roughCompleteSerialization = ! empty($data['complete_serialization']);
         $completeSerialization = $roughCompleteSerialization || $lockSummaryTable;
         if ($roughCompleteSerialization || $lockRoughSummary) {
@@ -831,7 +847,7 @@ class OrderIngestController extends Controller
                 }
             }
         }
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockRoughSummary, $lockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin) {
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockRoughSummary, $lockSummaryTable, $unlockRoughSummary, $unlockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin) {
             if ($completeSerialization) {
                 $data['current_statuses'] = array_merge(
                     is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
@@ -980,12 +996,16 @@ class OrderIngestController extends Controller
             }
 
             $summaryTableLock = $existingSummaryLock;
-            if ($lockSummaryTable && ! $existingSummaryLocked) {
+            if ($unlockSummaryTable) {
+                $summaryTableLock = [];
+            } elseif ($lockSummaryTable && ! $existingSummaryLocked) {
                 $summaryTableLock = $this->lockSummaryTableRecord($existingSummaryLock, $actingUser);
             }
             $existingRoughNormalized = $this->normalizeRoughSummary((array) ($existingInventoryDetail['rough_summary'] ?? []));
             $existingRoughLocked = trim((string) ($existingRoughNormalized['locked_at'] ?? '')) !== '';
-            if ($existingRoughLocked && ! $isSuperAdmin) {
+            if ($unlockRoughSummary) {
+                $normalizedRoughSummary = $this->unlockRoughSummary($existingRoughNormalized);
+            } elseif ($existingRoughLocked && ! $isSuperAdmin) {
                 $normalizedRoughSummary = $existingRoughNormalized;
             } elseif (array_key_exists('rough_summary', $incomingInventoryDetail)) {
                 $incomingRoughNormalized = $this->normalizeRoughSummary((array) ($incomingInventoryDetail['rough_summary'] ?? []));
@@ -1101,7 +1121,9 @@ class OrderIngestController extends Controller
             $nextStatuses = $this->orderStatusService->flattenCurrentStatuses($nextCurrentStatuses);
             $nextStatus = array_key_exists('status', $data)
                 ? (string) $data['status']
-                : $this->orderStatusService->displayStatus($nextCurrentStatuses);
+                : ($shouldSyncStatuses
+                    ? $this->orderStatusService->displayStatus($nextCurrentStatuses)
+                    : ($order->status instanceof ErpOrderStatus ? $order->status->value : (string) $order->status));
 
             $encodeCurrent = static function (array $a): string {
                 ksort($a);
@@ -1187,8 +1209,8 @@ class OrderIngestController extends Controller
                 'pickup_cost' => $data['pickup_cost'] ?? $order->pickup_cost,
                 'pickup_cost_status' => $data['pickup_cost_status'] ?? $order->pickup_cost_status,
                 'status' => $nextStatus,
-                'statuses' => $nextStatuses,
-                'current_statuses' => $nextCurrentStatuses,
+                'statuses' => $shouldSyncStatuses ? $nextStatuses : $order->statuses,
+                'current_statuses' => $shouldSyncStatuses ? $nextCurrentStatuses : $order->current_statuses,
                 'qualify_status' => $data['qualify_status'] ?? $order->qualify_status,
                 'pickup_date' => array_key_exists('pickup_date', $data) ? $data['pickup_date'] : $resolvedPickupDate,
                 'start_date' => $data['start_date'] ?? $order->start_date,
@@ -1251,6 +1273,24 @@ class OrderIngestController extends Controller
                 );
             }
 
+            if ($unlockSummaryTable && $existingSummaryLocked) {
+                ActivityLogger::record(
+                    'erp_order.summary_table_unlocked',
+                    'erp_order',
+                    (int) $order->id,
+                    [
+                        'source_order_id' => (string) $order->source_order_id,
+                        'erp_order_id' => (int) $order->id,
+                        'before' => $existingSummaryLock,
+                        'after' => $summaryTableLock,
+                        'unlocked_by' => $this->actingUserAuditRecord($actingUser),
+                        'scope' => 'summary_table',
+                    ],
+                    $request,
+                    $actingUser?->id,
+                );
+            }
+
             if ($roughCompleteSerialization && ! $existingRoughLocked) {
                 ActivityLogger::record(
                     'erp_order.rough_summary_completed',
@@ -1261,6 +1301,30 @@ class OrderIngestController extends Controller
                         'erp_order_id' => (int) $order->id,
                         'rough_summary' => $normalizedRoughSummary,
                         'serialization_status' => ErpOrderStatus::SerializationCompleted->value,
+                    ],
+                    $request,
+                    $actingUser?->id,
+                );
+            }
+
+            if ($unlockRoughSummary && $existingRoughLocked) {
+                ActivityLogger::record(
+                    'erp_order.rough_summary_unlocked',
+                    'erp_order',
+                    (int) $order->id,
+                    [
+                        'source_order_id' => (string) $order->source_order_id,
+                        'erp_order_id' => (int) $order->id,
+                        'before' => [
+                            'locked_at' => $existingRoughNormalized['locked_at'] ?? null,
+                            'locked_by' => $existingRoughNormalized['locked_by'] ?? null,
+                        ],
+                        'after' => [
+                            'locked_at' => null,
+                            'locked_by' => null,
+                        ],
+                        'unlocked_by' => $this->actingUserAuditRecord($actingUser),
+                        'scope' => 'rough_weight',
                     ],
                     $request,
                     $actingUser?->id,
@@ -2537,6 +2601,14 @@ class OrderIngestController extends Controller
                 ], 403);
             }
         }
+        if (! empty($data['unlock_summary_table']) || ! empty($data['unlock_rough_summary'])) {
+            if (! ($user instanceof User && $user->isSuperAdmin())) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Only Super Admin can unlock order tables.',
+                ], 403);
+            }
+        }
         if (! empty($data['complete_serialization'])) {
             if (isset($incoming['serialization_completed'])) {
                 $requiredPermissions['inbound.sorting_complete.update'] = true;
@@ -2788,6 +2860,18 @@ class OrderIngestController extends Controller
             'name' => $this->actingUserAuditLabel($actingUser),
             'email' => (string) $actingUser->email,
         ] : null;
+
+        return $normalized;
+    }
+
+    /**
+     * @param  array{lines?: array<int, array<string, string>>, locked_at?: string, locked_by?: array<string, mixed>|null}  $normalized
+     * @return array{lines: array<int, array<string, string>>}
+     */
+    private function unlockRoughSummary(array $normalized): array
+    {
+        unset($normalized['locked_at'], $normalized['locked_by']);
+        $normalized['lines'] = array_values((array) ($normalized['lines'] ?? []));
 
         return $normalized;
     }
@@ -3322,6 +3406,23 @@ class OrderIngestController extends Controller
 
         return $name;
     }
+
+    /**
+     * @return array{id: mixed, name: string, email: string}|null
+     */
+    private function actingUserAuditRecord($actingUser): ?array
+    {
+        if (! $actingUser) {
+            return null;
+        }
+
+        return [
+            'id' => $actingUser->id,
+            'name' => $this->actingUserAuditLabel($actingUser),
+            'email' => (string) $actingUser->email,
+        ];
+    }
+
     private function summaryRowMergeKey(array $summary, int $fallbackIndex = 0): string
     {
         $orderId = strtolower(trim((string) ($summary['order_id'] ?? '')));

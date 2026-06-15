@@ -94,18 +94,47 @@ class OrderSectionActivityLogger
     public static function auditDeviceSummaryRows(array $devices): array
     {
         $out = [];
+        $summaryFields = [
+            'order_id',
+            'location',
+            'part_number',
+            'device_type',
+            'serial_number',
+            'model_type',
+            'processor',
+            'gpu',
+            'ram',
+            'storage',
+            'os',
+            'battery_health',
+            'display',
+            'touch',
+            'cosmetic_condition_grade',
+            'data_wipe_enabled',
+            'data_wipe_calendar',
+            'hdd_model',
+            'hdd_serial_number',
+            'secondary_hdd_model',
+            'secondary_hdd_serial_number',
+            'next_step',
+            'notes',
+        ];
         foreach (array_values($devices) as $device) {
             if (! is_array($device)) {
                 continue;
             }
             $summary = (array) ($device['summary'] ?? []);
-            $line = [
-                'order_id' => trim((string) ($summary['order_id'] ?? '')),
-                'device_type' => trim((string) ($summary['device_type'] ?? ($device['inventory_type'] ?? ''))),
-                'serial_number' => trim((string) ($summary['serial_number'] ?? '')),
-                'location' => trim((string) ($summary['location'] ?? '')),
-                'part_number' => trim((string) ($summary['part_number'] ?? '')),
-            ];
+            $line = [];
+            foreach ($summaryFields as $field) {
+                if ($field === 'data_wipe_enabled') {
+                    $line[$field] = (bool) ($summary[$field] ?? false);
+                } else {
+                    $line[$field] = trim((string) ($summary[$field] ?? ''));
+                }
+            }
+            if ($line['device_type'] === '') {
+                $line['device_type'] = trim((string) ($device['inventory_type'] ?? ''));
+            }
             if ($line['order_id'] === '' && $line['device_type'] === '' && $line['serial_number'] === '') {
                 continue;
             }

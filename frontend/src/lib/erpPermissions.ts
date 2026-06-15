@@ -109,6 +109,27 @@ export function isSuperAdminRole(roles: string[]): boolean {
   return roles.some((role) => role.trim().toLowerCase() === 'super admin');
 }
 
+/** Strict role/API flag check for actions that only the actual Super Admin role may perform. */
+export function readStoredIsStrictSuperAdmin(): boolean {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(AUTH_ME_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { is_super_admin?: unknown; roles?: unknown };
+        if (parsed?.is_super_admin === true) {
+          return true;
+        }
+        if (Array.isArray(parsed?.roles)) {
+          return isSuperAdminRole(parsed.roles.map(String));
+        }
+      }
+    } catch {
+      return false;
+    }
+  }
+  return isSuperAdminRole(readStoredRoles());
+}
+
 /** True when the signed-in user has the Super Admin role (may edit locked order-detail content). */
 export function readStoredIsSuperAdmin(): boolean {
   if (typeof window !== 'undefined') {

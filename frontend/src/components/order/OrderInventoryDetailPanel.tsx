@@ -32,6 +32,7 @@ import {
   Plus,
   Printer,
   Store,
+  Unlock,
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
@@ -123,6 +124,7 @@ import {
   ERP_NAV_PERMISSIONS,
   orderDetailAccess,
   readStoredIsSuperAdmin,
+  readStoredIsStrictSuperAdmin,
   readStoredPermissions,
   MARKETPLACE_EDIT_PERMISSION,
 } from '@/src/lib/erpPermissions';
@@ -860,6 +862,7 @@ export function OrderInventoryDetailPanel({
   const marketplacePendingStage = isMarketplaceView && marketplaceStage === 'pending-processing';
   const storedPermissions = readStoredPermissions();
   const isSuperAdmin = readStoredIsSuperAdmin();
+  const isStrictSuperAdmin = readStoredIsStrictSuperAdmin();
   const sectionAccess = orderDetailAccess(storedPermissions);
   const canEditFullOrder = storedPermissions.includes(ERP_NAV_PERMISSIONS.ordersEdit);
   const canEditServicesSection = sectionAccess.edit('services');
@@ -3403,14 +3406,14 @@ export function OrderInventoryDetailPanel({
   );
 
   const roughCanLock = useMemo(() => {
-    if (roughLockedForEdit || isMarketplaceView) {
+    if (roughSummaryLocked || roughLockedForEdit || isMarketplaceView) {
       return false;
     }
     return roughSummaryLines.some((line) => roughLineIsComplete(line, inventoryProfiles));
-  }, [roughLockedForEdit, isMarketplaceView, roughSummaryLines, inventoryProfiles]);
+  }, [roughSummaryLocked, roughLockedForEdit, isMarketplaceView, roughSummaryLines, inventoryProfiles]);
 
   const summaryCanLock = useMemo(() => {
-    if (summaryLockedForEdit || isMarketplaceView) return false;
+    if (summaryTableLocked || summaryLockedForEdit || isMarketplaceView) return false;
     if (isSimpleInventoryView) {
       return simpleSummaryRows.some((row) => {
         const deviceType = String(row.device_type ?? '').trim();
@@ -3420,7 +3423,7 @@ export function OrderInventoryDetailPanel({
       });
     }
     return summaryRows.length > 0;
-  }, [summaryLockedForEdit, isMarketplaceView, isSimpleInventoryView, simpleSummaryRows, summaryRows.length]);
+  }, [summaryTableLocked, summaryLockedForEdit, isMarketplaceView, isSimpleInventoryView, simpleSummaryRows, summaryRows.length]);
 
   const marketplacePushed = orderMarketplacePushedAtOrderLevel(order);
 
@@ -4567,6 +4570,79 @@ export function OrderInventoryDetailPanel({
       }
     } finally {
       setIsSavingRoughLock(false);
+    }
+  };
+
+  const unlockRoughWeightTable = async () => {
+    if (!isStrictSuperAdmin || !canEditRoughWeightSection) return;
+    if (!(await confirmAction({
+      title: 'Unlock rough weight?',
+      message: 'This unlocks the rough weight table for all users with edit permission. Order statuses will not change.',
+      confirmLabel: 'Unlock',
+    }))) return;
+    setIsSavingRoughLock(true);
+    setRoughLockError('');
+    setInventorySaveError('');
+    try {
+      const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ unlock_rough_summary: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Unable to unlock rough weight.'));
+      }
+      const patch = orderPatchFromApiData(json?.data);
+      if (patch.crm_payload_json) {
+        setRoughSummaryLines(
+          parseRoughSummaryLines((patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>),
+        );
+      }
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+      setRoughTableDirty(false);
+      setInventorySaveOk('Rough weight table unlocked.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to unlock rough weight.';
+      setRoughLockError(message);
+      setInventorySaveError(message);
+    } finally {
+      setIsSavingRoughLock(false);
+    }
+  };
+
+  const unlockSummaryTable = async () => {
+    if (!isStrictSuperAdmin || !canEditSummaryTableSection) return;
+    if (!(await confirmAction({
+      title: 'Unlock summary table?',
+      message: 'This unlocks the summary table for all users with edit permission. Order statuses will not change.',
+      confirmLabel: 'Unlock',
+    }))) return;
+    setIsSavingSummaryLock(true);
+    setSummaryLockError('');
+    setInventorySaveError('');
+    try {
+      const patch = await patchSummaryTableOnly({}, { unlock_summary_table: true });
+      if (patch.crm_payload_json) {
+        const savedDetail = (patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>;
+        const sid = String(order.source_order_id ?? '');
+        const simple = parseInitialSimpleRows(savedDetail, sid);
+        setSimpleSummaryRows(simple);
+        setDeviceEntries(buildDeviceEntriesFromDetail(savedDetail, sid, simple));
+      }
+      if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+        onInventoryDetailSaved(order.id, patch);
+      }
+      setSummaryTableDirty(false);
+      setInventorySaveOk('Summary table unlocked.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to unlock summary table.';
+      setSummaryLockError(message);
+      setInventorySaveError(message);
+    } finally {
+      setIsSavingSummaryLock(false);
     }
   };
 
@@ -6508,6 +6584,18 @@ export function OrderInventoryDetailPanel({
                   {isSavingRoughLock ? 'Locking...' : 'Lock'}
                 </button>
               ) : null}
+              {roughSummaryLocked && isStrictSuperAdmin && !isMarketplaceView ? (
+                <button
+                  type="button"
+                  className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                  onClick={() => void unlockRoughWeightTable()}
+                  disabled={isSavingRoughLock || isSavingRoughTable || isSavingInventoryDetail}
+                  title="Unlock rough weight for all users with edit permission"
+                >
+                  <Unlock size={14} aria-hidden />
+                  {isSavingRoughLock ? 'Unlocking...' : 'Unlock'}
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -7005,6 +7093,18 @@ export function OrderInventoryDetailPanel({
               >
                 <Lock size={14} aria-hidden />
                 {isSavingSummaryLock ? 'Locking...' : 'Lock'}
+              </button>
+            ) : null}
+            {summaryTableLocked && isStrictSuperAdmin && !isMarketplaceView && canEditSummaryTableSection ? (
+              <button
+                type="button"
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => void unlockSummaryTable()}
+                disabled={isSavingSummaryLock || isSavingInventoryDetail}
+                title="Unlock summary table for all users with edit permission"
+              >
+                <Unlock size={14} aria-hidden />
+                {isSavingSummaryLock ? 'Unlocking...' : 'Unlock'}
               </button>
             ) : null}
             {!isMarketplaceView && summaryTableDirty && !summaryLockedForEdit && canEditSummaryTableSection ? (

@@ -195,6 +195,12 @@ function getHumanReadableDescription(it: LogItem): string {
     if (it.action === 'erp_order.summary_table_locked') {
       return `${actorName} locked the summary table for order ${orderLabel}`;
     }
+    if (it.action === 'erp_order.summary_table_unlocked') {
+      return `${actorName} unlocked the summary table for order ${orderLabel}`;
+    }
+    if (it.action === 'erp_order.rough_summary_unlocked') {
+      return `${actorName} unlocked the rough weight table for order ${orderLabel}`;
+    }
     if (it.action === 'erp_order.rough_summary_completed') {
       return `${actorName} completed rough summary for order ${orderLabel}`;
     }
