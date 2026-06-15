@@ -1,50 +1,62 @@
 import { useEffect, useRef, useState } from 'react';
-import JsBarcode from 'jsbarcode';
-import { Cable, Printer } from 'lucide-react';
+import QRCode from 'qrcode';
+import { Download, Printer } from 'lucide-react';
 import { Card, PageHeader } from '../components/ui';
 
-type BarcodeFormat = 'CODE128' | 'EAN13' | 'EAN8' | 'UPC' | 'CODE39';
+type ErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H';
+
+function escapeHtml(text: string) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 export default function BarcodePrinterPage() {
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const [value, setValue] = useState('1234567890');
-  const [format, setFormat] = useState<BarcodeFormat>('CODE128');
-  const [height, setHeight] = useState(80);
-  const [showText, setShowText] = useState(true);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [value, setValue] = useState('https://returndevice.com');
+  const [size, setSize] = useState(200);
+  const [ecl, setEcl] = useState<ErrorCorrectionLevel>('M');
+  const [margin, setMargin] = useState(2);
+  const [darkColor, setDarkColor] = useState('#000000');
+  const [lightColor, setLightColor] = useState('#ffffff');
+  const [caption, setCaption] = useState('');
   const [error, setError] = useState('');
-  const [serialPort, setSerialPort] = useState<SerialPort | null>(null);
 
   useEffect(() => {
-    if (!svgRef.current || !value) return;
-    try {
-      JsBarcode(svgRef.current, value, {
-        format,
-        height,
-        displayValue: showText,
-        lineColor: '#000',
-        background: '#fff',
-        margin: 10,
+    if (!canvasRef.current || !value) return;
+    void QRCode.toCanvas(canvasRef.current, value, {
+      width: size,
+      margin,
+      errorCorrectionLevel: ecl,
+      color: { dark: darkColor, light: lightColor },
+    })
+      .then(() => setError(''))
+      .catch((e: unknown) => {
+        const message = e instanceof Error ? e.message : 'Unable to generate QR code';
+        setError(message);
       });
-      setError('');
-    } catch (e) {
-      const message = e instanceof Error ? e.message : 'Invalid value for this format';
-      setError(message);
-    }
-  }, [value, format, height, showText]);
+  }, [value, size, ecl, margin, darkColor, lightColor]);
 
   const printViaBrowser = () => {
-    if (!svgRef.current) return;
-    const svgStr = new XMLSerializer().serializeToString(svgRef.current);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const imgData = canvas.toDataURL('image/png');
+    const captionHtml = caption
+      ? `<p style="font-family:sans-serif;font-size:13px;text-align:center;">${escapeHtml(caption)}</p>`
+      : '';
     const html = `<!DOCTYPE html><html><head>
       <style>
         @media print {
           @page { margin: 4mm; size: 58mm auto; }
           body { margin: 0; }
         }
-        body { display:flex; align-items:center; justify-content:center; }
+        body { display:flex; flex-direction:column; align-items:center; background:#fff; }
+        img { max-width: 100%; }
       </style>
-    </head><body>${svgStr}</body></html>`;
-    const w = window.open('', '_blank', 'width=300,height=300');
+    </head><body><img src="${imgData}" />${captionHtml}</body></html>`;
+    const w = window.open('', '_blank', 'width=300,height=350');
     if (!w) return;
     w.document.write(html);
     w.document.close();
@@ -55,67 +67,29 @@ export default function BarcodePrinterPage() {
     }, 400);
   };
 
-  const connectSerial = async () => {
-    if (!('serial' in navigator)) {
-      alert('Web Serial API not supported. Use Chrome or Edge.');
-      return;
-    }
-    try {
-      const port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 9600 });
-      setSerialPort(port);
-    } catch (e) {
-      console.error('Serial connect failed:', e);
-    }
-  };
-
-  const printViaSerial = async () => {
-    if (!serialPort) return;
-    const ESC = 0x1b;
-    const GS = 0x1d;
-    const writer = serialPort.writable.getWriter();
-    const enc = new TextEncoder();
-    try {
-      await writer.write(new Uint8Array([ESC, 0x40]));
-      await writer.write(
-        new Uint8Array([
-          GS,
-          0x68,
-          0x50,
-          GS,
-          0x77,
-          0x02,
-          GS,
-          0x48,
-          0x02,
-          GS,
-          0x6b,
-          0x49,
-          value.length,
-          ...enc.encode(value),
-        ]),
-      );
-      await writer.write(new Uint8Array([0x0a, 0x0a, 0x0a]));
-      await writer.write(new Uint8Array([GS, 0x56, 0x41, 0x00]));
-    } finally {
-      writer.releaseLock();
-    }
+  const downloadPNG = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = 'qrcode.png';
+    a.click();
   };
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
       <PageHeader
-        title="Barcode Printer"
-        description="Preview and print barcodes for the Netum G5 label printer."
+        title="QR Code Printer"
+        description="Preview and print QR codes for the Netum G5 label printer."
       />
 
       <Card className="space-y-4">
         <div>
-          <label className="label-mono mb-1 block" htmlFor="barcode-value">
-            Value
+          <label className="label-mono mb-1 block" htmlFor="qr-content">
+            Content (URL, text, product ID)
           </label>
           <input
-            id="barcode-value"
+            id="qr-content"
             className="input-surface w-full"
             value={value}
             onChange={(e) => setValue(e.target.value)}
@@ -123,67 +97,102 @@ export default function BarcodePrinterPage() {
         </div>
 
         <div>
-          <label className="label-mono mb-1 block" htmlFor="barcode-format">
-            Format
+          <label className="label-mono mb-1 block" htmlFor="qr-size">
+            Size (px)
+          </label>
+          <input
+            id="qr-size"
+            type="number"
+            className="input-surface w-full"
+            value={size}
+            onChange={(e) => setSize(Number(e.target.value))}
+          />
+        </div>
+
+        <div>
+          <label className="label-mono mb-1 block" htmlFor="qr-ecl">
+            Error correction
           </label>
           <select
-            id="barcode-format"
+            id="qr-ecl"
             className="input-surface w-full"
-            value={format}
-            onChange={(e) => setFormat(e.target.value as BarcodeFormat)}
+            value={ecl}
+            onChange={(e) => setEcl(e.target.value as ErrorCorrectionLevel)}
           >
-            <option value="CODE128">CODE128</option>
-            <option value="EAN13">EAN-13</option>
-            <option value="EAN8">EAN-8</option>
-            <option value="UPC">UPC-A</option>
-            <option value="CODE39">CODE39</option>
+            <option value="L">L — 7%</option>
+            <option value="M">M — 15%</option>
+            <option value="Q">Q — 25%</option>
+            <option value="H">H — 30%</option>
           </select>
         </div>
 
         <div>
-          <label className="label-mono mb-1 block" htmlFor="barcode-height">
-            Height (px)
+          <label className="label-mono mb-1 block" htmlFor="qr-margin">
+            Margin (cells)
           </label>
           <input
-            id="barcode-height"
+            id="qr-margin"
             type="number"
             className="input-surface w-full"
-            value={height}
-            onChange={(e) => setHeight(Number(e.target.value))}
+            value={margin}
+            onChange={(e) => setMargin(Number(e.target.value))}
           />
         </div>
 
-        <label className="flex items-center gap-2 text-sm text-fg-secondary">
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="label-mono mb-1 block" htmlFor="qr-dark">
+              Dark color
+            </label>
+            <input
+              id="qr-dark"
+              className="input-surface w-full"
+              value={darkColor}
+              onChange={(e) => setDarkColor(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="label-mono mb-1 block" htmlFor="qr-light">
+              Light color
+            </label>
+            <input
+              id="qr-light"
+              className="input-surface w-full"
+              value={lightColor}
+              onChange={(e) => setLightColor(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="label-mono mb-1 block" htmlFor="qr-caption">
+            Caption (optional)
+          </label>
           <input
-            type="checkbox"
-            checked={showText}
-            onChange={(e) => setShowText(e.target.checked)}
+            id="qr-caption"
+            className="input-surface w-full"
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+            placeholder="e.g. Scan to return device"
           />
-          Show text below barcode
-        </label>
+        </div>
 
         {error ? <p className="text-sm text-rose-500">{error}</p> : null}
 
-        <div className="flex justify-center rounded-xl border border-divider bg-white p-4">
-          <svg ref={svgRef} />
+        <div className="flex flex-col items-center rounded-xl border border-divider bg-white p-4">
+          <canvas ref={canvasRef} />
+          {caption ? <p className="mt-2 text-center text-sm text-fg-secondary">{caption}</p> : null}
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-primary flex items-center gap-1.5" onClick={printViaBrowser}>
             <Printer size={14} />
-            Print (browser)
+            Print
           </button>
-          {!serialPort ? (
-            <button type="button" className="btn-secondary flex items-center gap-1.5" onClick={() => void connectSerial()}>
-              <Cable size={14} />
-              Connect USB
-            </button>
-          ) : (
-            <button type="button" className="btn-secondary flex items-center gap-1.5" onClick={() => void printViaSerial()}>
-              <Printer size={14} />
-              Print (USB direct)
-            </button>
-          )}
+          <button type="button" className="btn-secondary flex items-center gap-1.5" onClick={downloadPNG}>
+            <Download size={14} />
+            Save PNG
+          </button>
         </div>
       </Card>
     </div>
