@@ -43,8 +43,11 @@ export default function BarcodePrinterPage() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const imgData = canvas.toDataURL('image/png');
+    const contentHtml = value
+      ? `<p style="font-family:sans-serif;font-size:12px;line-height:1.35;text-align:center;word-break:break-word;margin:8px 0 0;">${escapeHtml(value)}</p>`
+      : '';
     const captionHtml = caption
-      ? `<p style="font-family:sans-serif;font-size:13px;text-align:center;">${escapeHtml(caption)}</p>`
+      ? `<p style="font-family:sans-serif;font-size:13px;text-align:center;word-break:break-word;margin:6px 0 0;">${escapeHtml(caption)}</p>`
       : '';
     const html = `<!DOCTYPE html><html><head>
       <style>
@@ -52,10 +55,10 @@ export default function BarcodePrinterPage() {
           @page { margin: 4mm; size: 58mm auto; }
           body { margin: 0; }
         }
-        body { display:flex; flex-direction:column; align-items:center; background:#fff; }
+        body { display:flex; flex-direction:column; align-items:center; background:#fff; margin:0; padding:0; }
         img { max-width: 100%; }
       </style>
-    </head><body><img src="${imgData}" />${captionHtml}</body></html>`;
+    </head><body><img src="${imgData}" />${contentHtml}${captionHtml}</body></html>`;
     const w = window.open('', '_blank', 'width=300,height=350');
     if (!w) return;
     w.document.write(html);
