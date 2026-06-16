@@ -15,7 +15,7 @@ function escapeHtml(text: string) {
 
 export default function BarcodePrinterPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [value, setValue] = useState('https://returndevice.com');
+  const [value, setValue] = useState('HB10101-1');
   const [size, setSize] = useState(200);
   const [ecl, setEcl] = useState<ErrorCorrectionLevel>('M');
   const [margin, setMargin] = useState(2);
@@ -43,11 +43,12 @@ export default function BarcodePrinterPage() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const imgData = canvas.toDataURL('image/png');
+    const contentFontSize = Math.max(14, Math.min(20, Math.round(size * 0.22)));
     const contentHtml = value
-      ? `<p style="font-family:sans-serif;font-size:12px;line-height:1.35;text-align:center;word-break:break-word;margin:8px 0 0;">${escapeHtml(value)}</p>`
+      ? `<p class="print-content">${escapeHtml(value)}</p>`
       : '';
     const captionHtml = caption
-      ? `<p style="font-family:sans-serif;font-size:13px;text-align:center;word-break:break-word;margin:6px 0 0;">${escapeHtml(caption)}</p>`
+      ? `<p class="print-caption">${escapeHtml(caption)}</p>`
       : '';
     const html = `<!DOCTYPE html><html><head>
       <style>
@@ -57,6 +58,24 @@ export default function BarcodePrinterPage() {
         }
         body { display:flex; flex-direction:column; align-items:center; background:#fff; margin:0; padding:0; }
         img { max-width: 100%; }
+        .print-content {
+          font-family: Arial, Helvetica, sans-serif;
+          font-size: ${contentFontSize}px;
+          font-weight: 700;
+          line-height: 1.25;
+          text-align: center;
+          word-break: break-word;
+          margin: 8px 0 0;
+          width: 100%;
+        }
+        .print-caption {
+          font-family: Arial, Helvetica, sans-serif;
+          font-size: 13px;
+          font-weight: 400;
+          text-align: center;
+          word-break: break-word;
+          margin: 6px 0 0;
+        }
       </style>
     </head><body><img src="${imgData}" />${contentHtml}${captionHtml}</body></html>`;
     const w = window.open('', '_blank', 'width=300,height=350');
