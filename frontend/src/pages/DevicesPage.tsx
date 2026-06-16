@@ -59,6 +59,8 @@ type InventoryTypeOption = {
   data_classification?: 'data_bearing' | 'non_data_bearing' | null;
 };
 
+const DEVICES_PAGE_DATA_CLASSIFICATION = 'non_data_bearing';
+
 function navigateToRoute(route: string) {
   if (typeof window === 'undefined') return;
   const next = route.startsWith('#') ? route : `#/${route}`;
@@ -119,7 +121,6 @@ export default function DevicesPage() {
   const [error, setError] = useState('');
 
   // Filters
-  const [dataClassificationFilter, setDataClassificationFilter] = useState('');
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -148,7 +149,7 @@ export default function DevicesPage() {
       const params = new URLSearchParams();
       params.set('page', String(page));
       params.set('per_page', String(pageSize));
-      if (dataClassificationFilter) params.set('data_classification', dataClassificationFilter);
+      params.set('data_classification', DEVICES_PAGE_DATA_CLASSIFICATION);
       if (deviceTypeFilter) params.set('device_type', deviceTypeFilter);
       if (searchTerm) params.set('search', searchTerm);
 
@@ -163,7 +164,7 @@ export default function DevicesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, dataClassificationFilter, deviceTypeFilter, searchTerm]);
+  }, [page, pageSize, deviceTypeFilter, searchTerm]);
 
   useEffect(() => {
     void loadDevices();
@@ -172,7 +173,7 @@ export default function DevicesPage() {
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [dataClassificationFilter, deviceTypeFilter, searchTerm]);
+  }, [deviceTypeFilter, searchTerm]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,20 +194,10 @@ export default function DevicesPage() {
 
   const groupedDeviceTypeOptions = useMemo(
     () => groupInventoryTypesByClassification(
-      dataClassificationFilter
-        ? deviceTypeOptions.filter((option) => option.data_classification === dataClassificationFilter)
-        : deviceTypeOptions,
+      deviceTypeOptions.filter((option) => option.data_classification === DEVICES_PAGE_DATA_CLASSIFICATION),
     ),
-    [dataClassificationFilter, deviceTypeOptions],
+    [deviceTypeOptions],
   );
-
-  useEffect(() => {
-    if (!dataClassificationFilter || !deviceTypeFilter) return;
-    const selected = deviceTypeOptions.find((option) => option.name === deviceTypeFilter);
-    if (selected && selected.data_classification !== dataClassificationFilter) {
-      setDeviceTypeFilter('');
-    }
-  }, [dataClassificationFilter, deviceTypeFilter, deviceTypeOptions]);
 
   if (loading && devices.length === 0) {
     return <PageLoader label="Loading devices…" layout="screen" />;
@@ -216,24 +207,12 @@ export default function DevicesPage() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Inventory · Overview"
-        title="Devices"
-        description="One combined view of saved summary-table rows across all orders. Filter by device type or search across order, company, serial, model, specs, drives, notes, and next step."
+        title="Non-Data Bearing Devices"
+        description="One combined view of non-data-bearing rows from saved order summary tables. Filter by device type or search across order, company, serial, model, specs, notes, and next step."
       />
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center gap-3">
-        <ThemedSelect
-          value={dataClassificationFilter}
-          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setDataClassificationFilter(e.target.value)}
-          wrapperClassName="w-auto"
-          className="h-9 min-w-[12rem] text-xs font-medium"
-          aria-label="Filter by data classification"
-        >
-          <option value="">All Classifications</option>
-          <option value="data_bearing">Data Bearing</option>
-          <option value="non_data_bearing">Non-Data Bearing</option>
-        </ThemedSelect>
-
         {/* Device Type Filter */}
         <ThemedSelect
           value={deviceTypeFilter}
@@ -361,7 +340,7 @@ export default function DevicesPage() {
                     label={
                       deviceTypeFilter || searchTerm
                         ? 'No devices match your filters. Try adjusting your search.'
-                        : 'No devices found. Devices will appear after orders with inventory data are saved.'
+                        : 'No non-data-bearing summary table rows found.'
                     }
                   />
                 </td>
