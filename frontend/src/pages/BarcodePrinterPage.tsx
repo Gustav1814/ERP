@@ -51,13 +51,39 @@ export default function BarcodePrinterPage() {
       ? `<p class="print-caption">${escapeHtml(caption)}</p>`
       : '';
     const html = `<!DOCTYPE html><html><head>
+      <meta charset="utf-8" />
+      <title>QR print</title>
       <style>
         @media print {
-          @page { margin: 4mm; size: 58mm auto; }
-          body { margin: 0; }
+          @page { margin: 4mm; size: auto; }
+          html, body { margin: 0; padding: 0; }
+          img {
+            display: block;
+            width: ${size}px !important;
+            height: ${size}px !important;
+            max-width: none !important;
+            object-fit: contain;
+          }
         }
-        body { display:flex; flex-direction:column; align-items:center; background:#fff; margin:0; padding:0; }
-        img { max-width: 100%; }
+        html, body { background: #fff; }
+        body {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          margin: 0;
+          padding: 4mm;
+        }
+        .print-wrap { width: ${size}px; }
+        img {
+          display: block;
+          width: ${size}px;
+          height: ${size}px;
+          max-width: none;
+          object-fit: contain;
+          image-rendering: pixelated;
+          image-rendering: crisp-edges;
+        }
+        .print-text { width: ${size}px; }
         .print-content {
           font-family: Arial, Helvetica, sans-serif;
           font-size: ${contentFontSize}px;
@@ -77,16 +103,40 @@ export default function BarcodePrinterPage() {
           margin: 6px 0 0;
         }
       </style>
-    </head><body><img src="${imgData}" />${contentHtml}${captionHtml}</body></html>`;
-    const w = window.open('', '_blank', 'width=300,height=350');
-    if (!w) return;
-    w.document.write(html);
-    w.document.close();
-    w.focus();
-    setTimeout(() => {
-      w.print();
-      w.close();
-    }, 400);
+    </head><body><div class="print-wrap"><img id="qr-print-image" src="${imgData}" width="${size}" height="${size}" alt="" /><div class="print-text">${contentHtml}${captionHtml}</div></div>
+    <script>
+      (function () {
+        function doPrint() {
+          window.focus();
+          window.print();
+        }
+        function printWhenReady() {
+          var img = document.getElementById('qr-print-image');
+          if (img && !img.complete) {
+            img.onload = function () { setTimeout(doPrint, 50); };
+            img.onerror = doPrint;
+            return;
+          }
+          setTimeout(doPrint, 50);
+        }
+        if (document.readyState === 'complete') {
+          printWhenReady();
+        } else {
+          window.addEventListener('load', printWhenReady);
+        }
+        window.onafterprint = function () { window.close(); };
+      })();
+    </script>
+    </body></html>`;
+    const popupHeight = size + (value ? 80 : 40) + (caption ? 40 : 0);
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const blobUrl = URL.createObjectURL(blob);
+    const w = window.open(blobUrl, '_blank', `width=${size + 48},height=${popupHeight}`);
+    if (!w) {
+      URL.revokeObjectURL(blobUrl);
+      return;
+    }
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
   };
 
   const downloadPNG = () => {
