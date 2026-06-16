@@ -1638,9 +1638,7 @@ export default function OrdersPage({
                 listingStatusOptions={marketplaceListingStatusNames}
                 listedTypeOptions={marketplaceListedTypeNames}
                 stage={marketplaceStage === 'sold' ? 'sold' : marketplaceStage === 'listed' ? 'listed' : 'processed'}
-                editableShipmentAndStatus={
-                  marketplaceStage === 'processed' && canEditMarketplaceProcessedFields
-                }
+                editableShipmentAndStatus={canEditMarketplaceProcessedFields}
                 editableListingStatus={
                   marketplaceStage === 'listed' && canEditMarketplaceProcessedFields
                 }

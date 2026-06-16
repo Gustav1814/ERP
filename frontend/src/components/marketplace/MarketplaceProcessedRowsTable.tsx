@@ -298,14 +298,17 @@ export function MarketplaceProcessedRowsTable({
   const [draftShipmentDate, setDraftShipmentDate] = useState('');
   const [draftListingStatus, setDraftListingStatus] = useState('');
   const [draftListedType, setDraftListedType] = useState('');
+  const [draftPkTeamNotes, setDraftPkTeamNotes] = useState('');
   const [savingRowKey, setSavingRowKey] = useState<string | null>(null);
   const [saveError, setSaveError] = useState('');
   const [selectedMoveToListedKeys, setSelectedMoveToListedKeys] = useState<Set<string>>(new Set());
   const [movingToListed, setMovingToListed] = useState(false);
   const saveInFlightRef = useRef(false);
-  const canEditProcessedShipment = stage === 'processed' && editableShipmentAndStatus && canEditMarketplaceFields;
-  const canEditProcessedListedType = stage === 'processed' && editableShipmentAndStatus && canEditMarketplaceFields;
-  const canMoveToListed = stage === 'processed' && editableShipmentAndStatus && canEditMarketplaceFields;
+  const canEditShipmentFields = editableShipmentAndStatus && canEditMarketplaceFields;
+  const canEditPkTeamNotes = editableShipmentAndStatus && canEditMarketplaceFields;
+  const canEditProcessedShipment = stage === 'processed' && canEditShipmentFields;
+  const canEditProcessedListedType = stage === 'processed' && canEditShipmentFields;
+  const canMoveToListed = stage === 'processed' && canEditShipmentFields;
   const canEditListingStatus =
     stage === 'listed' && editableListingStatus && canEditMarketplaceFields;
   const resolvedListingStatusOptions = useMemo(
@@ -443,29 +446,38 @@ export function MarketplaceProcessedRowsTable({
     if (!editingRow) return false;
     const currentShipment = text(editingRow.rawSummary.marketplace_shipment_id);
     const currentShipmentDate = shipmentDateValue(editingRow.rawSummary.marketplace_shipment_date);
+    const currentPkTeamNotes = text(editingRow.rawSummary.pk_team_notes);
     const currentListedType = normalizeMarketplaceListedType(
       text(editingRow.rawSummary.marketplace_listed_type),
       resolvedListedTypeOptions,
     );
     const nextShipment = draftShipmentId.trim();
     const nextShipmentDate = shipmentDateValue(draftShipmentDate);
+    const nextPkTeamNotes = draftPkTeamNotes.trim();
     const nextListedType = normalizeMarketplaceListedType(draftListedType, resolvedListedTypeOptions);
+    const shipmentChanged = nextShipment !== currentShipment || nextShipmentDate !== currentShipmentDate;
+    const notesChanged = nextPkTeamNotes !== currentPkTeamNotes;
+    if (stage !== 'processed') {
+      return shipmentChanged || notesChanged;
+    }
     return (
-      nextShipment !== currentShipment ||
-      nextShipmentDate !== currentShipmentDate ||
+      shipmentChanged ||
+      notesChanged ||
       nextListedType !== currentListedType
     );
   }, [
     draftListedType,
+    draftPkTeamNotes,
     draftShipmentDate,
     draftShipmentId,
     editingRow,
     resolvedListedTypeOptions,
+    stage,
   ]);
 
   const beginEdit = useCallback(
     (row: SortableProcessedRow) => {
-      if (!canEditProcessedShipment && !canEditProcessedListedType) return;
+      if (!canEditShipmentFields && !canEditProcessedListedType && !canEditPkTeamNotes) return;
       setSaveError('');
       setEditingRowKey(row.key);
       setDraftShipmentId(text(row.rawSummary.marketplace_shipment_id));
@@ -476,10 +488,12 @@ export function MarketplaceProcessedRowsTable({
       setDraftListedType(
         normalizeMarketplaceListedType(text(row.rawSummary.marketplace_listed_type), resolvedListedTypeOptions),
       );
+      setDraftPkTeamNotes(text(row.rawSummary.pk_team_notes));
     },
     [
+      canEditPkTeamNotes,
       canEditProcessedListedType,
-      canEditProcessedShipment,
+      canEditShipmentFields,
       resolvedListedTypeOptions,
       resolvedListingStatusOptions,
     ],
@@ -491,30 +505,38 @@ export function MarketplaceProcessedRowsTable({
     setDraftShipmentDate('');
     setDraftListingStatus('');
     setDraftListedType('');
+    setDraftPkTeamNotes('');
   }, []);
 
   const commitEdit = useCallback(async () => {
     if (!editingRow || saveInFlightRef.current) return;
-    if (!canEditProcessedShipment && !canEditProcessedListedType) return;
+    if (!canEditShipmentFields && !canEditProcessedListedType && !canEditPkTeamNotes) return;
     const currentShipment = text(editingRow.rawSummary.marketplace_shipment_id);
     const currentShipmentDate = shipmentDateValue(editingRow.rawSummary.marketplace_shipment_date);
+    const currentPkTeamNotes = text(editingRow.rawSummary.pk_team_notes);
     const currentListedType = normalizeMarketplaceListedType(
       text(editingRow.rawSummary.marketplace_listed_type),
       resolvedListedTypeOptions,
     );
     const nextShipment = draftShipmentId.trim();
     const nextShipmentDate = shipmentDateValue(draftShipmentDate) || todayIsoLocal();
+    const nextPkTeamNotes = draftPkTeamNotes.trim();
     const nextListedType = normalizeMarketplaceListedType(draftListedType, resolvedListedTypeOptions);
-    const requiresShipment = marketplaceListedTypeRequiresShipment(nextListedType);
+    const effectiveListedType =
+      stage === 'processed'
+        ? nextListedType
+        : normalizeMarketplaceListedType(text(editingRow.rawSummary.marketplace_listed_type), resolvedListedTypeOptions);
+    const requiresShipment = marketplaceListedTypeRequiresShipment(effectiveListedType);
 
     const shipmentUnchanged = nextShipment === currentShipment && nextShipmentDate === currentShipmentDate;
+    const pkTeamNotesUnchanged = nextPkTeamNotes === currentPkTeamNotes;
     const listedTypeUnchanged = nextListedType === currentListedType;
 
-    if (requiresShipment && (!nextShipment || !nextShipmentDate)) {
+    if (stage === 'processed' && requiresShipment && (!nextShipment || !nextShipmentDate)) {
       setSaveError('Shipment ID and Shipment Date are required when Marketplace Listed is FBA.');
       return;
     }
-    if (shipmentUnchanged && listedTypeUnchanged) {
+    if (shipmentUnchanged && listedTypeUnchanged && pkTeamNotesUnchanged) {
       cancelEdit();
       return;
     }
@@ -526,18 +548,14 @@ export function MarketplaceProcessedRowsTable({
       const result = await patchMarketplaceSummaryRow(Number(editingRow.order.id), {
         serial_number: text(editingRow.rawSummary.serial_number),
         order_id: text(editingRow.rawSummary.order_id),
-        ...(!listedTypeUnchanged ? { marketplace_listed_type: nextListedType } : {}),
-        ...(requiresShipment
-          ? !shipmentUnchanged
-            ? {
-                marketplace_shipment_id: nextShipment,
-                marketplace_shipment_date: nextShipmentDate,
-              }
-            : {}
-          : {
-              marketplace_shipment_id: '',
-              marketplace_shipment_date: '',
-            }),
+        ...(stage === 'processed' && !listedTypeUnchanged ? { marketplace_listed_type: nextListedType } : {}),
+        ...(!shipmentUnchanged
+          ? {
+              marketplace_shipment_id: nextShipment,
+              marketplace_shipment_date: nextShipmentDate,
+            }
+          : {}),
+        ...(!pkTeamNotesUnchanged ? { pk_team_notes: nextPkTeamNotes } : {}),
       });
       cancelEdit();
       onRowSaved?.(Number(editingRow.order.id), result.patch, result.data);
@@ -548,15 +566,18 @@ export function MarketplaceProcessedRowsTable({
       setSavingRowKey(null);
     }
   }, [
+    canEditPkTeamNotes,
     canEditProcessedListedType,
-    canEditProcessedShipment,
+    canEditShipmentFields,
     cancelEdit,
     draftListedType,
+    draftPkTeamNotes,
     draftShipmentDate,
     draftShipmentId,
     editingRow,
     onRowSaved,
     resolvedListedTypeOptions,
+    stage,
   ]);
 
   const handleEditKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -611,7 +632,8 @@ export function MarketplaceProcessedRowsTable({
 
   const showListingStatusColumn = stage === 'listed' || stage === 'sold';
   const showListedTypeColumn = stage === 'processed';
-  const canEditRow = canEditProcessedShipment || canEditProcessedListedType;
+  const canEditRow =
+    canEditShipmentFields || canEditProcessedListedType || canEditPkTeamNotes;
 
   return (
     <div className="erp-marketplace-processed-page">
@@ -625,8 +647,8 @@ export function MarketplaceProcessedRowsTable({
                 : 'Processed inventory'}
           </p>
           <p className="mt-0.5 text-xs text-muted">
-            {canEditProcessedShipment
-              ? 'Double-click Marketplace Listed, Shipment ID, or Shipment Date to edit, then click Save.'
+            {canEditRow
+              ? 'Double-click Shipment ID, Shipment Date, or PK Team Notes to edit, then click Save.'
               : canEditListingStatus
                 ? 'Click the status badge to change listing status.'
                 : stage === 'sold'
@@ -751,8 +773,6 @@ export function MarketplaceProcessedRowsTable({
                 canMoveToListed && marketplaceRowIsListed(row.rawSummary);
               const canMoveRow = canMoveToListed && marketplaceRowCanMoveToListed(row.rawSummary);
               const isMoveRowSelected = !rowMovedToListed && selectedMoveToListedKeys.has(row.key);
-              const rowShipmentDisabled = isEditingRow && !shipmentRequired;
-
               return (
                 <tr
                   key={row.key}
@@ -839,13 +859,12 @@ export function MarketplaceProcessedRowsTable({
                   <Td
                     className={cn(
                       'erp-mkt-col-shipment',
-                      canEditProcessedShipment && 'erp-mkt-editable-cell',
-                      canEditProcessedShipment && isEditingRow && !rowShipmentDisabled && 'erp-mkt-editable-cell--active',
-                      rowShipmentDisabled && 'opacity-45',
+                      canEditShipmentFields && 'erp-mkt-editable-cell',
+                      canEditShipmentFields && isEditingRow && 'erp-mkt-editable-cell--active',
                     )}
                     onDoubleClick={() => beginEdit(row)}
                   >
-                    {canEditProcessedShipment && isEditingRow && shipmentRequired ? (
+                    {canEditShipmentFields && isEditingRow ? (
                       <input
                         autoFocus
                         type="text"
@@ -864,13 +883,12 @@ export function MarketplaceProcessedRowsTable({
                   <Td
                     className={cn(
                       'erp-mkt-col-shipment-date',
-                      canEditProcessedShipment && 'erp-mkt-editable-cell',
-                      canEditProcessedShipment && isEditingRow && !rowShipmentDisabled && 'erp-mkt-editable-cell--active',
-                      rowShipmentDisabled && 'opacity-45',
+                      canEditShipmentFields && 'erp-mkt-editable-cell',
+                      canEditShipmentFields && isEditingRow && 'erp-mkt-editable-cell--active',
                     )}
                     onDoubleClick={() => beginEdit(row)}
                   >
-                    {canEditProcessedShipment && isEditingRow && shipmentRequired ? (
+                    {canEditShipmentFields && isEditingRow ? (
                       <MdyDatePicker
                         value={draftShipmentDate}
                         onChange={setDraftShipmentDate}
@@ -886,8 +904,27 @@ export function MarketplaceProcessedRowsTable({
                   <Td className="erp-mkt-col-pk-status">{cellText(marketplaceCells.pkStatus)}</Td>
                   <Td className="erp-mkt-col-date">{cellText(marketplaceCells.date)}</Td>
                   <Td className="erp-mkt-col-asin">{cellText(marketplaceCells.asin, { mono: true })}</Td>
-                  <Td className="erp-mkt-col-pk-notes">
-                    {cellText(marketplaceCells.pkTeamNotes, { clamp: true })}
+                  <Td
+                    className={cn(
+                      'erp-mkt-col-pk-notes',
+                      canEditPkTeamNotes && 'erp-mkt-editable-cell',
+                      canEditPkTeamNotes && isEditingRow && 'erp-mkt-editable-cell--active',
+                    )}
+                    onDoubleClick={() => beginEdit(row)}
+                  >
+                    {canEditPkTeamNotes && isEditingRow ? (
+                      <input
+                        type="text"
+                        className="erp-marketplace-inline-field"
+                        value={draftPkTeamNotes}
+                        onChange={(event) => setDraftPkTeamNotes(event.target.value)}
+                        onKeyDown={handleEditKeyDown}
+                        disabled={isSaving}
+                        aria-label="PK team notes"
+                      />
+                    ) : (
+                      cellText(marketplaceCells.pkTeamNotes, { clamp: true })
+                    )}
                   </Td>
                   {SUMMARY_TABLE_COLUMNS.map((column) => (
                     <Td key={column.id} className={`erp-mkt-col-${column.id}`}>

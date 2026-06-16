@@ -18,7 +18,9 @@ final class ErpLoginAccess
     }
 
     /**
-     * Accounts with pickup.access must use the Pickup app, not ERP admin login.
+     * Pickup-only accounts must use the Pickup app, not ERP admin login.
+     * If the account has pickup.access plus any additional permission(s),
+     * allow ERP login.
      * Super Admin is always allowed.
      *
      * @param  Collection<int, string>|array<int, string>  $permissionNames
@@ -33,7 +35,16 @@ final class ErpLoginAccess
             ? $permissionNames->values()->all()
             : array_values($permissionNames);
 
-        return in_array('pickup.access', $names, true);
+        if (! in_array('pickup.access', $names, true)) {
+            return false;
+        }
+
+        $extraPermissions = array_values(array_filter(
+            $names,
+            static fn (string $name): bool => $name !== 'pickup.access'
+        ));
+
+        return $extraPermissions === [];
     }
 
     public static function erpLoginDeniedMessage(): string
