@@ -61,6 +61,8 @@ const LISTED_MARKETPLACE_PK_STATUSES = new Set(
   ['FBA Listing Created', 'FBM Listing Created', 'Other Markets - listed'].map((s) => s.toLowerCase()),
 );
 
+const marketplacePkStatusCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 export function marketplacePkStatusIsListed(value: string | null | undefined): boolean {
   const normalized = normalizeMarketplacePkStatus(value).toLowerCase();
   if (!normalized) return false;
@@ -79,7 +81,7 @@ export function marketplacePkStatusSelectOptions(
   if (normalized && !set.has(normalized)) {
     options.push(normalized);
   }
-  for (const name of base) {
+  for (const name of [...base].sort((a, b) => marketplacePkStatusCollator.compare(a, b))) {
     if (!options.includes(name)) options.push(name);
   }
   return options;

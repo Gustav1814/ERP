@@ -3,6 +3,7 @@ import React, {
   forwardRef,
   isValidElement,
   useId,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -571,24 +572,67 @@ type ThemedSelectOption = {
   value: string;
   label: string;
   disabled?: boolean;
+  group?: string;
 };
 
 function parseSelectChildren(children: ReactNode): ThemedSelectOption[] {
   const options: ThemedSelectOption[] = [];
   Children.forEach(children, (child) => {
-    if (!isValidElement(child) || child.type !== 'option') return;
-    const optionProps = child.props as {
-      value?: string | number;
-      children?: ReactNode;
-      disabled?: boolean;
-    };
-    options.push({
-      value: String(optionProps.value ?? ''),
-      label: String(optionProps.children ?? optionProps.value ?? ''),
-      disabled: !!optionProps.disabled,
-    });
+    if (!isValidElement(child)) return;
+
+    if (child.type === 'option') {
+      const optionProps = child.props as {
+        value?: string | number;
+        children?: ReactNode;
+        disabled?: boolean;
+      };
+      options.push({
+        value: String(optionProps.value ?? ''),
+        label: String(optionProps.children ?? optionProps.value ?? ''),
+        disabled: !!optionProps.disabled,
+      });
+      return;
+    }
+
+    if (child.type === 'optgroup') {
+      const groupProps = child.props as {
+        label?: string;
+        children?: ReactNode;
+        disabled?: boolean;
+      };
+      Children.forEach(groupProps.children, (optionChild) => {
+        if (!isValidElement(optionChild) || optionChild.type !== 'option') return;
+        const optionProps = optionChild.props as {
+          value?: string | number;
+          children?: ReactNode;
+          disabled?: boolean;
+        };
+        options.push({
+          value: String(optionProps.value ?? ''),
+          label: String(optionProps.children ?? optionProps.value ?? ''),
+          disabled: !!groupProps.disabled || !!optionProps.disabled,
+          group: String(groupProps.label ?? ''),
+        });
+      });
+    }
   });
   return options;
+}
+
+function sortSelectOptions(options: ThemedSelectOption[]): ThemedSelectOption[] {
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const placeholders = options.filter((option) => option.value === '');
+  const rest = options.filter((option) => option.value !== '');
+
+  return [
+    ...placeholders,
+    ...rest.sort(
+      (a, b) =>
+        collator.compare(a.group ?? '', b.group ?? '') ||
+        collator.compare(a.label, b.label) ||
+        collator.compare(a.value, b.value),
+    ),
+  ];
 }
 
 /** Themed dropdown (portal menu) — matches ERP light/dark surfaces, not the OS select list. */
@@ -624,7 +668,10 @@ export const ThemedSelect = forwardRef<
 ) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const options = parseSelectChildren(children);
+  const typeaheadRef = useRef('');
+  const typeaheadTimerRef = useRef<number | null>(null);
+  const optionRefs = useRef(new Map<string, HTMLButtonElement>());
+  const options = useMemo(() => sortSelectOptions(parseSelectChildren(children)), [children]);
   const controlledValue = value != null ? String(value) : undefined;
   const [uncontrolledValue, setUncontrolledValue] = useState(
     () => String(defaultValue ?? options.find((o) => o.value)?.value ?? ''),
@@ -633,13 +680,58 @@ export const ThemedSelect = forwardRef<
   const selected = options.find((o) => o.value === currentValue);
   const displayLabel = selected?.label ?? (currentValue ? currentValue : placeholder);
 
-  const setValue = (next: string) => {
+  const setValue = (next: string, closeAfterSelect = true) => {
     if (controlledValue === undefined) setUncontrolledValue(next);
     onChange?.({
       target: { value: next, name },
       currentTarget: { value: next, name },
     } as React.ChangeEvent<HTMLSelectElement>);
-    setOpen(false);
+    if (closeAfterSelect) setOpen(false);
+  };
+
+  const selectByPrefix = (prefix: string) => {
+    const needle = prefix.trim().toLowerCase();
+    if (!needle) return false;
+    const searchable = options.filter((option) => !option.disabled && option.value !== '');
+    const startIndex = Math.max(0, searchable.findIndex((option) => option.value === currentValue) + 1);
+    const ordered = [...searchable.slice(startIndex), ...searchable.slice(0, startIndex)];
+    const match = ordered.find((option) => option.label.trim().toLowerCase().startsWith(needle));
+    if (!match) return false;
+    setValue(match.value, false);
+    window.requestAnimationFrame(() => {
+      optionRefs.current.get(match.value)?.scrollIntoView({ block: 'nearest' });
+    });
+    return true;
+  };
+
+  const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!disabled) setOpen(true);
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      setOpen(false);
+      return;
+    }
+
+    if (event.key.length !== 1 || event.altKey || event.ctrlKey || event.metaKey) return;
+
+    typeaheadRef.current += event.key;
+    if (typeaheadTimerRef.current !== null) {
+      window.clearTimeout(typeaheadTimerRef.current);
+    }
+    typeaheadTimerRef.current = window.setTimeout(() => {
+      typeaheadRef.current = '';
+      typeaheadTimerRef.current = null;
+    }, 800);
+
+    if (!selectByPrefix(typeaheadRef.current)) {
+      typeaheadRef.current = event.key;
+      selectByPrefix(typeaheadRef.current);
+    }
+    event.preventDefault();
   };
 
   const mergeRef = (node: HTMLButtonElement | null) => {
@@ -677,6 +769,7 @@ export const ThemedSelect = forwardRef<
         onClick={() => {
           if (!disabled) setOpen((prev) => !prev);
         }}
+        onKeyDown={handleTriggerKeyDown}
       >
         <span className="min-w-0 truncate text-left">{displayLabel}</span>
         <ChevronDown
@@ -695,24 +788,36 @@ export const ThemedSelect = forwardRef<
         aria-label={ariaLabel ?? 'Select option'}
         onClose={() => setOpen(false)}
       >
-        {options.map((option) => {
+        {options.map((option, index) => {
           const isSelected = option.value === currentValue;
+          const previous = options[index - 1];
+          const showGroup = option.group && previous?.group !== option.group;
           return (
-            <button
-              key={`${option.value}-${option.label}`}
-              type="button"
-              role="option"
-              aria-selected={isSelected}
-              data-selected={isSelected ? 'true' : undefined}
-              disabled={option.disabled}
-              className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-              onClick={() => {
-                if (!option.disabled) setValue(option.value);
-              }}
-            >
-              <span className="min-w-0 truncate">{option.label}</span>
-              {isSelected ? <Check className="h-4 w-4 shrink-0 text-accent" aria-hidden /> : null}
-            </button>
+            <React.Fragment key={`${option.group ?? ''}-${option.value}-${option.label}`}>
+              {showGroup ? (
+                <div className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
+                  {option.group}
+                </div>
+              ) : null}
+              <button
+                ref={(node) => {
+                  if (node) optionRefs.current.set(option.value, node);
+                  else optionRefs.current.delete(option.value);
+                }}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                data-selected={isSelected ? 'true' : undefined}
+                disabled={option.disabled}
+                className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+                onClick={() => {
+                  if (!option.disabled) setValue(option.value);
+                }}
+              >
+                <span className="min-w-0 truncate">{option.label}</span>
+                {isSelected ? <Check className="h-4 w-4 shrink-0 text-accent" aria-hidden /> : null}
+              </button>
+            </React.Fragment>
           );
         })}
       </FloatingPortalMenu>

@@ -301,6 +301,12 @@ const DEFAULT_NEXT_STEP_OPTIONS = [
   'Pending Support',
 ];
 
+const textValueCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+function sortTextValues(values: string[]): string[] {
+  return [...values].sort((a, b) => textValueCollator.compare(a, b));
+}
+
 function uniqueNonEmptyValues(values: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -345,7 +351,7 @@ function SearchableDeviceTypeSelect({
   const typeaheadClearRef = useRef<number | null>(null);
   const selectedValue = String(value ?? '').trim();
   const mergedOptions = useMemo(
-    () => uniqueNonEmptyValues([selectedValue, ...options]),
+    () => sortTextValues(uniqueNonEmptyValues([selectedValue, ...options])),
     [options, selectedValue],
   );
   const optionRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -535,7 +541,7 @@ function NextStepMultiSelect({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [menuRect, setMenuRect] = useState<{ left: number; top: number; width: number } | null>(null);
   const selected = parseNextStepValues(value);
-  const mergedOptions = uniqueNonEmptyValues([...options, ...selected]);
+  const mergedOptions = sortTextValues(uniqueNonEmptyValues([...options, ...selected]));
   const selectedLookup = new Set(selected.map((item) => item.toLowerCase()));
 
   useEffect(() => {

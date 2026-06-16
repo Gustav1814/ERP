@@ -163,7 +163,10 @@ function OptionDropdown({
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const normalized = normalizeMarketplaceListingStatus(value, options) || normalizeMarketplaceListedType(value, options);
-  const menuOptions = allowEmpty ? ['', ...options.filter(Boolean)] : options.filter(Boolean);
+  const sortedOptions = [...options.filter(Boolean)].sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
+  );
+  const menuOptions = allowEmpty ? ['', ...sortedOptions] : sortedOptions;
   const estimatedHeight = Math.min(320, Math.max(130, menuOptions.length * 40 + 12));
   const sold = normalized.toLowerCase() === 'sold';
 
