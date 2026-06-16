@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isInboundSidebarNavId } from '@/src/lib/inboundNav';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, GitMerge, Key,
-  LayoutDashboard, ListOrdered, ScrollText, Settings, Shield, Store, Users, Warehouse, Workflow, X,
+  LayoutDashboard, ListOrdered, Monitor, ScrollText, Settings, Shield, Store, Users, Warehouse, Workflow, X,
 } from 'lucide-react';
 
 const iconMap = {
@@ -10,6 +10,7 @@ const iconMap = {
   reporting: BarChart3,
   companies: Building2,
   orders: ListOrdered,
+  devices: Monitor,
   marketplace: Store,
   serialization: Warehouse,
   'inbound-asset-processing': Warehouse,

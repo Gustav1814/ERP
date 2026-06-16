@@ -45,6 +45,7 @@ import {
 import { navItems } from './data/chartData';
 import CompaniesPage from './pages/CompaniesPage';
 import OrdersPage from './pages/OrdersPage';
+import DevicesPage from './pages/DevicesPage';
 import MarketplacePage from './pages/MarketplacePage';
 import SerializationPage from './pages/SerializationPage';
 import InhouseServicesPage from './pages/InhouseServicesPage';
@@ -137,6 +138,7 @@ function resolveActiveNavFromRoute(route) {
     'dashboard',
     'companies',
     'orders',
+    'devices',
     'reporting',
     'marketplace',
     'serialization',
@@ -212,6 +214,9 @@ function userCanAccessRoute(route, permissions) {
     return permissions.includes('companies.view');
   }
   if (section === 'orders') {
+    return permissions.includes('orders.view');
+  }
+  if (section === 'devices') {
     return permissions.includes('orders.view');
   }
   if (section === 'reporting') {
@@ -851,6 +856,8 @@ export default function App() {
         const showDelete = hashRoute === 'orders/?del' || hashRoute.startsWith('orders/?del');
         return <OrdersPage showDeleteColumn={showDelete} />;
       }
+      case 'devices':
+        return <DevicesPage />;
       case 'marketplace':
       case 'marketplace-pending-processing':
       case 'marketplace-processed':

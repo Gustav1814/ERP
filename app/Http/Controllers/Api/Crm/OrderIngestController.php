@@ -19,6 +19,7 @@ use App\Services\Crm\OrderCertificateService;
 use App\Services\Crm\OrderPickupPhotoService;
 use App\Services\Crm\OrderSummaryPhotoService;
 use App\Services\Crm\PickupBySyncService;
+use App\Services\Crm\DeviceSyncService;
 use App\Support\MarketplaceListedType;
 use App\Support\MarketplaceListingStatus;
 use App\Support\MarketplacePkStatus;
@@ -1477,6 +1478,14 @@ class OrderIngestController extends Controller
                 }
             }
         });
+
+        // Sync devices to the relational devices table
+        try {
+            DeviceSyncService::syncFromOrder($order->fresh());
+        } catch (\Throwable $e) {
+            // Non-blocking: device sync failure should not break the order save
+            report($e);
+        }
 
         return response()->json([
             'status' => 'ok',

@@ -9,11 +9,17 @@ use Illuminate\Validation\Rule;
 
 class InventoryTypeController extends Controller
 {
+    private const DATA_CLASSIFICATIONS = ['data_bearing', 'non_data_bearing'];
+
     public function index()
     {
         return response()->json([
             'status' => 'ok',
-            'data' => InventoryType::query()->orderBy('sort_order')->orderBy('name')->get(),
+            'data' => InventoryType::query()
+                ->orderByRaw("case when data_classification = 'data_bearing' then 0 else 1 end")
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(),
         ]);
     }
 
@@ -21,6 +27,7 @@ class InventoryTypeController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120', Rule::unique('inventory_types', 'name')->whereNull('deleted_at')],
+            'data_classification' => ['nullable', 'string', Rule::in(self::DATA_CLASSIFICATIONS)],
             'default_weight_lbs' => ['nullable', 'numeric', 'min:0'],
             'default_length' => ['nullable', 'numeric', 'min:0'],
             'default_width' => ['nullable', 'numeric', 'min:0'],
@@ -30,6 +37,7 @@ class InventoryTypeController extends Controller
 
         $type = InventoryType::query()->create([
             'name' => trim((string) $data['name']),
+            'data_classification' => $data['data_classification'] ?? 'data_bearing',
             'default_weight_lbs' => $data['default_weight_lbs'] ?? null,
             'default_length' => $data['default_length'] ?? null,
             'default_width' => $data['default_width'] ?? null,
@@ -49,6 +57,7 @@ class InventoryTypeController extends Controller
                 'max:120',
                 Rule::unique('inventory_types', 'name')->whereNull('deleted_at')->ignore($inventoryType->id),
             ],
+            'data_classification' => ['nullable', 'string', Rule::in(self::DATA_CLASSIFICATIONS)],
             'default_weight_lbs' => ['nullable', 'numeric', 'min:0'],
             'default_length' => ['nullable', 'numeric', 'min:0'],
             'default_width' => ['nullable', 'numeric', 'min:0'],
@@ -58,6 +67,7 @@ class InventoryTypeController extends Controller
 
         $inventoryType->update([
             'name' => trim((string) $data['name']),
+            'data_classification' => $data['data_classification'] ?? $inventoryType->data_classification ?? 'data_bearing',
             'default_weight_lbs' => $data['default_weight_lbs'] ?? null,
             'default_length' => $data['default_length'] ?? null,
             'default_width' => $data['default_width'] ?? null,
@@ -75,4 +85,3 @@ class InventoryTypeController extends Controller
         return response()->json(['status' => 'ok']);
     }
 }
-

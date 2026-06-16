@@ -3248,7 +3248,6 @@ export function OrderInventoryDetailPanel({
       ? ((json as { data: unknown[] }).data as Record<string, unknown>[])
           .map((item) => String(item?.name ?? '').trim())
           .filter((name: string) => name !== '')
-          .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
       : [];
     if (options.length > 0) {
       setDeviceTypeOptions(options);

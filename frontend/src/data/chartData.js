@@ -3,6 +3,7 @@ export const navItems = [
   { id: 'reporting', label: 'Dynamic Reporting', requireAnyPermission: ['reporting.view', 'reporting.edit'] },
   { id: 'companies', label: 'Companies', requireAnyPermission: ['companies.view'] },
   { id: 'orders', label: 'Orders', requireAnyPermission: ['orders.view'] },
+  { id: 'devices', label: 'Devices', requireAnyPermission: ['orders.view'] },
   {
     id: 'marketplace',
     label: 'Marketplace',

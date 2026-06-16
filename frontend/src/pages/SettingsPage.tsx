@@ -9,6 +9,8 @@ import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
 
+type InventoryDataClassification = 'data_bearing' | 'non_data_bearing';
+
 type ServiceItem = {
   id: number;
   name: string;
@@ -18,12 +20,30 @@ type ServiceItem = {
 type InventoryTypeItem = {
   id: number;
   name: string;
+  data_classification?: InventoryDataClassification | null;
   default_weight_lbs: number | null;
   default_length: number | null;
   default_width: number | null;
   default_height: number | null;
   sort_order: number;
 };
+
+const INVENTORY_DATA_CLASSIFICATION_OPTIONS: {
+  value: InventoryDataClassification;
+  label: string;
+  tone: 'emerald' | 'cyan';
+}[] = [
+  { value: 'data_bearing', label: 'Data Bearing', tone: 'emerald' },
+  { value: 'non_data_bearing', label: 'Non-Data Bearing', tone: 'cyan' },
+];
+
+function inventoryDataClassificationLabel(value: string | null | undefined): string {
+  return INVENTORY_DATA_CLASSIFICATION_OPTIONS.find((option) => option.value === value)?.label ?? 'Non-Data Bearing';
+}
+
+function inventoryDataClassificationTone(value: string | null | undefined): 'emerald' | 'cyan' {
+  return INVENTORY_DATA_CLASSIFICATION_OPTIONS.find((option) => option.value === value)?.tone ?? 'cyan';
+}
 
 type PickupByItem = {
   id: number;
@@ -132,6 +152,7 @@ export default function SettingsPage({
   const [inventoryModalOpen, setInventoryModalOpen] = useState(false);
   const [inventoryEditing, setInventoryEditing] = useState<InventoryTypeItem | null>(null);
   const [inventoryName, setInventoryName] = useState('');
+  const [inventoryDataClassification, setInventoryDataClassification] = useState<InventoryDataClassification>('data_bearing');
   const [inventoryWeight, setInventoryWeight] = useState('');
   const [inventoryLength, setInventoryLength] = useState('');
   const [inventoryWidth, setInventoryWidth] = useState('');
@@ -406,6 +427,7 @@ export default function SettingsPage({
   const openInventoryCreateModal = () => {
     setInventoryEditing(null);
     setInventoryName('');
+    setInventoryDataClassification('data_bearing');
     setInventoryWeight('');
     setInventoryLength('');
     setInventoryWidth('');
@@ -416,6 +438,7 @@ export default function SettingsPage({
   const openInventoryEditModal = (item: InventoryTypeItem) => {
     setInventoryEditing(item);
     setInventoryName(item.name);
+    setInventoryDataClassification(item.data_classification === 'data_bearing' ? 'data_bearing' : 'non_data_bearing');
     setInventoryWeight(item.default_weight_lbs == null ? '' : String(item.default_weight_lbs));
     setInventoryLength(item.default_length == null ? '' : String(item.default_length));
     setInventoryWidth(item.default_width == null ? '' : String(item.default_width));
@@ -427,6 +450,7 @@ export default function SettingsPage({
     setInventoryModalOpen(false);
     setInventoryEditing(null);
     setInventoryName('');
+    setInventoryDataClassification('data_bearing');
     setInventoryWeight('');
     setInventoryLength('');
     setInventoryWidth('');
@@ -850,6 +874,7 @@ export default function SettingsPage({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name,
+          data_classification: inventoryDataClassification,
           default_weight_lbs: isDimensionsType ? null : weight === '' ? null : Number(weight),
           default_length: length === '' ? null : Number(length),
           default_width: width === '' ? null : Number(width),
@@ -1314,15 +1339,22 @@ export default function SettingsPage({
                     className="flex items-center justify-between rounded-xl border border-divider px-3 py-2"
                   >
                     <div className="text-sm text-fg">
-                      {item.name}
-                      {item.name.toLowerCase() !== 'dimensions' && item.default_weight_lbs != null
-                        ? ` · ${item.default_weight_lbs} lbs`
-                        : ''}
-                      {item.default_length != null &&
-                      item.default_width != null &&
-                      item.default_height != null
-                        ? ` · ${item.default_length} x ${item.default_width} x ${item.default_height}`
-                        : ''}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{item.name}</span>
+                        <Pill tone={inventoryDataClassificationTone(item.data_classification)} nowrap>
+                          {inventoryDataClassificationLabel(item.data_classification)}
+                        </Pill>
+                      </div>
+                      <div className="mt-1 text-xs text-muted">
+                        {item.name.toLowerCase() !== 'dimensions' && item.default_weight_lbs != null
+                          ? `${item.default_weight_lbs} lbs`
+                          : ''}
+                        {item.default_length != null &&
+                        item.default_width != null &&
+                        item.default_height != null
+                          ? `${item.name.toLowerCase() !== 'dimensions' && item.default_weight_lbs != null ? ' · ' : ''}${item.default_length} x ${item.default_width} x ${item.default_height}`
+                          : ''}
+                      </div>
                     </div>
                     <div className="flex items-center gap-3">
                       <button
@@ -1691,6 +1723,20 @@ export default function SettingsPage({
                 placeholder="e.g. Laptop"
                 className="input-surface mt-1 w-full"
               />
+            </div>
+            <div>
+              <label className="label-mono">Data Classification</label>
+              <select
+                value={inventoryDataClassification}
+                onChange={(e) => setInventoryDataClassification(e.target.value as InventoryDataClassification)}
+                className="input-surface mt-1 w-full"
+              >
+                {INVENTORY_DATA_CLASSIFICATION_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </div>
             {inventoryName.trim().toLowerCase() !== 'dimensions' ? (
               <div>

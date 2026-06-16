@@ -17,6 +17,7 @@ type SummaryTableScrollShellProps = {
   lockScrollPosition?: boolean;
   /** Scroll position to pin while `lockScrollPosition` is active (from parent, captured before edit). */
   pinnedScroll?: { left: number; top: number } | null;
+  horizontalScrollbarPosition?: 'none' | 'top' | 'bottom' | 'both';
   'aria-label'?: string;
 };
 
@@ -53,11 +54,14 @@ export function SummaryTableScrollShell({
   horizontalScrollRef,
   lockScrollPosition = false,
   pinnedScroll = null,
+  horizontalScrollbarPosition = 'bottom',
   'aria-label': ariaLabel = 'Summary table',
 }: SummaryTableScrollShellProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const hBarRef = useRef<HTMLDivElement | null>(null);
-  const hInnerRef = useRef<HTMLDivElement | null>(null);
+  const topHBarRef = useRef<HTMLDivElement | null>(null);
+  const bottomHBarRef = useRef<HTMLDivElement | null>(null);
+  const topHInnerRef = useRef<HTMLDivElement | null>(null);
+  const bottomHInnerRef = useRef<HTMLDivElement | null>(null);
   const syncingRef = useRef(false);
   const lockedScrollRef = useRef({ left: 0, top: 0 });
   const lockScrollPositionRef = useRef(lockScrollPosition);
@@ -87,46 +91,52 @@ export function SummaryTableScrollShell({
   const applyLockedScroll = useCallback(() => {
     if (!lockScrollPositionRef.current) return;
     const viewport = viewportRef.current;
-    const bar = hBarRef.current;
     if (!viewport) return;
     const { left, top } = lockedScrollRef.current;
-    restoreViewportScroll(viewport, bar, left, top);
+    restoreViewportScroll(viewport, topHBarRef.current, left, top);
+    restoreViewportScroll(viewport, bottomHBarRef.current, left, top);
   }, []);
 
   const syncMetrics = useCallback(() => {
     const viewport = viewportRef.current;
-    const inner = hInnerRef.current;
-    const bar = hBarRef.current;
-    if (!viewport || !inner || !bar) return;
+    const bars = [topHBarRef.current, bottomHBarRef.current].filter(Boolean) as HTMLElement[];
+    const inners = [topHInnerRef.current, bottomHInnerRef.current].filter(Boolean) as HTMLElement[];
+    if (!viewport || bars.length === 0 || inners.length === 0) return;
 
     const tableWidth = measureTableWidth(viewport);
-    inner.style.width = `${Math.max(tableWidth, 1)}px`;
-    inner.style.height = '1px';
+    for (const inner of inners) {
+      inner.style.width = `${Math.max(tableWidth, 1)}px`;
+      inner.style.height = '1px';
+    }
 
-    const hasOverflow = tableWidth > bar.clientWidth + 2;
-    bar.classList.toggle('is-hidden', !hasOverflow);
-    bar.setAttribute('aria-hidden', hasOverflow ? 'false' : 'true');
+    const hasOverflow = tableWidth > viewport.clientWidth + 2;
+    for (const bar of bars) {
+      bar.classList.toggle('is-hidden', !hasOverflow);
+      bar.setAttribute('aria-hidden', hasOverflow ? 'false' : 'true');
+    }
 
     if (!lockScrollPositionRef.current) {
-      restoreViewportScroll(viewport, bar, viewport.scrollLeft, viewport.scrollTop);
+      restoreViewportScroll(viewport, topHBarRef.current, viewport.scrollLeft, viewport.scrollTop);
+      restoreViewportScroll(viewport, bottomHBarRef.current, viewport.scrollLeft, viewport.scrollTop);
     }
   }, []);
 
   const syncBarFromViewport = useCallback(() => {
     const viewport = viewportRef.current;
-    const bar = hBarRef.current;
-    if (!viewport || !bar || syncingRef.current) return;
+    if (!viewport || syncingRef.current) return;
     syncingRef.current = true;
-    bar.scrollLeft = viewport.scrollLeft;
+    if (topHBarRef.current) topHBarRef.current.scrollLeft = viewport.scrollLeft;
+    if (bottomHBarRef.current) bottomHBarRef.current.scrollLeft = viewport.scrollLeft;
     syncingRef.current = false;
   }, []);
 
-  const syncViewportFromBar = useCallback(() => {
+  const syncViewportFromBar = useCallback((source: HTMLDivElement | null) => {
     const viewport = viewportRef.current;
-    const bar = hBarRef.current;
-    if (!viewport || !bar || syncingRef.current) return;
+    if (!viewport || !source || syncingRef.current) return;
     syncingRef.current = true;
-    viewport.scrollLeft = bar.scrollLeft;
+    viewport.scrollLeft = source.scrollLeft;
+    if (topHBarRef.current && topHBarRef.current !== source) topHBarRef.current.scrollLeft = source.scrollLeft;
+    if (bottomHBarRef.current && bottomHBarRef.current !== source) bottomHBarRef.current.scrollLeft = source.scrollLeft;
     syncingRef.current = false;
   }, []);
 
@@ -215,9 +225,31 @@ export function SummaryTableScrollShell({
     return () => shell.removeEventListener('wheel', onWheel, { capture: true });
   }, [syncBarFromViewport]);
 
+  const renderHorizontalBar = (position: 'top' | 'bottom') => {
+    const ref = position === 'top' ? topHBarRef : bottomHBarRef;
+    const innerRef = position === 'top' ? topHInnerRef : bottomHInnerRef;
+
+    return (
+      <div
+        ref={ref}
+        className={cn('erp-summary-table-scroll-x', position === 'top' && 'erp-summary-table-scroll-x--top')}
+        onScroll={() => syncViewportFromBar(ref.current)}
+        aria-label="Scroll table horizontally"
+        role="scrollbar"
+        aria-orientation="horizontal"
+      >
+        <div ref={innerRef} className="erp-summary-table-scroll-x-inner" />
+      </div>
+    );
+  };
+
+  const showTopBar = horizontalScrollbarPosition === 'top' || horizontalScrollbarPosition === 'both';
+  const showBottomBar = horizontalScrollbarPosition === 'bottom' || horizontalScrollbarPosition === 'both';
+
   return (
     <div className={cn('erp-summary-table-scroll-host', className)}>
       <div className="erp-summary-table-scroll erp-summary-table-scroll-shell">
+        {showTopBar ? renderHorizontalBar('top') : null}
         <div
           ref={setViewportRef}
           role="region"
@@ -226,16 +258,7 @@ export function SummaryTableScrollShell({
         >
           <div className="erp-summary-table-scroll-table-wrap">{children}</div>
         </div>
-        <div
-          ref={hBarRef}
-          className="erp-summary-table-scroll-x"
-          onScroll={syncViewportFromBar}
-          aria-label="Scroll table horizontally"
-          role="scrollbar"
-          aria-orientation="horizontal"
-        >
-          <div ref={hInnerRef} className="erp-summary-table-scroll-x-inner" />
-        </div>
+        {showBottomBar ? renderHorizontalBar('bottom') : null}
       </div>
     </div>
   );

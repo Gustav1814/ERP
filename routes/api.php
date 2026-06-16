@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\AuthMeController;
 use App\Http\Controllers\Api\AuthPasswordController;
 use App\Http\Controllers\Api\Crm\AccountManagerController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
+use App\Http\Controllers\Api\Crm\DeviceController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
 use App\Http\Controllers\Api\Crm\IndustryTypeController;
 use App\Http\Controllers\Api\Crm\IntakeController;
@@ -66,6 +67,11 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/intake/pending/{id}', [IntakeController::class, 'show']);
         Route::post('/intake/pending/{id}/discard', [IntakeController::class, 'discard']);
         Route::post('/import/commit', [ImportCommitController::class, 'store']);
+    });
+
+    // Devices (flat summary view)
+    Route::middleware('permission:orders.view,sanctum')->group(function () {
+        Route::get('/devices', [DeviceController::class, 'index']);
     });
 
     // Companies

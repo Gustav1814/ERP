@@ -12,6 +12,7 @@ class InventoryType extends Model
 
     protected $fillable = [
         'name',
+        'data_classification',
         'default_weight_lbs',
         'default_length',
         'default_width',
@@ -26,4 +27,3 @@ class InventoryType extends Model
         'default_height' => 'float',
     ];
 }
-
