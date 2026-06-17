@@ -31,6 +31,7 @@ export type MarketplaceSummaryRowPatchBody = {
   move_to_processed?: boolean;
   move_to_listed?: boolean;
   push_to_marketplace?: boolean;
+  mark_pulled?: boolean;
 };
 
 export async function patchMarketplaceSummaryRow(

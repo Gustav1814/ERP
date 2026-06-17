@@ -13,7 +13,7 @@ import {
   User2,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
-import { fetchJson, fetchWithFallback } from '@/src/lib/api';
+import { fetchJson, fetchWithFallback, extractApiErrorMessage } from '@/src/lib/api';
 import { applyAccountManagerToCompany, accountManagerFromOrderPayload } from '@/src/lib/companyAccountManager';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
@@ -33,6 +33,7 @@ import {
 } from '@/src/lib/orderInventoryVolume';
 import { enrichOrderSavedPatch, mergeOrderSavedPatch } from '@/src/lib/orderSavedPatchMerge';
 import { readStoredPermissions } from '@/src/lib/erpPermissions';
+import { normalizeCountryCode } from '@/src/lib/countryCode';
 
 /** Pickup row in forms; `id` must be sent on save so the API updates existing rows (orders reference those ids). */
 type PickupAddressFormRow = {
@@ -2089,28 +2090,6 @@ function toNullableString(value: string) {
 function toNullableEmail(value: string) {
   const trimmed = (value || '').trim();
   return trimmed === '' ? null : trimmed;
-}
-
-function normalizeCountryCode(value: string) {
-  const trimmed = (value || '').trim();
-  if (!trimmed) return 'US';
-  return trimmed.toUpperCase().slice(0, 2);
-}
-
-function extractApiErrorMessage(errorData: any, fallback: string) {
-  const message = typeof errorData?.message === 'string' ? errorData.message : '';
-  const errors = errorData?.errors && typeof errorData.errors === 'object' ? errorData.errors : null;
-  if (!errors) {
-    return message || fallback;
-  }
-  const firstFieldErrors = Object.values(errors).find((value) => Array.isArray(value) && value.length > 0) as
-    | string[]
-    | undefined;
-  const firstDetail = firstFieldErrors?.[0];
-  if (typeof firstDetail === 'string' && firstDetail.trim()) {
-    return firstDetail;
-  }
-  return message || fallback;
 }
 
 function getCompanyUsersForSelection(company: Company) {

@@ -20,6 +20,7 @@ import type { MarketplaceInventoryRow } from '@/src/lib/marketplaceProcessedRows
 import {
   marketplaceRowCanMoveToListed,
   marketplaceRowIsListed,
+  marketplaceRowIsPulled,
 } from '@/src/lib/marketplaceProcessedRows';
 import { patchMarketplaceSummaryRow } from '@/src/lib/marketplaceSummaryRowApi';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
@@ -306,12 +307,14 @@ export function MarketplaceProcessedRowsTable({
   const [saveError, setSaveError] = useState('');
   const [selectedMoveToListedKeys, setSelectedMoveToListedKeys] = useState<Set<string>>(new Set());
   const [movingToListed, setMovingToListed] = useState(false);
+  const [pullingRowKey, setPullingRowKey] = useState<string | null>(null);
   const saveInFlightRef = useRef(false);
   const canEditShipmentFields = editableShipmentAndStatus && canEditMarketplaceFields;
   const canEditPkTeamNotes = editableShipmentAndStatus && canEditMarketplaceFields;
   const canEditProcessedShipment = stage === 'processed' && canEditShipmentFields;
   const canEditProcessedListedType = stage === 'processed' && canEditShipmentFields;
   const canMoveToListed = stage === 'processed' && canEditShipmentFields;
+  const showPullColumn = stage === 'processed' && canEditMarketplaceFields;
   const canEditListingStatus =
     stage === 'listed' && editableListingStatus && canEditMarketplaceFields;
   const resolvedListingStatusOptions = useMemo(
@@ -435,6 +438,29 @@ export function MarketplaceProcessedRowsTable({
     onRowSaved,
     selectedMoveToListedKeys,
   ]);
+
+  const pullRow = useCallback(
+    async (row: SortableProcessedRow) => {
+      if (!showPullColumn || marketplaceRowIsPulled(row.rawSummary)) return;
+      setPullingRowKey(row.key);
+      setSaveError('');
+      try {
+        const result = await patchMarketplaceSummaryRow(Number(row.order.id), {
+          serial_number: text(row.rawSummary.serial_number),
+          order_id: text(row.rawSummary.order_id),
+          mark_pulled: true,
+        });
+        onRowSaved?.(Number(row.order.id), result.patch, result.data);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to mark row as pulled.';
+        setSaveError(message);
+        window.alert(message);
+      } finally {
+        setPullingRowKey(null);
+      }
+    },
+    [onRowSaved, showPullColumn],
+  );
 
   const handleSort = (columnId: SummaryColumnId, shiftKey: boolean) => {
     setSortStack((prev) => nextSummarySortStack(prev, columnId, shiftKey));
@@ -710,6 +736,7 @@ export function MarketplaceProcessedRowsTable({
         <table className="table-sticky-head erp-marketplace-summary-table erp-marketplace-processed-table min-w-[3200px] w-full border-separate border-spacing-0 text-[14px]">
           <thead>
             <tr>
+              {showPullColumn ? <Th className="erp-mkt-col-pull">Pull</Th> : null}
               {canMoveToListed ? (
                 <Th className="erp-mkt-col-select min-w-[3.5rem]">
                   <input
@@ -776,16 +803,41 @@ export function MarketplaceProcessedRowsTable({
                 canMoveToListed && marketplaceRowIsListed(row.rawSummary);
               const canMoveRow = canMoveToListed && marketplaceRowCanMoveToListed(row.rawSummary);
               const isMoveRowSelected = !rowMovedToListed && selectedMoveToListedKeys.has(row.key);
+              const rowPulled = marketplaceRowIsPulled(row.rawSummary);
+              const isPulling = pullingRowKey === row.key;
               return (
                 <tr
                   key={row.key}
                   className={cn(
                     'transition-colors',
                     isSaving && 'opacity-70',
-                    canEditRow && !rowMovedToListed && 'hover:bg-subtle/50',
+                    rowPulled && 'erp-summary-row--pulled',
+                    canEditRow && !rowMovedToListed && !rowPulled && 'hover:bg-subtle/50',
                     rowMovedToListed && 'erp-summary-row--moved-processed',
                   )}
                 >
+                  {showPullColumn ? (
+                    <Td
+                      className="erp-mkt-col-pull"
+                      onClick={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                    >
+                      {rowPulled ? (
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                          pulled
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-secondary px-2 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                          onClick={() => void pullRow(row)}
+                          disabled={isPulling || Boolean(savingRowKey)}
+                        >
+                          {isPulling ? 'Pulling…' : 'Pull'}
+                        </button>
+                      )}
+                    </Td>
+                  ) : null}
                   {canMoveToListed ? (
                     <Td
                       className="erp-mkt-col-select min-w-[3.5rem]"

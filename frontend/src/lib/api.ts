@@ -169,7 +169,7 @@ export async function fetchWithFallback(path: string, init?: RequestInit) {
       }
       continue;
     }
-    if (res.status !== 404) return res;
+    if (res.status !== 404 && res.status !== 405) return res;
   }
 
   return lastRes ?? new Response(null, { status: 500, statusText: 'No API candidate responded' });
@@ -322,6 +322,10 @@ function withAuthHeader(init?: RequestInit): RequestInit {
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
+  }
+
+  if (!headers['Accept'] && !headers['accept']) {
+    headers['Accept'] = 'application/json';
   }
 
   return {

@@ -25,6 +25,7 @@ use App\Support\MarketplaceListingStatus;
 use App\Support\MarketplacePkStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
@@ -49,6 +50,7 @@ class OrderIngestController extends Controller
         'marketplace_listing_status',
         'marketplace_listed_at',
         'marketplace_listed_type',
+        'pulled',
     ];
 
     public function __construct(
@@ -203,6 +205,7 @@ class OrderIngestController extends Controller
             'move_to_processed' => ['nullable', 'boolean'],
             'move_to_listed' => ['nullable', 'boolean'],
             'push_to_marketplace' => ['nullable', 'boolean'],
+            'mark_pulled' => ['nullable', 'boolean'],
         ]);
 
         $serial = strtolower(trim((string) ($data['serial_number'] ?? '')));
@@ -217,6 +220,7 @@ class OrderIngestController extends Controller
         $pushToMarketplace = ! empty($data['push_to_marketplace']);
         $moveToProcessed = ! empty($data['move_to_processed']);
         $moveToListed = ! empty($data['move_to_listed']);
+        $markPulled = ! empty($data['mark_pulled']);
 
         $pkStatus = array_key_exists('pk_status', $data)
             ? MarketplacePkStatus::normalize($data['pk_status'] ?? null)
@@ -276,6 +280,7 @@ class OrderIngestController extends Controller
             'marketplace_pushed_at' => (string) ($summary['marketplace_pushed_at'] ?? ''),
             'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
             'marketplace_adjustments' => (array) ($summary['marketplace_adjustments'] ?? []),
+            'pulled' => (int) ($summary['pulled'] ?? 0),
         ];
 
         if ($pkStatus !== null) {
@@ -422,6 +427,22 @@ class OrderIngestController extends Controller
             $summary['marketplace_listed_at'] = '';
         }
 
+        if ($markPulled) {
+            if (trim((string) ($summary['marketplace_processed_at'] ?? '')) === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Row must be on Processed before marking as pulled.',
+                ], 422);
+            }
+            if ((int) ($summary['pulled'] ?? 0) === 1) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'This row is already pulled.',
+                ], 422);
+            }
+            $summary['pulled'] = 1;
+        }
+
         $summaryAfter = [
             'pk_status' => (string) ($summary['pk_status'] ?? ''),
             'pk_date' => (string) ($summary['pk_date'] ?? ''),
@@ -436,6 +457,7 @@ class OrderIngestController extends Controller
             'marketplace_pushed_at' => (string) ($summary['marketplace_pushed_at'] ?? ''),
             'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
             'marketplace_adjustments' => (array) ($summary['marketplace_adjustments'] ?? []),
+            'pulled' => (int) ($summary['pulled'] ?? 0),
         ];
 
         $this->writeMarketplaceSummaryRow($devices, $rowRef, $summary);
@@ -443,6 +465,10 @@ class OrderIngestController extends Controller
         $payload['inventory_detail'] = $inventoryDetail;
         $order->crm_payload_json = $payload;
         $order->save();
+
+        if ($markPulled) {
+            $this->persistRelationalSummaryRowPulled($order, $summary, 1);
+        }
 
         $resolvedPkStatus = (string) ($summary['pk_status'] ?? '');
         $resolvedAsin = (string) ($summary['asin'] ?? '');
@@ -471,6 +497,8 @@ class OrderIngestController extends Controller
             $activityAction = 'order.marketplace_summary_row_pushed';
         } elseif ($moveToProcessed) {
             $activityAction = 'order.marketplace_summary_row_processed';
+        } elseif ($markPulled) {
+            $activityAction = 'order.marketplace_summary_row_pulled';
         }
 
         ActivityLogger::record(
@@ -669,6 +697,43 @@ class OrderIngestController extends Controller
             $device['summary'] = $summary;
         }
         $devices[$rowRef['device']] = $device;
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     */
+    private function persistRelationalSummaryRowPulled(ErpOrder $order, array $summary, int $pulled): void
+    {
+        if (
+            ! Schema::hasTable('erp_order_inventory_summary_rows')
+            || ! Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
+        ) {
+            return;
+        }
+
+        $serial = strtolower(trim((string) ($summary['serial_number'] ?? '')));
+        $orderLineId = strtolower(trim((string) ($summary['order_id'] ?? '')));
+        if ($serial === '' && $orderLineId === '') {
+            return;
+        }
+
+        $query = DB::table('erp_order_inventory_summary_rows')
+            ->where('erp_order_id', $order->id)
+            ->whereIn('source_kind', ['summary_table', 'legacy_summary']);
+
+        if ($serial !== '') {
+            $query->whereRaw('LOWER(serial_number) = ?', [$serial]);
+        } else {
+            $query->where(function ($builder) use ($orderLineId) {
+                $builder->whereRaw('LOWER(order_id) = ?', [$orderLineId])
+                    ->orWhereRaw('LOWER(order_id) LIKE ?', ['%'.$orderLineId]);
+            });
+        }
+
+        $query->update([
+            'pulled' => $pulled > 0 ? 1 : 0,
+            'updated_at' => now(),
+        ]);
     }
 
     public function update(Request $request, ErpOrder $order)

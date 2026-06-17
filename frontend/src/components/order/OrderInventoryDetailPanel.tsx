@@ -149,6 +149,7 @@ import { hydrateCompany } from '@/src/lib/hydrateCompany';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { applyAccountManagerToCompany } from '@/src/lib/companyAccountManager';
 import { orderPatchFromApiData, type OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
+import { normalizeCountryCode } from '@/src/lib/countryCode';
 import {
   formatServicesSelectionUpdatedAt,
   isServicesSelectionLocked,
@@ -4034,7 +4035,7 @@ export function OrderInventoryDetailPanel({
         city: a.city,
         state: a.state,
         zip: a.zip,
-        country: a.country ?? 'US',
+        country: normalizeCountryCode(a.country ?? 'US'),
       });
 
       const pickupsPayload = isNew
@@ -4046,7 +4047,7 @@ export function OrderInventoryDetailPanel({
               city: addressDraft.city,
               state: addressDraft.state,
               zip: addressDraft.zip,
-              country: addressDraft.country || 'US',
+              country: normalizeCountryCode(addressDraft.country || 'US'),
             },
           ]
         : pickupAddressesLocal.map((a) =>
@@ -4058,7 +4059,7 @@ export function OrderInventoryDetailPanel({
                   city: addressDraft.city,
                   state: addressDraft.state,
                   zip: addressDraft.zip,
-                  country: addressDraft.country || 'US',
+                  country: normalizeCountryCode(addressDraft.country || 'US'),
                 }
               : pickupRow(a),
           );

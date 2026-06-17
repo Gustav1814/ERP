@@ -81,8 +81,10 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     Route::middleware('permission:companies.view|reporting.view|reporting.edit,sanctum')->group(function () {
         Route::get('/companies', [CompanyLookupController::class, 'index']);
     });
-    Route::middleware('permission:companies.edit,sanctum')->group(function () {
+    Route::middleware('permission:companies.edit|orders.detail.pickup.edit,sanctum')->group(function () {
         Route::patch('/companies/{company}', [CompanyLookupController::class, 'update']);
+    });
+    Route::middleware('permission:companies.edit,sanctum')->group(function () {
         Route::delete('/companies/{company}', [CompanyLookupController::class, 'destroy']);
     });
 

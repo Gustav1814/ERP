@@ -115,6 +115,12 @@ export function marketplaceRowIsPushed(summary: Record<string, unknown>): boolea
   return textValue(summary.marketplace_pushed_at) !== '';
 }
 
+export function marketplaceRowIsPulled(summary: Record<string, unknown>): boolean {
+  const value = summary.pulled;
+  if (value === true || value === 1 || value === '1') return true;
+  return false;
+}
+
 export function orderMarketplacePushedAtOrderLevel(order: ErpOrder): boolean {
   return order.marketplace_pushed_at != null && textValue(order.marketplace_pushed_at) !== '';
 }

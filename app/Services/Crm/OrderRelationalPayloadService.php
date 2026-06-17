@@ -287,6 +287,7 @@ class OrderRelationalPayloadService
             'marketplace_listing_status' => $row->marketplace_listing_status ?? '',
             'marketplace_listed_type' => $row->marketplace_listed_type ?? '',
             'marketplace_listed_at' => $row->marketplace_listed_at ?? '',
+            'pulled' => (int) ($row->pulled ?? 0),
             'marketplace_adjustments' => self::marketplaceAdjustments((int) $row->id),
             'pictures' => self::summaryRowMedia((int) $row->id),
         ];

@@ -720,7 +720,9 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-summary-cell-text {
 .erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-select,
 .erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-listed-type,
 .erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-listing-status,
-tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-select {
+.erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-pull,
+tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-select,
+tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
   pointer-events: auto;
   user-select: text;
 }
@@ -840,6 +842,11 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-select {
 .erp-marketplace-processed-table .erp-mkt-col-type {
   min-width: 6.5rem;
 }
+.erp-marketplace-processed-table .erp-mkt-col-pull {
+  min-width: 4.75rem;
+  width: 4.75rem;
+  white-space: nowrap;
+}
 .erp-marketplace-processed-table .erp-mkt-col-model_type,
 .erp-marketplace-processed-table .erp-mkt-col-processor,
 .erp-marketplace-processed-table .erp-mkt-col-hdd_model,
@@ -862,6 +869,20 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-select {
 }
 .erp-marketplace-processed-table tbody tr:hover > td {
   background: color-mix(in srgb, var(--subtle) 48%, var(--card));
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled > td {
+  background-color: color-mix(in srgb, var(--subtle) 52%, var(--card));
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled:hover > td {
+  background-color: color-mix(in srgb, var(--subtle) 62%, var(--card));
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled > .erp-mkt-col-sticky-left,
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled > .erp-mkt-col-sticky-left-2 {
+  background-color: color-mix(in srgb, var(--subtle) 52%, var(--card));
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled:hover > .erp-mkt-col-sticky-left,
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled:hover > .erp-mkt-col-sticky-left-2 {
+  background-color: color-mix(in srgb, var(--subtle) 62%, var(--card));
 }
 .erp-marketplace-processed-table .erp-mkt-col-shipment {
   width: var(--erp-mkt-shipment-col-w);

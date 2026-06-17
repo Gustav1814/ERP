@@ -343,6 +343,7 @@ class OrderRelationalSyncService
                 'marketplace_listing_status' => self::nullableString($summary['marketplace_listing_status'] ?? null),
                 'marketplace_listed_type' => self::nullableString($summary['marketplace_listed_type'] ?? null),
                 'marketplace_listed_at' => self::timestamp($summary['marketplace_listed_at'] ?? null),
+                'pulled' => self::bool($summary['pulled'] ?? false),
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);

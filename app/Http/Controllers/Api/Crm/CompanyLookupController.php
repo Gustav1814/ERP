@@ -152,6 +152,7 @@ class CompanyLookupController extends Controller
                     'marketplace_listing_status',
                     'marketplace_listed_type',
                     'marketplace_listed_at',
+                    'pulled',
                     'pk_status',
                     'pk_date',
                     'asin',
@@ -437,6 +438,7 @@ class CompanyLookupController extends Controller
             'marketplace_listing_status' => $row->marketplace_listing_status ?? '',
             'marketplace_listed_type' => $row->marketplace_listed_type ?? '',
             'marketplace_listed_at' => $row->marketplace_listed_at ?? '',
+            'pulled' => (int) ($row->pulled ?? 0),
             'pk_status' => $row->pk_status ?? '',
             'pk_date' => $row->pk_date ?? '',
             'asin' => $row->asin ?? '',
@@ -477,6 +479,15 @@ class CompanyLookupController extends Controller
 
     public function update(Request $request, Company $company)
     {
+        $user = $request->user();
+        $pickupAddressEditorOnly = $user
+            && ! $user->can('companies.edit')
+            && $user->can('orders.detail.pickup.edit');
+
+        if ($pickupAddressEditorOnly) {
+            return $this->updatePickupAddressesOnly($request, $company);
+        }
+
         $before = [
             'name' => (string) ($company->name ?? ''),
             'primary_contact_name' => (string) ($company->primary_contact_name ?? ''),
@@ -613,6 +624,35 @@ class CompanyLookupController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $freshCompany,
+        ]);
+    }
+
+    private function updatePickupAddressesOnly(Request $request, Company $company)
+    {
+        if (! $request->has('addresses.pickups')) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pickup address data is required.',
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'addresses.pickups' => ['required', 'array'],
+            'addresses.pickups.*.id' => ['nullable', 'integer', 'min:1'],
+            'addresses.pickups.*.line1' => ['required_with:addresses.pickups', 'string', 'max:200'],
+            'addresses.pickups.*.line2' => ['nullable', 'string', 'max:200'],
+            'addresses.pickups.*.city' => ['required_with:addresses.pickups', 'string', 'max:100'],
+            'addresses.pickups.*.state' => ['required_with:addresses.pickups', 'string', 'max:100'],
+            'addresses.pickups.*.zip' => ['required_with:addresses.pickups', 'string', 'max:20'],
+            'addresses.pickups.*.country' => ['nullable', 'string', 'max:2'],
+        ]);
+
+        $this->replacePickupAddresses($company, data_get($data, 'addresses.pickups'));
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $company->fresh(['addresses', 'orders', 'users']),
         ]);
     }
 
