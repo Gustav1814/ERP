@@ -62,7 +62,7 @@ export function buildSummaryRowBaselinesFromDevices(
   devices.forEach((device, index) => {
     const summary = (device.summary ?? {}) as Record<string, unknown>;
     const key = summaryRowMergeKey(summary, index);
-    if (key.startsWith('idx:')) return;
+    if (!key) return;
     out[key] = summaryRowContentFingerprint(summary);
   });
   return out;
