@@ -28,4 +28,11 @@ describe('summaryTableConcurrency', () => {
     ]);
     expect(Object.keys(baselines)).toEqual(['order:hb058029-1', 'order:hb058029-2']);
   });
+
+  it('includes idx merge keys for rows without order id or serial', () => {
+    const baselines = buildSummaryRowBaselinesFromDevices([
+      { summary: { next_step: 'Clean', device_type: 'Laptop' } },
+    ]);
+    expect(Object.keys(baselines)).toEqual(['idx:0']);
+  });
 });
