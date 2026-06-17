@@ -546,10 +546,6 @@ export default function DynamicReportingPage() {
   const [savedViewId, setSavedViewId] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    void refreshCompanies({ silent: false, full: true });
-  }, [refreshCompanies]);
-
   const records = useMemo(() => buildReportRecords(companies, dataset), [companies, dataset]);
   const filteredRecords = useMemo(() => applyReportFilters(records, filters), [records, filters]);
   const rows = useMemo(
@@ -883,7 +879,7 @@ export default function DynamicReportingPage() {
             disabled={refreshing}
             onClick={() => {
               setRefreshing(true);
-              void refreshCompanies({ silent: false, full: true }).finally(() => setRefreshing(false));
+              void refreshCompanies({ silent: true }).finally(() => setRefreshing(false));
             }}
           >
             <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} aria-hidden />
