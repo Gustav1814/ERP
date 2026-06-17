@@ -10,8 +10,10 @@ use App\Models\Crm\ErpOrder;
 use App\Services\ActivityLogger;
 use App\Services\Crm\OrderSectionActivityLogger;
 use App\Services\Crm\CompanyAccountManagerSyncService;
+use App\Services\Crm\OrderRelationalPayloadService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class CompanyLookupController extends Controller
 {
@@ -105,8 +107,14 @@ class CompanyLookupController extends Controller
     private function prepareCompaniesForResponse(Collection $companies, bool $summaryOnly): Collection
     {
         if (! $summaryOnly) {
+            foreach ($companies as $company) {
+                OrderRelationalPayloadService::hydrateOrders($company->orders);
+            }
+
             return $companies;
         }
+
+        $this->hydrateCompactOrderSummaries($companies);
 
         foreach ($companies as $company) {
             foreach ($company->orders as $order) {
@@ -178,6 +186,7 @@ class CompanyLookupController extends Controller
 
                 $compactInventoryDetail = collect($inventoryDetail)->only([
                     'delivered_date',
+                    'rough_summary',
                     'simple_summary',
                     'summary_layout',
                     'summary_table_lock',
@@ -202,6 +211,260 @@ class CompanyLookupController extends Controller
         }
 
         return $companies;
+    }
+
+    private function hydrateCompactOrderSummaries(Collection $companies): void
+    {
+        $orders = $companies
+            ->flatMap(fn ($company) => $company->orders ?? collect())
+            ->filter(fn ($order) => $order instanceof ErpOrder)
+            ->values();
+        $orderIds = $orders->pluck('id')->filter()->map(fn ($id) => (int) $id)->values();
+
+        if ($orderIds->isEmpty()) {
+            return;
+        }
+
+        $flatByOrder = DB::table('erp_order_flat_payloads')
+            ->whereIn('erp_order_id', $orderIds)
+            ->get()
+            ->keyBy('erp_order_id');
+        $manualDetailsByOrder = DB::table('erp_order_manual_details')
+            ->whereIn('erp_order_id', $orderIds)
+            ->get()
+            ->keyBy('erp_order_id');
+        $manualServicesByOrder = DB::table('erp_order_manual_services')
+            ->whereIn('erp_order_id', $orderIds)
+            ->orderBy('position')
+            ->get()
+            ->groupBy('erp_order_id');
+        $inventoryByOrder = DB::table('erp_order_inventory_details')
+            ->whereIn('erp_order_id', $orderIds)
+            ->get()
+            ->keyBy('erp_order_id');
+        $summaryRowsByOrder = DB::table('erp_order_inventory_summary_rows')
+            ->whereIn('erp_order_id', $orderIds)
+            ->whereIn('source_kind', ['summary_table', 'legacy_summary'])
+            ->orderBy('row_index')
+            ->get()
+            ->groupBy('erp_order_id');
+        $simpleRowsByOrder = DB::table('erp_order_simple_summary_rows')
+            ->whereIn('erp_order_id', $orderIds)
+            ->orderBy('row_index')
+            ->get()
+            ->groupBy('erp_order_id');
+        $roughRowsByOrder = DB::table('erp_order_rough_summary_lines')
+            ->whereIn('erp_order_id', $orderIds)
+            ->orderBy('line_index')
+            ->get()
+            ->groupBy('erp_order_id');
+        $statusRowsByOrder = DB::table('erp_order_status_tracks')
+            ->whereIn('erp_order_id', $orderIds)
+            ->orderBy('track')
+            ->get()
+            ->groupBy('erp_order_id');
+
+        foreach ($orders as $order) {
+            $orderId = (int) $order->id;
+            $flat = $flatByOrder->get($orderId);
+            $manualDetail = $manualDetailsByOrder->get($orderId);
+            $manualServices = $manualServicesByOrder->get($orderId, collect())->groupBy('service_type');
+            $inventory = $inventoryByOrder->get($orderId);
+            $summaryRows = $summaryRowsByOrder->get($orderId, collect());
+            $simpleRows = $simpleRowsByOrder->get($orderId, collect());
+            $roughRows = $roughRowsByOrder->get($orderId, collect());
+            $statusRows = $statusRowsByOrder->get($orderId, collect());
+
+            $services = self::linesFromText($flat?->manual_services_text)
+                ?: $manualServices->get('service', collect())->pluck('service_name')->values()->all();
+            $serializationServices = self::linesFromText($flat?->manual_serialization_services_text)
+                ?: $manualServices->get('serialization_service', collect())->pluck('service_name')->values()->all();
+
+            $lockedAt = trim((string) ($manualDetail?->services_selection_locked_at ?? $flat?->manual_services_selection_locked_at ?? ''));
+            $lockedBy = self::auditRecord(
+                $manualDetail?->services_selection_locked_by_id ?? $flat?->manual_services_selection_locked_by_id ?? null,
+                $manualDetail?->services_selection_locked_by_name ?? $flat?->manual_services_selection_locked_by_name ?? null,
+                $manualDetail?->services_selection_locked_by_email ?? $flat?->manual_services_selection_locked_by_email ?? null,
+            );
+            $manual = [
+                'summary' => $flat?->manual_summary ?? $manualDetail?->summary ?? '',
+                'notes' => $flat?->manual_notes ?? $manualDetail?->notes ?? '',
+                'services' => $services,
+                'serialization_services' => $serializationServices,
+            ];
+            if ($flat?->manual_services_selection_updated_at) {
+                $manual['services_selection_updated_at'] = $flat->manual_services_selection_updated_at;
+                $manual['services_selection_updated_by'] = self::auditRecord(
+                    $flat->manual_services_selection_updated_by_id,
+                    $flat->manual_services_selection_updated_by_name,
+                    $flat->manual_services_selection_updated_by_email,
+                );
+            }
+            if ($lockedAt !== '' || (bool) ($manualDetail?->services_selection_locked ?? false) || (bool) ($flat?->manual_services_selection_locked ?? false)) {
+                $manual['services_selection_locked'] = true;
+                $manual['services_selection_locked_at'] = $lockedAt;
+                $manual['services_selection_locked_by'] = $lockedBy;
+                $manual['services_selection_lock'] = [
+                    'locked_at' => $lockedAt,
+                    'locked_by' => $lockedBy,
+                ];
+            }
+
+            $devices = $summaryRows
+                ->filter(fn ($row) => $row->source_kind === 'summary_table')
+                ->map(fn ($row) => [
+                    'id' => $row->id,
+                    'inventory_type' => $row->inventory_type,
+                    'inventory_number' => $row->inventory_number,
+                    'summary' => self::summaryRowPayload($row),
+                ])
+                ->values()
+                ->all();
+            $legacySummary = $summaryRows->firstWhere('source_kind', 'legacy_summary');
+            $firstSummary = $devices !== []
+                ? (array) ($devices[0]['summary'] ?? [])
+                : ($legacySummary ? self::summaryRowPayload($legacySummary) : []);
+            $roughLines = $roughRows
+                ->map(fn ($row) => [
+                    'device_type' => $row->device_type,
+                    'count' => $row->count,
+                    'weight_lbs' => $row->weight_lbs,
+                    'weight_mode' => $row->weight_mode,
+                ])
+                ->values()
+                ->all();
+            $roughWeightMode = trim((string) ($inventory?->rough_summary_weight_mode ?? ''));
+            if ($roughWeightMode === '' && $roughLines !== []) {
+                $roughWeightMode = trim((string) ($roughLines[0]['weight_mode'] ?? ''));
+            }
+
+            $roughSummary = [
+                'weight_mode' => $roughWeightMode !== '' ? $roughWeightMode : 'settings',
+                'lines' => $roughLines,
+            ];
+            if ($inventory?->rough_summary_locked_at) {
+                $roughSummary['locked_at'] = $inventory->rough_summary_locked_at;
+                $roughSummary['locked_by'] = self::auditRecord(
+                    $inventory->rough_summary_locked_by_id,
+                    $inventory->rough_summary_locked_by_name,
+                    $inventory->rough_summary_locked_by_email,
+                );
+            }
+
+            $summaryTableLock = [];
+            if ($inventory?->summary_table_locked_at) {
+                $summaryTableLock = [
+                    'locked_at' => $inventory->summary_table_locked_at,
+                    'locked_by' => self::auditRecord(
+                        $inventory->summary_table_locked_by_id,
+                        $inventory->summary_table_locked_by_name,
+                        $inventory->summary_table_locked_by_email,
+                    ),
+                ];
+            }
+
+            $currentStatuses = $statusRows
+                ->mapWithKeys(fn ($row) => [(string) $row->track => $row->status])
+                ->filter(fn ($status) => $status !== null && $status !== '')
+                ->all();
+
+            $order->setAttribute('crm_payload_json', [
+                'manual' => $manual,
+                'order' => [
+                    'title' => $flat?->order_title ?? $order->title,
+                    'status' => $flat?->order_status ?? (string) ($order->status ?? ''),
+                    'quantity' => $flat?->order_quantity ?? $order->quantity,
+                    'type_of_equipment' => $flat?->order_type_of_equipment ?? $order->type_of_equipment,
+                ],
+                'inventory_detail' => [
+                    'delivered_date' => $inventory?->delivered_date,
+                    'rough_summary' => $roughSummary,
+                    'simple_summary' => $simpleRows
+                        ->map(fn ($row) => [
+                            'order_number' => $row->order_number,
+                            'device_type' => $row->device_type,
+                            'count' => $row->count,
+                            'weight_lbs' => $row->weight_lbs,
+                        ])
+                        ->values()
+                        ->all(),
+                    'summary_layout' => $inventory?->summary_layout ?? '',
+                    'summary_table_lock' => $summaryTableLock,
+                    'summary' => ['device_type' => $firstSummary['device_type'] ?? null],
+                    'devices' => $devices,
+                ],
+            ]);
+            $order->setAttribute('pickup_photos_json', []);
+            $order->setAttribute('attachments_json', []);
+            if ($currentStatuses !== []) {
+                $order->setAttribute('current_statuses', $currentStatuses);
+                $order->setAttribute('statuses', array_values(array_filter(array_unique($currentStatuses))));
+            }
+        }
+    }
+
+    private static function summaryRowPayload(object $row): array
+    {
+        return [
+            'device_type' => $row->device_type ?? '',
+            'order_id' => $row->order_id ?? '',
+            'serial_number' => $row->serial_number ?? '',
+            'location' => $row->location ?? '',
+            'part_number' => $row->part_number ?? '',
+            'model_type' => $row->model_type ?? '',
+            'processor' => $row->processor ?? '',
+            'gpu' => $row->gpu ?? '',
+            'ram' => $row->ram ?? '',
+            'storage' => $row->storage ?? '',
+            'os' => $row->os ?? '',
+            'battery_health' => $row->battery_health ?? '',
+            'display' => $row->display ?? '',
+            'touch' => $row->touch ?? '',
+            'cosmetic_condition_grade' => $row->cosmetic_condition_grade ?? '',
+            'data_wipe_enabled' => (bool) ($row->data_wipe_enabled ?? false),
+            'data_wipe_calendar' => $row->data_wipe_calendar ?? '',
+            'hdd_model' => $row->hdd_model ?? '',
+            'hdd_serial_number' => $row->hdd_serial_number ?? '',
+            'secondary_hdd_model' => $row->secondary_hdd_model ?? '',
+            'secondary_hdd_serial_number' => $row->secondary_hdd_serial_number ?? '',
+            'next_step' => $row->next_step ?? '',
+            'notes' => $row->notes ?? '',
+            'marketplace_pushed_at' => $row->marketplace_pushed_at ?? '',
+            'marketplace_pushed_by' => $row->marketplace_pushed_by ?? '',
+            'marketplace_processed_at' => $row->marketplace_processed_at ?? '',
+            'marketplace_shipment_id' => $row->marketplace_shipment_id ?? '',
+            'marketplace_shipment_date' => $row->marketplace_shipment_date ?? '',
+            'marketplace_listing_status' => $row->marketplace_listing_status ?? '',
+            'marketplace_listed_type' => $row->marketplace_listed_type ?? '',
+            'marketplace_listed_at' => $row->marketplace_listed_at ?? '',
+            'pk_status' => $row->pk_status ?? '',
+            'pk_date' => $row->pk_date ?? '',
+            'asin' => $row->asin ?? '',
+            'pk_team_notes' => $row->pk_team_notes ?? '',
+        ];
+    }
+
+    private static function linesFromText(?string $text): array
+    {
+        $text = trim((string) $text);
+        if ($text === '') {
+            return [];
+        }
+
+        return collect(preg_split('/\r\n|\r|\n/', $text) ?: [])
+            ->map(fn ($line) => trim((string) $line))
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    private static function auditRecord(mixed $id, mixed $name, mixed $email): array
+    {
+        return [
+            'id' => is_numeric($id) ? (int) $id : null,
+            'name' => $name,
+            'email' => $email,
+        ];
     }
 
     public function destroy(Company $company)

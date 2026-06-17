@@ -3,10 +3,9 @@
 namespace App\Http\Controllers\Api\Crm;
 
 use App\Http\Controllers\Controller;
-use App\Models\Crm\ErpOrder;
-use App\Models\Crm\InventoryType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class DeviceController extends Controller
 {
@@ -23,244 +22,147 @@ class DeviceController extends Controller
         $search = mb_strtolower(trim((string) $request->input('search', '')));
         $companyId = $request->filled('company_id') ? (int) $request->input('company_id') : null;
         $perPage = max(1, min((int) $request->input('per_page', 50), 200));
-        $page = max(1, (int) $request->input('page', 1));
-        $offset = ($page - 1) * $perPage;
-
-        $items = [];
-        $total = 0;
-        $classificationByType = InventoryType::query()
-            ->whereNull('deleted_at')
-            ->pluck('data_classification', 'name')
-            ->mapWithKeys(fn ($classification, $name) => [mb_strtolower(trim((string) $name)) => (string) $classification])
-            ->all();
-
-        ErpOrder::query()
-            ->with('company:id,name')
+        $query = DB::table('erp_order_inventory_summary_rows as rows')
+            ->leftJoin('erp_orders as orders', 'orders.id', '=', 'rows.erp_order_id')
+            ->leftJoin('companies as companies', 'companies.id', '=', 'rows.company_id')
+            ->where('rows.source_kind', 'summary_table')
+            ->whereNull('orders.deleted_at')
             ->select([
-                'id',
-                'company_id',
-                'source_order_id',
-                'title',
-                'status',
-                'crm_payload_json',
-                'created_at',
-                'updated_at',
+                'rows.id',
+                'rows.erp_order_id',
+                'rows.company_id',
+                'rows.source_order_id',
+                'rows.device_type',
+                'rows.data_classification',
+                DB::raw("'summary_table' as source_section"),
+                'rows.serial_number',
+                'rows.model_type',
+                'rows.part_number',
+                'rows.location',
+                'rows.processor',
+                'rows.gpu',
+                'rows.ram',
+                'rows.storage',
+                'rows.os',
+                'rows.battery_health',
+                'rows.display',
+                'rows.touch',
+                'rows.cosmetic_condition_grade',
+                'rows.notes',
+                'rows.data_wipe_enabled',
+                'rows.data_wipe_calendar',
+                'rows.hdd_model',
+                'rows.hdd_serial_number',
+                'rows.secondary_hdd_model',
+                'rows.secondary_hdd_serial_number',
+                'rows.next_step',
+                'rows.created_at',
+                'rows.updated_at',
+                'orders.source_order_id as order_source_order_id',
+                'orders.title as order_title',
+                'orders.status as order_status',
+                'companies.name as company_name',
             ])
-            ->when($companyId !== null, fn ($query) => $query->where('company_id', $companyId))
-            ->whereNotNull('crm_payload_json')
-            ->lazyByIdDesc(100, 'id')
-            ->each(function (ErpOrder $order) use (&$items, &$total, $offset, $perPage, $deviceType, $dataClassification, $search, $classificationByType): void {
-                foreach ($this->summaryRowsFromOrder($order, $classificationByType) as $row) {
-                    if ($deviceType !== '' && (string) ($row['device_type'] ?? '') !== $deviceType) {
-                        continue;
-                    }
+            ->orderByDesc('rows.erp_order_id')
+            ->orderBy('rows.id');
 
-                    if ($dataClassification !== '' && (string) ($row['data_classification'] ?? '') !== $dataClassification) {
-                        continue;
-                    }
+        if ($companyId !== null) {
+            $query->where('rows.company_id', $companyId);
+        }
 
-                    if ($search !== '' && ! $this->rowMatchesSearch($row, $search)) {
-                        continue;
-                    }
+        if ($deviceType !== '') {
+            $query->where('rows.device_type', $deviceType);
+        }
 
-                    if ($total >= $offset && count($items) < $perPage) {
-                        $items[] = $row;
-                    }
+        if ($dataClassification !== '') {
+            $query->where('rows.data_classification', $dataClassification);
+        }
 
-                    $total++;
-                }
+        if ($search !== '') {
+            $term = '%' . $search . '%';
+            $query->where(function ($q) use ($term) {
+                $q->where('rows.source_order_id', 'like', $term)
+                    ->orWhere('rows.device_type', 'like', $term)
+                    ->orWhere('rows.serial_number', 'like', $term)
+                    ->orWhere('rows.model_type', 'like', $term)
+                    ->orWhere('rows.part_number', 'like', $term)
+                    ->orWhere('rows.location', 'like', $term)
+                    ->orWhere('rows.processor', 'like', $term)
+                    ->orWhere('rows.gpu', 'like', $term)
+                    ->orWhere('rows.ram', 'like', $term)
+                    ->orWhere('rows.storage', 'like', $term)
+                    ->orWhere('rows.os', 'like', $term)
+                    ->orWhere('rows.battery_health', 'like', $term)
+                    ->orWhere('rows.display', 'like', $term)
+                    ->orWhere('rows.touch', 'like', $term)
+                    ->orWhere('rows.cosmetic_condition_grade', 'like', $term)
+                    ->orWhere('rows.notes', 'like', $term)
+                    ->orWhere('rows.data_wipe_calendar', 'like', $term)
+                    ->orWhere('rows.hdd_model', 'like', $term)
+                    ->orWhere('rows.hdd_serial_number', 'like', $term)
+                    ->orWhere('rows.secondary_hdd_model', 'like', $term)
+                    ->orWhere('rows.secondary_hdd_serial_number', 'like', $term)
+                    ->orWhere('rows.next_step', 'like', $term)
+                    ->orWhere('companies.name', 'like', $term)
+                    ->orWhere('orders.source_order_id', 'like', $term)
+                    ->orWhere('orders.title', 'like', $term);
             });
+        }
+
+        $paginated = $query->paginate($perPage);
+        $items = collect($paginated->items())->map(function ($row) {
+            return [
+                'id' => $row->id,
+                'erp_order_id' => $row->erp_order_id,
+                'company_id' => $row->company_id,
+                'source_order_id' => $row->source_order_id,
+                'device_type' => $row->device_type,
+                'data_classification' => $row->data_classification,
+                'source_section' => $row->source_section,
+                'serial_number' => $row->serial_number,
+                'model_type' => $row->model_type,
+                'part_number' => $row->part_number,
+                'location' => $row->location,
+                'processor' => $row->processor,
+                'gpu' => $row->gpu,
+                'ram' => $row->ram,
+                'storage' => $row->storage,
+                'os' => $row->os,
+                'battery_health' => $row->battery_health,
+                'display' => $row->display,
+                'touch' => $row->touch,
+                'cosmetic_condition_grade' => $row->cosmetic_condition_grade,
+                'notes' => $row->notes,
+                'data_wipe_enabled' => (bool) $row->data_wipe_enabled,
+                'data_wipe_calendar' => $row->data_wipe_calendar,
+                'hdd_model' => $row->hdd_model,
+                'hdd_serial_number' => $row->hdd_serial_number,
+                'secondary_hdd_model' => $row->secondary_hdd_model,
+                'secondary_hdd_serial_number' => $row->secondary_hdd_serial_number,
+                'next_step' => $row->next_step,
+                'created_at' => $row->created_at,
+                'updated_at' => $row->updated_at,
+                'order' => [
+                    'id' => $row->erp_order_id,
+                    'source_order_id' => $row->order_source_order_id,
+                    'title' => $row->order_title,
+                    'status' => $row->order_status,
+                ],
+                'company' => [
+                    'id' => $row->company_id,
+                    'name' => $row->company_name,
+                ],
+            ];
+        })->all();
 
         return response()->json([
             'data' => $items,
             'meta' => [
-                'current_page' => $page,
-                'per_page'     => $perPage,
-                'total'        => $total,
-                'last_page'    => max(1, (int) ceil($total / $perPage)),
+                'current_page' => $paginated->currentPage(),
+                'per_page'     => $paginated->perPage(),
+                'total'        => $paginated->total(),
+                'last_page'    => $paginated->lastPage(),
             ],
         ]);
-    }
-
-    /**
-     * @return array<int, array<string, mixed>>
-     */
-    private function summaryRowsFromOrder(ErpOrder $order, array $classificationByType): array
-    {
-        $payload = (array) ($order->crm_payload_json ?? []);
-        $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
-        $devices = (array) ($inventoryDetail['devices'] ?? []);
-        $rows = [];
-
-        foreach ($devices as $deviceIndex => $device) {
-            if (! is_array($device)) {
-                continue;
-            }
-
-            $summaries = $device['summaries'] ?? null;
-            if (is_array($summaries) && $summaries !== []) {
-                $summaryRows = array_values(array_filter($summaries, fn ($summary) => is_array($summary)));
-            } else {
-                $summary = (array) ($device['summary'] ?? []);
-                $summaryRows = $summary === [] ? [] : [$summary];
-            }
-
-            foreach ($summaryRows as $summaryIndex => $summary) {
-                $summary = (array) $summary;
-                if (! $this->hasSummarySignal($device, $summary)) {
-                    continue;
-                }
-
-                $deviceType = $this->str($summary, 'device_type') ?: $this->str($device, 'inventory_type');
-                $dataClassification = $this->dataClassificationForType($deviceType, $classificationByType);
-                $rows[] = [
-                    'id' => $order->id . ':' . $deviceIndex . ':' . $summaryIndex,
-                    'erp_order_id' => (int) $order->id,
-                    'company_id' => (int) $order->company_id,
-                    'source_order_id' => $this->str($summary, 'order_id') ?: (string) ($order->source_order_id ?? ''),
-                    'device_type' => $deviceType,
-                    'data_classification' => $dataClassification,
-                    'serial_number' => $this->str($summary, 'serial_number'),
-                    'model_type' => $this->str($summary, 'model_type'),
-                    'part_number' => $this->str($summary, 'part_number'),
-                    'location' => $this->str($summary, 'location'),
-                    'processor' => $this->str($summary, 'processor'),
-                    'gpu' => $this->str($summary, 'gpu'),
-                    'ram' => $this->str($summary, 'ram'),
-                    'storage' => $this->str($summary, 'storage'),
-                    'os' => $this->str($summary, 'os'),
-                    'battery_health' => $this->str($summary, 'battery_health'),
-                    'display' => $this->str($summary, 'display'),
-                    'touch' => $this->str($summary, 'touch'),
-                    'cosmetic_condition_grade' => $this->str($summary, 'cosmetic_condition_grade'),
-                    'notes' => $this->str($summary, 'notes'),
-                    'data_wipe_enabled' => $this->bool($summary['data_wipe_enabled'] ?? false),
-                    'data_wipe_calendar' => $this->str($summary, 'data_wipe_calendar'),
-                    'hdd_model' => $this->str($summary, 'hdd_model'),
-                    'hdd_serial_number' => $this->str($summary, 'hdd_serial_number'),
-                    'secondary_hdd_model' => $this->str($summary, 'secondary_hdd_model'),
-                    'secondary_hdd_serial_number' => $this->str($summary, 'secondary_hdd_serial_number'),
-                    'next_step' => $this->str($summary, 'next_step'),
-                    'created_at' => optional($order->created_at)->toIso8601String(),
-                    'updated_at' => optional($order->updated_at)->toIso8601String(),
-                    'order' => [
-                        'id' => (int) $order->id,
-                        'source_order_id' => (string) ($order->source_order_id ?? ''),
-                        'title' => (string) ($order->title ?? ''),
-                        'status' => $order->status?->value ?? '',
-                    ],
-                    'company' => $order->company ? [
-                        'id' => (int) $order->company->id,
-                        'name' => (string) $order->company->name,
-                    ] : null,
-                ];
-            }
-        }
-
-        return $rows;
-    }
-
-    private function dataClassificationForType(?string $deviceType, array $classificationByType): string
-    {
-        $key = mb_strtolower(trim((string) $deviceType));
-        if ($key === '') {
-            return 'non_data_bearing';
-        }
-
-        return $classificationByType[$key] ?? 'non_data_bearing';
-    }
-
-    private function hasSummarySignal(array $device, array $summary): bool
-    {
-        foreach ([
-            'order_id',
-            'location',
-            'part_number',
-            'device_type',
-            'serial_number',
-            'model_type',
-            'processor',
-            'gpu',
-            'ram',
-            'storage',
-            'os',
-            'battery_health',
-            'display',
-            'touch',
-            'cosmetic_condition_grade',
-            'notes',
-            'next_step',
-        ] as $key) {
-            if ($this->str($summary, $key) !== null) {
-                return true;
-            }
-        }
-
-        return $this->str($device, 'inventory_type') !== null
-            || $this->str($device, 'inventory_number') !== null;
-    }
-
-    private function rowMatchesSearch(array $row, string $search): bool
-    {
-        foreach ([
-            'source_order_id',
-            'device_type',
-            'serial_number',
-            'model_type',
-            'part_number',
-            'location',
-            'processor',
-            'gpu',
-            'ram',
-            'storage',
-            'os',
-            'battery_health',
-            'display',
-            'touch',
-            'cosmetic_condition_grade',
-            'notes',
-            'data_wipe_calendar',
-            'hdd_model',
-            'hdd_serial_number',
-            'secondary_hdd_model',
-            'secondary_hdd_serial_number',
-            'next_step',
-        ] as $key) {
-            if (str_contains(mb_strtolower((string) ($row[$key] ?? '')), $search)) {
-                return true;
-            }
-        }
-
-        $order = (array) ($row['order'] ?? []);
-        $company = (array) ($row['company'] ?? []);
-
-        return str_contains(mb_strtolower((string) ($order['source_order_id'] ?? '')), $search)
-            || str_contains(mb_strtolower((string) ($order['title'] ?? '')), $search)
-            || str_contains(mb_strtolower((string) ($company['name'] ?? '')), $search);
-    }
-
-    private function str(array $data, string $key): ?string
-    {
-        $value = $data[$key] ?? null;
-        if ($value === null) {
-            return null;
-        }
-
-        $value = trim((string) $value);
-
-        return $value === '' ? null : $value;
-    }
-
-    private function bool(mixed $value): bool
-    {
-        if (is_bool($value)) {
-            return $value;
-        }
-
-        if (is_string($value)) {
-            return in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'y', 'on'], true);
-        }
-
-        return ! empty($value);
     }
 }

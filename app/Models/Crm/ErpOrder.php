@@ -3,15 +3,29 @@
 namespace App\Models\Crm;
 
 use App\Casts\SafeErpOrderStatusCast;
+use App\Services\Crm\OrderRelationalPayloadService;
+use App\Services\Crm\OrderRelationalSyncService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class ErpOrder extends Model
 {
     use HasFactory, SoftDeletes;
+
+    private const VIRTUAL_RELATIONAL_ATTRIBUTES = [
+        'attachments_json',
+        'pickup_photos_json',
+        'crm_payload_json',
+        'statuses',
+        'current_statuses',
+    ];
+
+    private array $virtualRelationalAttributes = [];
 
     protected $fillable = [
         'company_id',
@@ -49,22 +63,119 @@ class ErpOrder extends Model
     ];
 
     protected $casts = [
-        'attachments_json' => 'array',
-        'pickup_photos_json' => 'array',
-        'crm_payload_json' => 'array',
         'estimate_value' => 'float',
         'pickup_inbound_count' => 'integer',
         'pickup_total_weight_lbs' => 'float',
         'pickup_cost' => 'float',
         'status' => SafeErpOrderStatusCast::class,
-        'statuses' => 'array',
-        'current_statuses' => 'array',
         'start_date' => 'date:Y-m-d',
         'pickup_date' => 'date:Y-m-d',
         'serialization_pending_at' => 'datetime',
         'picked_up_at' => 'datetime',
         'marketplace_pushed_at' => 'datetime',
     ];
+
+    public function setAttribute($key, $value)
+    {
+        if (in_array($key, self::VIRTUAL_RELATIONAL_ATTRIBUTES, true)) {
+            $this->virtualRelationalAttributes[$key] = $value;
+            $this->attributes[$key] = $value;
+
+            return $this;
+        }
+
+        return parent::setAttribute($key, $value);
+    }
+
+    public function getAttribute($key)
+    {
+        if (is_string($key) && in_array($key, self::VIRTUAL_RELATIONAL_ATTRIBUTES, true)) {
+            return $this->virtualRelationalAttributes[$key] ?? $this->relationalAttributeValue($key);
+        }
+
+        return parent::getAttribute($key);
+    }
+
+    public function hasVirtualRelationalAttribute(string $key): bool
+    {
+        return array_key_exists($key, $this->virtualRelationalAttributes);
+    }
+
+    public function save(array $options = [])
+    {
+        $hasVirtualChanges = $this->virtualRelationalAttributes !== [];
+        $hasRealChanges = collect($this->getDirty())
+            ->except(self::VIRTUAL_RELATIONAL_ATTRIBUTES)
+            ->isNotEmpty();
+        $virtualAttributeBackup = [];
+        foreach (self::VIRTUAL_RELATIONAL_ATTRIBUTES as $key) {
+            if (array_key_exists($key, $this->attributes)) {
+                $virtualAttributeBackup[$key] = $this->attributes[$key];
+                unset($this->attributes[$key]);
+            }
+        }
+
+        $saved = parent::save($options);
+
+        foreach ($virtualAttributeBackup as $key => $value) {
+            $this->attributes[$key] = $value;
+        }
+
+        if ($saved && $hasVirtualChanges) {
+            OrderRelationalSyncService::syncFromOrder($this);
+        }
+
+        return $saved;
+    }
+
+    private function relationalAttributeValue(string $key): mixed
+    {
+        if (! $this->exists || ! Schema::hasTable('erp_order_flat_payloads')) {
+            return parent::getAttribute($key);
+        }
+
+        return match ($key) {
+            'crm_payload_json' => OrderRelationalPayloadService::payloadForOrder($this),
+            'pickup_photos_json' => $this->orderMediaRows('pickup_photo'),
+            'attachments_json' => $this->orderMediaRows('attachment'),
+            'current_statuses' => $this->currentStatusRows(),
+            'statuses' => array_values(array_filter(array_unique($this->currentStatusRows()))),
+            default => parent::getAttribute($key),
+        };
+    }
+
+    private function orderMediaRows(string $type): array
+    {
+        if (! Schema::hasTable('erp_order_media')) {
+            return [];
+        }
+
+        return DB::table('erp_order_media')
+            ->where('erp_order_id', $this->id)
+            ->where('media_type', $type)
+            ->orderBy('position')
+            ->get()
+            ->map(fn ($row) => [
+                'name' => $row->name,
+                'path' => $row->path,
+                'url' => $row->url,
+            ])
+            ->values()
+            ->all();
+    }
+
+    private function currentStatusRows(): array
+    {
+        if (! Schema::hasTable('erp_order_status_tracks')) {
+            return [];
+        }
+
+        return DB::table('erp_order_status_tracks')
+            ->where('erp_order_id', $this->id)
+            ->pluck('status', 'track')
+            ->filter(fn ($status) => $status !== null && $status !== '')
+            ->all();
+    }
 
     public function company(): BelongsTo
     {

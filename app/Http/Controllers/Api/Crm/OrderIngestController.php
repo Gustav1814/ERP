@@ -17,9 +17,9 @@ use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\ErpOrderStatusService;
 use App\Services\Crm\OrderCertificateService;
 use App\Services\Crm\OrderPickupPhotoService;
+use App\Services\Crm\OrderRelationalPayloadService;
 use App\Services\Crm\OrderSummaryPhotoService;
 use App\Services\Crm\PickupBySyncService;
-use App\Services\Crm\DeviceSyncService;
 use App\Support\MarketplaceListedType;
 use App\Support\MarketplaceListingStatus;
 use App\Support\MarketplacePkStatus;
@@ -76,7 +76,7 @@ class OrderIngestController extends Controller
     {
         return response()->json([
             'status' => 'ok',
-            'data' => $order->load(['company.addresses', 'company.users.pickupAddresses', 'detailRows']),
+            'data' => $this->orderForResponse($order, ['company.addresses', 'company.users.pickupAddresses', 'detailRows']),
         ]);
     }
 
@@ -106,7 +106,7 @@ class OrderIngestController extends Controller
 
         return response()->json([
             'status' => 'ok',
-            'data' => $order->fresh()->load(['company', 'detailRows']),
+            'data' => $this->orderForResponse($order->fresh() ?? $order),
         ]);
     }
 
@@ -490,7 +490,7 @@ class OrderIngestController extends Controller
 
         return response()->json([
             'status' => 'ok',
-            'data' => $order->fresh()->load(['company', 'detailRows']),
+            'data' => $this->orderForResponse($order->fresh() ?? $order),
         ]);
     }
 
@@ -1479,17 +1479,9 @@ class OrderIngestController extends Controller
             }
         });
 
-        // Sync devices to the relational devices table
-        try {
-            DeviceSyncService::syncFromOrder($order->fresh());
-        } catch (\Throwable $e) {
-            // Non-blocking: device sync failure should not break the order save
-            report($e);
-        }
-
         return response()->json([
             'status' => 'ok',
-            'data' => $order->fresh(['company', 'detailRows']),
+            'data' => $this->orderForResponse($order->fresh() ?? $order),
         ]);
     }
 
@@ -1498,6 +1490,15 @@ class OrderIngestController extends Controller
         $order->delete();
 
         return response()->json(['status' => 'ok']);
+    }
+
+    private function orderForResponse(ErpOrder $order, array $relations = ['company', 'detailRows']): ErpOrder
+    {
+        if ($relations !== []) {
+            $order->loadMissing($relations);
+        }
+
+        return OrderRelationalPayloadService::hydrateOrder($order);
     }
 
     public function uploadCertificates(Request $request, ErpOrder $order)
@@ -1554,7 +1555,7 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $result['merged'],
-            'order' => $result['order'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
         ], 201);
     }
 
@@ -1694,7 +1695,7 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $result['merged'],
-            'order' => $result['order'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
         ], 201);
     }
 
@@ -1814,7 +1815,7 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $result['merged'],
-            'order' => $result['order'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
         ], 201);
     }
 
@@ -1960,7 +1961,7 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $result['merged'],
-            'order' => $result['order'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
         ], 201);
     }
 
@@ -2001,7 +2002,7 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $result['merged'],
-            'order' => $result['order'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
         ]);
     }
 
@@ -2141,7 +2142,7 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $result['merged'],
-            'order' => $result['order'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
         ], 201);
     }
 
@@ -2302,7 +2303,7 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $result['merged'],
-            'order' => $result['order'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
         ], 201);
     }
 
@@ -2350,7 +2351,7 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $result['merged'],
-            'order' => $result['order'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
         ]);
     }
 

@@ -3507,6 +3507,13 @@ export function OrderInventoryDetailPanel({
     () => inboundProcessingIsSummaryOnly(effectiveSerializationServices),
     [effectiveSerializationServices],
   );
+  const hasPersistedRoughSummaryRows = useMemo(() => {
+    const rough = inventoryDetail.rough_summary;
+    if (!rough || typeof rough !== 'object') return false;
+    const lines = (rough as Record<string, unknown>).lines;
+    return Array.isArray(lines) && lines.length > 0;
+  }, [inventoryDetailSig]);
+  const hasPersistedSummaryRows = simpleSummaryRows.length > 0 || summaryRows.length > 0;
 
   const summaryTableLocked = useMemo(
     () => isSummaryTableLocked(inventoryDetail as Record<string, unknown>),
@@ -3518,7 +3525,7 @@ export function OrderInventoryDetailPanel({
     [inventoryDetailSig],
   );
 
-  const showSortingEntry = servicesSelectionLocked && !isMarketplaceView;
+  const showSortingEntry = (servicesSelectionLocked || hasPersistedRoughSummaryRows || hasPersistedSummaryRows) && !isMarketplaceView;
   const showRoughWeightSection = showSortingEntry;
   /** Summary table can be entered after services are locked and sorting has started. */
   const showSummaryTableSection =
