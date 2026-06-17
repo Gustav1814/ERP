@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
 use App\Http\Controllers\Api\Crm\PickupByOptionController;
 use App\Http\Controllers\Api\Crm\ServiceCatalogController;
+use App\Http\Controllers\Api\Crm\SettingsCatalogController;
 use App\Permissions\ErpOrderDetailEditPermissions;
 use App\Permissions\ErpOrderViewPermissions;
 use Illuminate\Http\Request;
@@ -133,6 +134,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
             ->whereNumber('photoIndex');
     });
     // Read-only catalog data used across order detail (not limited to Settings page access).
+    Route::get('/settings/catalog', [SettingsCatalogController::class, 'index']);
     Route::get('/settings/inventory-types', [InventoryTypeController::class, 'index']);
     Route::get('/settings/marketplace-pk-statuses', [MarketplacePkStatusOptionController::class, 'index']);
     Route::get('/settings/marketplace-listing-statuses', [MarketplaceListingStatusOptionController::class, 'index']);

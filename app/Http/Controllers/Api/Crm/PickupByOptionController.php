@@ -10,10 +10,8 @@ use Illuminate\Validation\Rule;
 
 class PickupByOptionController extends Controller
 {
-    public function index(PickupBySyncService $pickupBySync)
+    public function index()
     {
-        $pickupBySync->migrateLegacyPickupByValues();
-
         return response()->json([
             'status' => 'ok',
             'data' => PickupByOption::query()->orderBy('sort_order')->orderBy('name')->get(),

@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { PageHeader, Card, Pill, Empty, ModalFrame, PageLoader, PaginationBar } from '../components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { useClientPagination } from '@/src/lib/pagination';
-import { fetchJson, fetchWithFallback } from '../lib/api';
+import { fetchWithFallback } from '../lib/api';
 import { ACCENT_OPTIONS, normalizeAccentId } from '../theme';
-import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
+import { useCrmSharedData, parseSettingsDataArray } from '@/src/context/CrmSharedDataContext';
 
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
 
@@ -133,7 +133,19 @@ export default function SettingsPage({
   onAccentChange: (id: string) => void;
 }) {
   const confirmAction = useConfirmAction();
-  const { refresh: refreshSharedCrmData } = useCrmSharedData();
+  const {
+    loaded: sharedSettingsLoaded,
+    refresh: refreshSharedCrmData,
+    servicesJson,
+    inventoryTypesJson,
+    industryTypesJson,
+    pickupByJson,
+    nextStepsJson,
+    marketplacePkStatusesJson,
+    marketplaceListingStatusesJson,
+    marketplaceListedTypesJson,
+    accountManagersJson,
+  } = useCrmSharedData();
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [inventoryTypes, setInventoryTypes] = useState<InventoryTypeItem[]>([]);
   const [pickupByOptions, setPickupByOptions] = useState<PickupByItem[]>([]);
@@ -143,7 +155,6 @@ export default function SettingsPage({
   const [marketplaceListedTypeOptions, setMarketplaceListedTypeOptions] = useState<MarketplaceListedTypeItem[]>([]);
   const [industryTypes, setIndustryTypes] = useState<IndustryTypeItem[]>([]);
   const [accountManagers, setAccountManagers] = useState<AccountManagerItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [crmUnavailable, setCrmUnavailable] = useState(false);
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
@@ -218,69 +229,53 @@ export default function SettingsPage({
     pagedItems: pagedSectionItems,
   } = useClientPagination(sectionItems, [activeSection]);
 
-  const loadSettings = async () => {
-    setLoading(true);
-    setError('');
-    setCrmUnavailable(false);
-    try {
-      const [servicesJson, inventoryJson, pickupByJson, nextStepsJson, marketplacePkStatusesJson, marketplaceListingStatusesJson, marketplaceListedTypesJson] =
-        await Promise.all([
-          fetchJson('/api/v1/crm/settings/services'),
-          fetchJson('/api/v1/crm/settings/inventory-types'),
-          fetchJson('/api/v1/crm/settings/pickup-by'),
-          fetchJson('/api/v1/crm/settings/next-steps'),
-          fetchJson('/api/v1/crm/settings/marketplace-pk-statuses'),
-          fetchJson('/api/v1/crm/settings/marketplace-listing-statuses'),
-          fetchJson('/api/v1/crm/settings/marketplace-listed-types'),
-        ]);
-      setServices(Array.isArray(servicesJson?.data) ? servicesJson.data : []);
-      setInventoryTypes(Array.isArray(inventoryJson?.data) ? inventoryJson.data : []);
-      setPickupByOptions(Array.isArray(pickupByJson?.data) ? pickupByJson.data : []);
-      setNextStepOptions(Array.isArray(nextStepsJson?.data) ? nextStepsJson.data : []);
-      setMarketplacePkStatusOptions(
-        Array.isArray(marketplacePkStatusesJson?.data) ? marketplacePkStatusesJson.data : [],
-      );
-      setMarketplaceListingStatusOptions(
-        Array.isArray(marketplaceListingStatusesJson?.data) ? marketplaceListingStatusesJson.data : [],
-      );
-      setMarketplaceListedTypeOptions(
-        Array.isArray(marketplaceListedTypesJson?.data) ? marketplaceListedTypesJson.data : [],
-      );
-      try {
-        const [industryJson, accountManagersJson] = await Promise.all([
-          fetchJson('/api/v1/crm/settings/industry-types'),
-          fetchJson('/api/v1/crm/settings/account-managers'),
-        ]);
-        setIndustryTypes(Array.isArray(industryJson?.data) ? industryJson.data : []);
-        setAccountManagers(Array.isArray(accountManagersJson?.data) ? accountManagersJson.data : []);
-      } catch {
-        setIndustryTypes([]);
-        setAccountManagers([]);
-      }
-    } catch (e) {
-      if (CRM_OPTIONAL_MODE) {
-        // Option B mode: keep ERP testable even when CRM APIs are not deployed yet.
-        setCrmUnavailable(true);
-        setServices([]);
-        setInventoryTypes([]);
-        setPickupByOptions([]);
-        setNextStepOptions([]);
-        setMarketplacePkStatusOptions([]);
-        setMarketplaceListingStatusOptions([]);
-        setMarketplaceListedTypeOptions([]);
-        setIndustryTypes([]);
-        setAccountManagers([]);
-      } else {
-        setError(e instanceof Error ? e.message : 'Unable to load settings.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
+  const listLoading = !sharedSettingsLoaded;
 
-  useEffect(() => {
-    void loadSettings();
-  }, []);
+  useLayoutEffect(() => {
+    if (!sharedSettingsLoaded) return;
+
+    setServices(parseSettingsDataArray<ServiceItem>(servicesJson));
+    setInventoryTypes(parseSettingsDataArray<InventoryTypeItem>(inventoryTypesJson));
+    setPickupByOptions(parseSettingsDataArray<PickupByItem>(pickupByJson));
+    setNextStepOptions(parseSettingsDataArray<NextStepItem>(nextStepsJson));
+    setMarketplacePkStatusOptions(parseSettingsDataArray<MarketplacePkStatusItem>(marketplacePkStatusesJson));
+    setMarketplaceListingStatusOptions(
+      parseSettingsDataArray<MarketplaceListingStatusItem>(marketplaceListingStatusesJson),
+    );
+    setMarketplaceListedTypeOptions(parseSettingsDataArray<MarketplaceListedTypeItem>(marketplaceListedTypesJson));
+    setIndustryTypes(parseSettingsDataArray<IndustryTypeItem>(industryTypesJson));
+    setAccountManagers(parseSettingsDataArray<AccountManagerItem>(accountManagersJson));
+
+    if (
+      CRM_OPTIONAL_MODE &&
+      !servicesJson &&
+      !inventoryTypesJson &&
+      !pickupByJson &&
+      !nextStepsJson &&
+      !marketplacePkStatusesJson &&
+      !marketplaceListingStatusesJson &&
+      !marketplaceListedTypesJson
+    ) {
+      setCrmUnavailable(true);
+    } else {
+      setCrmUnavailable(false);
+    }
+  }, [
+    sharedSettingsLoaded,
+    servicesJson,
+    inventoryTypesJson,
+    industryTypesJson,
+    pickupByJson,
+    nextStepsJson,
+    marketplacePkStatusesJson,
+    marketplaceListingStatusesJson,
+    marketplaceListedTypesJson,
+    accountManagersJson,
+  ]);
+
+  const reloadSettings = async () => {
+    await refreshSharedCrmData();
+  };
 
   const saveIndustryType = async () => {
     const trimmed = industryName.trim();
@@ -334,14 +329,14 @@ export default function SettingsPage({
   };
 
   useEffect(() => {
-    if (loading) return;
+    if (listLoading) return;
     if (sessionStorage.getItem('erp_settings_focus') !== 'inventory-types') return;
     sessionStorage.removeItem('erp_settings_focus');
     const el = document.getElementById('crm-settings-inventory-types');
     if (el) {
       requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     }
-  }, [loading]);
+  }, [listLoading]);
 
   const serviceModalTitle = useMemo(
     () => (serviceEditing ? 'Edit Service' : 'Add Service'),
@@ -419,8 +414,7 @@ export default function SettingsPage({
       return;
     }
     closeServiceModal();
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -618,8 +612,7 @@ export default function SettingsPage({
       return;
     }
     closePickupByModal();
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -652,8 +645,7 @@ export default function SettingsPage({
       return;
     }
     closeNextStepModal();
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -693,8 +685,7 @@ export default function SettingsPage({
       return;
     }
     closeMarketplacePkStatusModal();
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -737,8 +728,7 @@ export default function SettingsPage({
       return;
     }
     closeMarketplaceListingStatusModal();
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -781,8 +771,7 @@ export default function SettingsPage({
       return;
     }
     closeMarketplaceListedTypeModal();
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -815,8 +804,7 @@ export default function SettingsPage({
       return;
     }
     closeIndustryModal();
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -849,8 +837,7 @@ export default function SettingsPage({
       return;
     }
     closeAccountManagerModal();
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -893,8 +880,7 @@ export default function SettingsPage({
       return;
     }
     closeInventoryModal();
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -997,8 +983,7 @@ export default function SettingsPage({
       }
     }
     setDeleteTarget(null);
-    await loadSettings();
-    await refreshSharedCrmData();
+    await reloadSettings();
     setSaving(false);
   };
 
@@ -1296,7 +1281,7 @@ export default function SettingsPage({
           </div>
 
           <div className="mt-4 space-y-2">
-            {loading ? (
+            {listLoading ? (
               <PageLoader label="Loading settings…" />
             ) : activeSection === 'services' ? (
               sectionTotal > 0 ? (
@@ -1666,7 +1651,7 @@ export default function SettingsPage({
             ) : (
               <Empty label="No account managers found." />
             )}
-            {!loading ? (
+            {!listLoading ? (
               <PaginationBar
                 page={sectionPage}
                 pageSize={sectionPageSize}
