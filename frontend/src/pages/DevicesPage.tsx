@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Monitor, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowUpRight, Monitor, Network, RefreshCw, Router, Search, ShieldCheck, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Dot, Empty, PageHeader, PaginationBar, Pill, Td, Th, PageLoader, ThemedSelect } from '../components/ui';
 import { SummaryTableScrollShell } from '../components/order/SummaryTableScrollShell';
 import { fetchJson } from '../lib/api';
@@ -54,9 +55,8 @@ type PaginationMeta = {
 };
 
 type InventoryTypeOption = {
-  id: number;
   name: string;
-  data_classification?: 'data_bearing' | 'non_data_bearing' | null;
+  count: number;
 };
 
 const DEVICES_PAGE_DATA_CLASSIFICATION = 'non_data_bearing';
@@ -78,13 +78,6 @@ function conditionTone(grade: string | null | undefined): 'emerald' | 'amber' | 
   return 'rose';
 }
 
-function groupInventoryTypesByClassification(options: InventoryTypeOption[]) {
-  return {
-    dataBearing: options.filter((option) => option.data_classification === 'data_bearing'),
-    nonDataBearing: options.filter((option) => option.data_classification !== 'data_bearing'),
-  };
-}
-
 function SummaryText({
   value,
   mono = false,
@@ -102,14 +95,40 @@ function SummaryText({
   return (
     <span
       className={[
-        'block max-w-[16rem] truncate text-xs',
-        mono ? 'font-mono text-[11px]' : '',
-        isEmpty || muted ? 'text-muted' : 'text-fg',
+        'block min-w-0 max-w-[16rem] truncate text-[12px] leading-5',
+        mono ? 'font-mono text-[11px] tabular-nums tracking-normal' : '',
+        isEmpty || muted ? 'text-muted' : 'font-medium text-fg',
         className,
       ].filter(Boolean).join(' ')}
       title={!isEmpty ? text : undefined}
     >
       {text}
+    </span>
+  );
+}
+
+function deviceTypeIcon(type: string): LucideIcon {
+  const normalized = type.toLowerCase();
+  if (normalized.includes('firewall')) return ShieldCheck;
+  if (normalized.includes('router')) return Router;
+  if (normalized.includes('switch') || normalized.includes('network')) return Network;
+  return Monitor;
+}
+
+function DeviceTypeBadge({ value }: { value: string | null | undefined }) {
+  const label = value?.trim();
+  if (!label) {
+    return <span className="text-xs text-muted">—</span>;
+  }
+
+  const Icon = deviceTypeIcon(label);
+
+  return (
+    <span className="erp-device-type-badge" title={label}>
+      <span className="erp-device-type-badge__icon" aria-hidden="true">
+        <Icon size={13} strokeWidth={2.2} />
+      </span>
+      <span className="erp-device-type-badge__label">{label}</span>
     </span>
   );
 }
@@ -127,20 +146,8 @@ export default function DevicesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
-  // Inventory type options for filter
+  // Device type options with counts from rows currently available in this page's data source.
   const [deviceTypeOptions, setDeviceTypeOptions] = useState<InventoryTypeOption[]>([]);
-
-  // Load inventory types for the filter dropdown
-  useEffect(() => {
-    fetchJson('/api/v1/crm/settings/inventory-types')
-      .then((res) => {
-        const data = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
-        setDeviceTypeOptions(data);
-      })
-      .catch(() => {
-        // Ignore — filter will be empty
-      });
-  }, []);
 
   const loadDevices = useCallback(async () => {
     setLoading(true);
@@ -170,6 +177,32 @@ export default function DevicesPage() {
     void loadDevices();
   }, [loadDevices]);
 
+  const loadDeviceTypeOptions = useCallback(async () => {
+    try {
+      const params = new URLSearchParams();
+      params.set('type_counts', '1');
+      params.set('data_classification', DEVICES_PAGE_DATA_CLASSIFICATION);
+      if (searchTerm) params.set('search', searchTerm);
+
+      const res = await fetchJson(`/api/v1/crm/devices?${params.toString()}`);
+      const rows = Array.isArray(res?.data) ? res.data : [];
+      setDeviceTypeOptions(
+        rows
+          .map((row: Record<string, unknown>) => ({
+            name: String(row.name ?? '').trim(),
+            count: Number(row.count ?? 0),
+          }))
+          .filter((row: InventoryTypeOption) => row.name !== '' && row.count > 0),
+      );
+    } catch {
+      setDeviceTypeOptions([]);
+    }
+  }, [searchTerm]);
+
+  useEffect(() => {
+    void loadDeviceTypeOptions();
+  }, [loadDeviceTypeOptions]);
+
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
@@ -192,13 +225,6 @@ export default function DevicesPage() {
     };
   }, [meta.total, devices.length]);
 
-  const groupedDeviceTypeOptions = useMemo(
-    () => groupInventoryTypesByClassification(
-      deviceTypeOptions.filter((option) => option.data_classification === DEVICES_PAGE_DATA_CLASSIFICATION),
-    ),
-    [deviceTypeOptions],
-  );
-
   if (loading && devices.length === 0) {
     return <PageLoader label="Loading devices…" layout="screen" />;
   }
@@ -217,29 +243,16 @@ export default function DevicesPage() {
         <ThemedSelect
           value={deviceTypeFilter}
           onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setDeviceTypeFilter(e.target.value)}
-          wrapperClassName="w-auto"
-          className="h-9 min-w-[10rem] text-xs font-medium"
+          wrapperClassName="w-auto max-w-full"
+          className="h-9 min-w-[15rem] max-w-full text-xs font-medium"
           aria-label="Filter by device type"
         >
           <option value="">All Device Types</option>
-          {groupedDeviceTypeOptions.dataBearing.length > 0 && (
-            <optgroup label="Data Bearing">
-              {groupedDeviceTypeOptions.dataBearing.map((opt) => (
-                <option key={opt.id} value={opt.name}>
-                  {opt.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {groupedDeviceTypeOptions.nonDataBearing.length > 0 && (
-            <optgroup label="Non-Data Bearing">
-              {groupedDeviceTypeOptions.nonDataBearing.map((opt) => (
-                <option key={opt.id} value={opt.name}>
-                  {opt.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
+          {deviceTypeOptions.map((opt) => (
+            <option key={opt.name} value={opt.name}>
+              {opt.name} ({opt.count.toLocaleString()})
+            </option>
+          ))}
         </ThemedSelect>
 
         {/* Search */}
@@ -296,13 +309,40 @@ export default function DevicesPage() {
       )}
 
       {/* Table */}
-      <div className="overflow-hidden rounded-xl border border-divider bg-card">
+      <div className="erp-devices-table-panel overflow-hidden rounded-xl border border-divider bg-card">
         <SummaryTableScrollShell
           className="erp-devices-summary-scroll"
           horizontalScrollbarPosition="none"
           aria-label="Devices summary table"
         >
-          <table className="table-sticky-head min-w-[2400px] w-full border-separate border-spacing-0">
+          <table className="erp-devices-table table-sticky-head min-w-[2900px] w-full border-separate border-spacing-0">
+          <colgroup>
+            <col style={{ width: '4rem' }} />
+            <col style={{ width: '9rem' }} />
+            <col style={{ width: '15rem' }} />
+            <col style={{ width: '14rem' }} />
+            <col style={{ width: '8.5rem' }} />
+            <col style={{ width: '14rem' }} />
+            <col style={{ width: '11rem' }} />
+            <col style={{ width: '14rem' }} />
+            <col style={{ width: '15rem' }} />
+            <col style={{ width: '14rem' }} />
+            <col style={{ width: '12rem' }} />
+            <col style={{ width: '9rem' }} />
+            <col style={{ width: '10rem' }} />
+            <col style={{ width: '8rem' }} />
+            <col style={{ width: '10rem' }} />
+            <col style={{ width: '7rem' }} />
+            <col style={{ width: '7rem' }} />
+            <col style={{ width: '7rem' }} />
+            <col style={{ width: '9rem' }} />
+            <col style={{ width: '11rem' }} />
+            <col style={{ width: '13rem' }} />
+            <col style={{ width: '12rem' }} />
+            <col style={{ width: '13rem' }} />
+            <col style={{ width: '12rem' }} />
+            <col style={{ width: '20rem' }} />
+          </colgroup>
           <thead>
             <tr>
               <Th>#</Th>
@@ -351,14 +391,27 @@ export default function DevicesPage() {
                 return (
                   <tr
                     key={device.id}
-                    className="cursor-pointer border-t border-divider transition-colors hover:bg-subtle"
+                    className="group/device-row cursor-pointer border-t border-divider transition-colors hover:bg-subtle"
                     onClick={() => device.erp_order_id && navigateToRoute(`orders/${device.erp_order_id}`)}
                   >
                     <Td>
-                      <span className="text-[11px] tabular-nums text-muted">{rowNum}</span>
+                      <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-subtle px-1.5 text-[11px] font-semibold tabular-nums text-muted">
+                        {rowNum}
+                      </span>
                     </Td>
                     <Td>
-                      <SummaryText value={device.source_order_id || device.order?.source_order_id} mono muted={false} />
+                      <span className="inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-fg transition group-hover/device-row:bg-accent/10">
+                        <SummaryText
+                          value={device.source_order_id || device.order?.source_order_id}
+                          mono
+                          muted={false}
+                          className="max-w-[7rem] font-semibold"
+                        />
+                        <ArrowUpRight
+                          size={12}
+                          className="shrink-0 text-muted opacity-0 transition-opacity group-hover/device-row:opacity-100"
+                        />
+                      </span>
                     </Td>
                     <Td>
                       <SummaryText value={device.company?.name} muted={false} className="max-w-[13rem]" />
@@ -370,14 +423,7 @@ export default function DevicesPage() {
                       <SummaryText value={device.part_number} mono />
                     </Td>
                     <Td>
-                      {device.device_type ? (
-                        <Pill tone="cyan">
-                          <Monitor size={10} />
-                          {device.device_type}
-                        </Pill>
-                      ) : (
-                        <span className="text-xs text-muted">—</span>
-                      )}
+                      <DeviceTypeBadge value={device.device_type} />
                     </Td>
                     <Td>
                       <SummaryText value={device.serial_number} mono muted={false} />

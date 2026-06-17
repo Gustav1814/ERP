@@ -109,6 +109,28 @@ class DeviceController extends Controller
             });
         }
 
+        if ($request->boolean('type_counts')) {
+            $counts = (clone $query)
+                ->reorder()
+                ->select([
+                    'rows.device_type',
+                    DB::raw('COUNT(*) as device_count'),
+                ])
+                ->whereNotNull('rows.device_type')
+                ->whereRaw("TRIM(rows.device_type) <> ''")
+                ->groupBy('rows.device_type')
+                ->orderBy('rows.device_type')
+                ->get()
+                ->map(fn ($row) => [
+                    'name' => $row->device_type,
+                    'count' => (int) $row->device_count,
+                ])
+                ->values()
+                ->all();
+
+            return response()->json(['data' => $counts]);
+        }
+
         $paginated = $query->paginate($perPage);
         $items = collect($paginated->items())->map(function ($row) {
             return [

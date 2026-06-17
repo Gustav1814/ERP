@@ -461,6 +461,84 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   border-collapse: separate;
   border-spacing: 0;
 }
+
+/* Devices overview: dense, clean scan table */
+.erp-devices-table-panel {
+  box-shadow:
+    0 18px 48px color-mix(in srgb, var(--fg) 8%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 45%, transparent);
+}
+.erp-devices-summary-scroll .erp-summary-table-scroll-shell {
+  border-color: color-mix(in srgb, var(--divider) 70%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 96%, var(--subtle)), var(--bg-card));
+}
+.erp-devices-summary-scroll .erp-summary-table-scroll-viewport {
+  scrollbar-gutter: stable;
+}
+.erp-devices-table {
+  table-layout: fixed;
+}
+.erp-devices-table th,
+.erp-devices-table td {
+  height: 3.55rem;
+  overflow: hidden;
+  padding: 0.7rem 0.8rem !important;
+  vertical-align: middle;
+}
+.erp-devices-table.table-sticky-head thead th {
+  height: 2.85rem;
+  color: color-mix(in srgb, var(--muted) 84%, var(--fg)) !important;
+  letter-spacing: 0.08em;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg-card) 88%, var(--subtle-strong)),
+      color-mix(in srgb, var(--bg-card) 96%, var(--subtle))
+    ) !important;
+}
+.erp-devices-table tbody td {
+  background: var(--bg-card);
+}
+.erp-devices-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--subtle) 16%, var(--bg-card));
+}
+.erp-devices-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--accent-muted) 58%, var(--bg-card)) !important;
+}
+.erp-device-type-badge {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+  border-radius: 0.5rem;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, var(--bg-card)), color-mix(in srgb, var(--accent) 4%, var(--bg-card)));
+  padding: 0.25rem 0.55rem 0.25rem 0.3rem;
+  color: var(--accent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card-shine) 45%, transparent);
+  vertical-align: middle;
+}
+.erp-device-type-badge__icon {
+  display: inline-flex;
+  height: 1.35rem;
+  width: 1.35rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.erp-device-type-badge__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+}
 /* Themed single-select tiles (Add Data order serial number mode, etc.) */
 .erp-choice-toggle__option {
   display: flex;
