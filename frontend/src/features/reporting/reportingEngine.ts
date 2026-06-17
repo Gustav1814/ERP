@@ -365,6 +365,8 @@ export const REPORT_MEASURES: ReportMeasure[] = [
   },
 ];
 
+export const BLANK_FILTER_VALUE = '__blank__';
+
 export const REPORT_FILTER_OPERATORS: Record<ReportFieldType, Array<{ id: ReportFilterOperator; label: string }>> = {
   text: [
     { id: 'equals', label: 'is' },
@@ -659,21 +661,70 @@ export function buildReportRecords(companies: Company[], dataset: ReportDatasetI
   return records;
 }
 
-function comparable(value: unknown): string {
-  return cleanText(value).toLowerCase();
+export function canonicalFieldValue(record: ReportRecord, fieldId: string): string {
+  const field = dimensionById(fieldId);
+  const raw = record[fieldId];
+  if (field?.type === 'number') {
+    const text = cleanText(raw);
+    return text === '' ? '' : String(finiteNumber(raw));
+  }
+  if (field?.type === 'date') {
+    return datePrefix(raw);
+  }
+  return cleanText(raw);
+}
+
+export function formatFilterOptionLabel(value: string): string {
+  return value === BLANK_FILTER_VALUE ? 'Unassigned' : value;
+}
+
+export function normalizeReportFilter(filter: ReportFilter): ReportFilter | null {
+  const field = dimensionById(filter.fieldId);
+  if (!field) return null;
+  const allowedOperators = REPORT_FILTER_OPERATORS[field.type];
+  const operator = allowedOperators.some((item) => item.id === filter.operator)
+    ? filter.operator
+    : allowedOperators[0].id;
+  return { ...filter, operator };
+}
+
+export function sanitizeReportFilters(filters: ReportFilter[], dataset?: ReportDatasetId): ReportFilter[] {
+  return filters
+    .map(normalizeReportFilter)
+    .filter((filter): filter is ReportFilter => Boolean(filter))
+    .filter((filter) => !dataset || dimensionById(filter.fieldId)?.datasets.includes(dataset));
+}
+
+function comparableFieldValue(record: ReportRecord, fieldId: string): string {
+  return canonicalFieldValue(record, fieldId).toLowerCase();
+}
+
+function comparableFilterValue(filter: ReportFilter, field: ReportDimension): string {
+  if (filter.value === BLANK_FILTER_VALUE) return '';
+  if (field.type === 'date') return datePrefix(filter.value);
+  return cleanText(filter.value).toLowerCase();
+}
+
+function matchesBlankFilter(record: ReportRecord, filter: ReportFilter): boolean {
+  const isBlank = canonicalFieldValue(record, filter.fieldId) === '';
+  if (filter.operator === 'not_equals') return !isBlank;
+  return isBlank;
 }
 
 export function applyReportFilters(records: ReportRecord[], filters: ReportFilter[]): ReportRecord[] {
-  const active = filters.filter((filter) => filter.value.trim() !== '');
+  const active = sanitizeReportFilters(filters).filter((filter) => filter.value.trim() !== '');
   if (active.length === 0) return records;
 
   return records.filter((record) =>
     active.every((filter) => {
       const field = dimensionById(filter.fieldId);
-      if (field?.type === 'number') {
-        const rawActual = cleanText(record[filter.fieldId]);
-        if (rawActual === '') return filter.operator === 'not_equals';
-        const actual = finiteNumber(record[filter.fieldId]);
+      if (!field) return true;
+      if (filter.value === BLANK_FILTER_VALUE) return matchesBlankFilter(record, filter);
+
+      if (field.type === 'number') {
+        const actualText = canonicalFieldValue(record, filter.fieldId);
+        if (actualText === '') return filter.operator === 'not_equals';
+        const actual = finiteNumber(actualText);
         const expected = finiteNumber(filter.value);
         if (filter.operator === 'not_equals') return actual !== expected;
         if (filter.operator === 'greater_than') return actual > expected;
@@ -681,8 +732,8 @@ export function applyReportFilters(records: ReportRecord[], filters: ReportFilte
         return actual === expected;
       }
 
-      const actual = comparable(record[filter.fieldId]);
-      const expected = comparable(filter.value);
+      const actual = comparableFieldValue(record, filter.fieldId);
+      const expected = comparableFilterValue(filter, field);
       switch (filter.operator) {
         case 'not_equals':
           return actual !== expected;
@@ -701,9 +752,13 @@ export function applyReportFilters(records: ReportRecord[], filters: ReportFilte
 }
 
 export function reportFilterOptions(records: ReportRecord[], fieldId: string, limit = 200): string[] {
-  return [...new Set(records.map((record) => cleanText(record[fieldId])).filter(Boolean))]
-    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' }))
-    .slice(0, limit);
+  const values = records.map((record) => canonicalFieldValue(record, fieldId));
+  const hasBlank = values.some((value) => value === '');
+  const distinct = [...new Set(values.filter(Boolean))].sort((left, right) =>
+    left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' }),
+  );
+  const options = hasBlank ? [BLANK_FILTER_VALUE, ...distinct] : distinct;
+  return options.slice(0, limit);
 }
 
 function groupDisplayValue(record: ReportRecord, dimensionId: string): string {

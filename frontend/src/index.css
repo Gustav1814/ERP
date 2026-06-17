@@ -539,6 +539,43 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   font-weight: 650;
   line-height: 1.2;
 }
+
+/* Dynamic reporting: polished workspace hierarchy */
+.erp-reporting-control-card,
+.erp-reporting-builder-card,
+.erp-reporting-output-card,
+.erp-reporting-catalog-card {
+  border-color: color-mix(in srgb, var(--divider) 72%, transparent);
+  box-shadow:
+    0 16px 44px color-mix(in srgb, var(--fg) 7%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 42%, transparent);
+}
+.erp-reporting-control-card {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 94%, var(--subtle)), var(--bg-card));
+}
+.erp-reporting-builder-card {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--bg-card) 92%, var(--subtle)), var(--bg-card) 58%);
+}
+.erp-reporting-catalog-card {
+  background: color-mix(in srgb, var(--bg-card) 96%, var(--subtle));
+}
+.erp-reporting-table-shell {
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 72%, transparent);
+  box-shadow:
+    0 14px 38px color-mix(in srgb, var(--fg) 6%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 35%, transparent);
+}
+.erp-reporting-table-shell table th,
+.erp-reporting-table-shell table td {
+  padding-left: 1rem !important;
+  padding-right: 1rem !important;
+}
+.erp-reporting-table-shell table tbody tr:nth-child(even) td {
+  background-color: color-mix(in srgb, var(--subtle) 14%, transparent);
+}
 /* Themed single-select tiles (Add Data order serial number mode, etc.) */
 .erp-choice-toggle__option {
   display: flex;
@@ -920,6 +957,52 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
 .erp-marketplace-processed-table thead .erp-mkt-col-sticky-left-2 {
   z-index: 6;
   background: color-mix(in srgb, var(--subtle) 72%, var(--card));
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled > td {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--amber) 13%, var(--card)) 0%,
+      color-mix(in srgb, var(--amber) 7%, var(--card)) 42%,
+      color-mix(in srgb, var(--card) 94%, var(--amber)) 100%
+    ) !important;
+  color: color-mix(in srgb, var(--fg) 92%, var(--amber));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--amber) 20%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--amber) 16%, transparent);
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled > td:first-child {
+  box-shadow:
+    inset 4px 0 0 color-mix(in srgb, var(--amber) 72%, var(--fg)),
+    inset 0 1px 0 color-mix(in srgb, var(--amber) 20%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--amber) 16%, transparent);
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled:hover > td,
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled:nth-child(even) > td,
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled > .erp-mkt-col-sticky-left,
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled > .erp-mkt-col-sticky-left-2 {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--amber) 15%, var(--card)) 0%,
+      color-mix(in srgb, var(--amber) 8%, var(--card)) 46%,
+      color-mix(in srgb, var(--card) 94%, var(--amber)) 100%
+    ) !important;
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled .erp-summary-cell-text {
+  color: color-mix(in srgb, var(--fg) 90%, var(--amber));
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled .erp-summary-cell-text--muted {
+  color: color-mix(in srgb, var(--muted) 76%, var(--amber));
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled .erp-mkt-col-pull span {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--amber) 34%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber) 13%, var(--card));
+  padding: 0.25rem 0.55rem;
+  color: color-mix(in srgb, var(--amber) 78%, var(--fg));
 }
 .erp-mkt-editable-cell {
   cursor: cell;
@@ -2549,6 +2632,66 @@ table tbody tr:hover td {
   border-radius: 999px;
   background: var(--accent);
   animation: erp-marketplace-pushed-today-dot-blink 1s ease-in-out infinite;
+}
+.erp-marketplace-orders-shell {
+  border: 1px solid color-mix(in srgb, var(--divider) 70%, transparent);
+  border-radius: 1.25rem;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 96%, var(--subtle)), var(--bg-card));
+  box-shadow:
+    0 18px 48px color-mix(in srgb, var(--fg) 8%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 42%, transparent);
+}
+.erp-marketplace-orders-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.erp-marketplace-orders-table thead th {
+  height: 3rem;
+  padding-top: 0.85rem !important;
+  padding-bottom: 0.85rem !important;
+  color: color-mix(in srgb, var(--muted) 82%, var(--fg)) !important;
+  letter-spacing: 0.08em;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg-card) 92%, var(--subtle-strong)),
+      color-mix(in srgb, var(--bg-card) 98%, var(--subtle))
+    ) !important;
+}
+.erp-marketplace-orders-table tbody td {
+  height: 3.45rem;
+  border-bottom-color: color-mix(in srgb, var(--divider) 38%, transparent) !important;
+  background: color-mix(in srgb, var(--bg-card) 98%, var(--subtle));
+}
+.erp-marketplace-orders-table tbody tr:nth-child(even) > td {
+  background: color-mix(in srgb, var(--subtle) 12%, var(--bg-card));
+}
+.erp-marketplace-orders-table tbody tr:hover > td {
+  background: color-mix(in srgb, var(--accent-muted) 42%, var(--bg-card)) !important;
+}
+.erp-marketplace-count-pill {
+  display: inline-flex;
+  min-width: 4.25rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--divider) 80%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-card) 92%, var(--subtle));
+  padding: 0.25rem 0.7rem;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--fg);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card-shine) 36%, transparent);
+}
+.erp-marketplace-pushed-today-count {
+  display: inline-flex;
+  min-width: 2.35rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+  padding: 0.2rem 0.55rem;
 }
 .erp-orders-list-table th,
 .erp-orders-list-table td {

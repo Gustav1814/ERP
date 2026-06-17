@@ -736,7 +736,11 @@ export function MarketplaceProcessedRowsTable({
         <table className="table-sticky-head erp-marketplace-summary-table erp-marketplace-processed-table min-w-[3200px] w-full border-separate border-spacing-0 text-[14px]">
           <thead>
             <tr>
-              {showPullColumn ? <Th className="erp-mkt-col-pull">Pull</Th> : null}
+              {showPullColumn ? (
+                <Th className="erp-mkt-col-pull">
+                  <span className="sr-only">Pull row</span>
+                </Th>
+              ) : null}
               {canMoveToListed ? (
                 <Th className="erp-mkt-col-select min-w-[3.5rem]">
                   <input

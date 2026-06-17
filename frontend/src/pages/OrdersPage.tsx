@@ -1677,7 +1677,11 @@ export default function OrdersPage({
           <>
         <TableShell
           fitContent
-          tableClassName="erp-orders-list-table text-[13px] font-medium"
+          className={marketplaceMode ? 'erp-marketplace-orders-shell' : ''}
+          tableClassName={cn(
+            'erp-orders-list-table text-[13px] font-medium',
+            marketplaceMode && 'erp-marketplace-orders-table',
+          )}
         >
           <thead>
             <tr>
@@ -1763,10 +1767,8 @@ export default function OrdersPage({
               <tr
                 key={r.id}
                 className={cn(
-                  'group align-middle cursor-pointer',
-                  hasMarketplacePushToday
-                    ? 'erp-marketplace-row--pushed-today'
-                    : 'transition-colors hover:bg-subtle/60',
+                  'group align-middle cursor-pointer transition-colors hover:bg-subtle/60',
+                  hasMarketplacePushToday && 'erp-marketplace-row--pushed-today',
                 )}
                 onClick={() => {
                   if (isQueueWorkflowNav(queueNavId)) {
@@ -1887,7 +1889,11 @@ export default function OrdersPage({
                   </Td>
                 ) : null}
                 <Td align="right" className="hidden md:table-cell tabular-nums text-[13px] font-medium text-fg">
-                  {quantityMetricDisplay}
+                  {marketplaceMode && marketplaceStage === 'pending-processing' && marketplaceMetricDisplay !== '—' ? (
+                    <span className="erp-marketplace-count-pill">{quantityMetricDisplay}</span>
+                  ) : (
+                    quantityMetricDisplay
+                  )}
                 </Td>
                 {!marketplaceMode ? (
                   <Td className="erp-orders-list-table__dates align-middle min-w-0">

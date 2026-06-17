@@ -46,15 +46,18 @@ import {
   REPORT_DIMENSIONS,
   REPORT_FILTER_OPERATORS,
   REPORT_MEASURES,
-  REPORT_SOURCE_COLUMNS,
   aggregateReportRecords,
   applyReportFilters,
+  BLANK_FILTER_VALUE,
   buildReportRecords,
   dimensionById,
+  formatFilterOptionLabel,
   formatMeasureValue,
   measureById,
+  normalizeReportFilter,
   reportFilterOptions,
   reportRowsToCsv,
+  sanitizeReportFilters,
   sourceRecordsToCsv,
   type ReportDatasetId,
   type ReportFieldKind,
@@ -91,20 +94,6 @@ const CHART_COLORS = [
   '#db2777',
   '#9333ea',
 ];
-const DATASET_DETAILS: Record<ReportDatasetId, { label: string; description: string }> = {
-  orders: {
-    label: 'Orders',
-    description: 'One source row per ERP order, including company, pickup, workflow, financial, and inventory totals.',
-  },
-  devices: {
-    label: 'Detailed devices',
-    description: 'One source row per detailed inventory device, with its parent company and order data.',
-  },
-  rough_inventory: {
-    label: 'Rough inventory',
-    description: 'One source row per inbound rough-summary line, with parsed quantities and parent order data.',
-  },
-};
 
 function readSavedViews(): SavedReportView[] {
   if (typeof window === 'undefined') return [];
@@ -318,6 +307,12 @@ function FilterRow({
   const optionRecords = applyReportFilters(records, otherFilters);
   const options = field ? reportFilterOptions(optionRecords, field.id, 200) : [];
   const listId = `report-filter-${filter.id}`;
+  const useSelectValue =
+    field &&
+    options.length > 0 &&
+    (filter.operator === 'equals' ||
+      (field.type === 'text' && filter.operator === 'not_equals') ||
+      (field.type === 'number' && filter.operator === 'not_equals'));
 
   return (
     <div className="rounded-xl border border-divider bg-subtle/30 p-2.5">
@@ -346,7 +341,14 @@ function FilterRow({
           wrapperClassName="w-full"
           className="h-9 text-[12px]"
           value={filter.operator}
-          onChange={(event) => onChange({ ...filter, operator: event.target.value as ReportFilter['operator'] })}
+          onChange={(event) => {
+            const operator = event.target.value as ReportFilter['operator'];
+            onChange({
+              ...filter,
+              operator,
+              value: operator === filter.operator ? filter.value : '',
+            });
+          }}
         >
           {REPORT_FILTER_OPERATORS[field?.type ?? 'text'].map((operator) => (
             <option key={operator.id} value={operator.id}>
@@ -355,19 +357,37 @@ function FilterRow({
           ))}
         </ThemedSelect>
         <div className="min-w-0">
-          <input
-            type={field?.type === 'date' ? 'date' : field?.type === 'number' ? 'number' : 'text'}
-            list={field?.type === 'text' ? listId : undefined}
-            className="input-surface h-9 w-full px-2 text-[12px]"
-            value={filter.value}
-            placeholder="Select or type a value"
-            onChange={(event) => onChange({ ...filter, value: event.target.value })}
-          />
-          {field?.type === 'text' ? (
-            <datalist id={listId}>
+          {useSelectValue ? (
+            <ThemedSelect
+              wrapperClassName="w-full"
+              className="h-9 text-[12px]"
+              value={filter.value}
+              onChange={(event) => onChange({ ...filter, value: event.target.value })}
+            >
+              <option value="">Select a value</option>
               {options.map((option) => (
-                <option key={option} value={option} />
+                <option key={option} value={option}>
+                  {formatFilterOptionLabel(option)}
+                </option>
               ))}
+            </ThemedSelect>
+          ) : (
+            <input
+              type={field?.type === 'date' ? 'date' : field?.type === 'number' ? 'number' : 'text'}
+              list={field?.type === 'text' && options.length > 0 ? listId : undefined}
+              className="input-surface h-9 w-full px-2 text-[12px]"
+              value={filter.value}
+              placeholder={field?.type === 'date' ? 'YYYY-MM-DD' : field?.type === 'number' ? 'Enter a number' : 'Select or type a value'}
+              onChange={(event) => onChange({ ...filter, value: event.target.value })}
+            />
+          )}
+          {field?.type === 'text' && !useSelectValue && options.length > 0 ? (
+            <datalist id={listId}>
+              {options
+                .filter((option) => option !== BLANK_FILTER_VALUE)
+                .map((option) => (
+                  <option key={option} value={option} />
+                ))}
             </datalist>
           ) : null}
         </div>
@@ -380,7 +400,7 @@ function FilterRow({
           <Trash2 size={14} aria-hidden />
         </button>
       </div>
-      {options.length > 0 && field?.type === 'text' ? (
+      {options.length > 0 ? (
         <p className="mt-1.5 text-[10px] text-muted">
           Dynamic values: {options.length.toLocaleString()} available for the current filter context.
         </p>
@@ -663,10 +683,6 @@ export default function DynamicReportingPage() {
       return next;
     });
   };
-  const sourceExportColumnCount = useMemo(
-    () => REPORT_SOURCE_COLUMNS.filter((column) => column.datasets.includes(dataset)).length,
-    [dataset],
-  );
 
   const addDimension = (id: string) => {
     if (!dimensionById(id)?.datasets.includes(dataset)) return;
@@ -682,12 +698,12 @@ export default function DynamicReportingPage() {
     if (!field) return;
     setFilters((current) => [
       ...current,
-      {
+      normalizeReportFilter({
         id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
         fieldId: field.id,
         operator: REPORT_FILTER_OPERATORS[field.type][0].id,
         value: '',
-      },
+      })!,
     ]);
   };
   const setQuickFilter = (fieldId: string, value: string) => {
@@ -697,15 +713,14 @@ export default function DynamicReportingPage() {
     setFilters((current) => {
       const withoutExisting = current.filter((filter) => filter.id !== id);
       if (value.trim() === '') return withoutExisting;
-      return [
-        ...withoutExisting,
-        {
-          id,
-          fieldId,
-          operator: 'equals',
-          value,
-        },
-      ];
+      const nextFilter = normalizeReportFilter({
+        id,
+        fieldId,
+        operator: 'equals',
+        value,
+      });
+      if (!nextFilter) return withoutExisting;
+      return [...withoutExisting, nextFilter];
     });
   };
 
@@ -723,7 +738,7 @@ export default function DynamicReportingPage() {
       if (nextDataset === 'rough_inventory') return ['rough_quantity_sum'];
       return ['order_count'];
     });
-    setFilters((current) => current.filter((filter) => dimensionById(filter.fieldId)?.datasets.includes(nextDataset)));
+    setFilters((current) => sanitizeReportFilters(current, nextDataset));
     setSavedViewId('');
   };
 
@@ -762,7 +777,7 @@ export default function DynamicReportingPage() {
     setDataset(view.dataset);
     setDimensions(withFixedDimension(view.dimensions));
     setMeasures(view.measures);
-    setFilters(view.filters);
+    setFilters(sanitizeReportFilters(view.filters, view.dataset));
     setVisualization(view.visualization);
   };
 
@@ -830,8 +845,8 @@ export default function DynamicReportingPage() {
         }
       />
 
-      <Card className="p-4 md:p-5">
-        <div className="grid gap-3 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
+      <Card className="erp-reporting-control-card p-4 md:p-5">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
           <label className="block">
             <span className="label-mono">Dataset</span>
             <ThemedSelect
@@ -846,7 +861,7 @@ export default function DynamicReportingPage() {
             </ThemedSelect>
           </label>
           <label className="block">
-            <span className="label-mono">Saved report views</span>
+            <span className="label-mono">Saved views</span>
             <div className="mt-2 flex gap-2">
               <ThemedSelect
                 wrapperClassName="min-w-0 flex-1"
@@ -886,60 +901,18 @@ export default function DynamicReportingPage() {
             Refresh data
           </button>
         </div>
-        <div className="mt-4 rounded-xl border border-divider bg-subtle/30 px-3 py-2.5">
-          <p className="text-[11px] font-semibold text-fg">{DATASET_DETAILS[dataset].label} reporting grain</p>
-          <p className="mt-0.5 text-[10px] leading-relaxed text-muted">
-            {DATASET_DETAILS[dataset].description} The complete source export includes {sourceExportColumnCount.toLocaleString()} columns and respects active filters.
-          </p>
-        </div>
       </Card>
 
-      <div className="grid gap-5 xl:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
-          <Card className="p-4">
-            <div className="flex items-center gap-2">
-              <Database size={16} className="text-accent" aria-hidden />
-              <div>
-                <p className="text-sm font-semibold text-fg">Field catalog</p>
-                <p className="text-[10px] text-muted">Drag or click fields to add them.</p>
-              </div>
-            </div>
-            <div className="mt-3 flex h-10 items-center gap-2 rounded-xl border border-divider bg-subtle px-3 transition-all focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_15%,transparent)]">
-              <Search size={14} className="shrink-0 text-muted" aria-hidden />
-              <input
-                value={fieldSearch}
-                onChange={(event) => setFieldSearch(event.target.value)}
-                className="h-full min-w-0 flex-1 bg-transparent text-[12px] leading-5 text-fg placeholder:text-muted/75 focus:outline-none"
-                placeholder="Search fields"
-              />
-            </div>
-            <div className="mt-4 max-h-[58vh] space-y-2 overflow-y-auto pr-1">
-              {catalogGroups.map((group) => (
-                <FieldCatalogGroup
-                  key={group.id}
-                  title={group.title}
-                  count={group.fields.length}
-                  open={openCatalogGroups.has(group.id)}
-                  onToggle={() => toggleCatalogGroup(group.id)}
-                >
-                  {group.fields.map((field) => (
-                    <FieldCard
-                      key={field.id}
-                      id={field.id}
-                      label={field.label}
-                      kind={group.kind}
-                      selected={group.kind === 'dimension' ? dimensions.includes(field.id) : measures.includes(field.id)}
-                      onAdd={() => (group.kind === 'dimension' ? addDimension(field.id) : addMeasure(field.id))}
-                    />
-                  ))}
-                </FieldCatalogGroup>
-              ))}
-            </div>
-          </Card>
-        </aside>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <KpiTile label="Source rows" value={records.length.toLocaleString()} tone="accent" icon={<Database size={18} />} />
+        <KpiTile label="Filtered rows" value={filteredRecords.length.toLocaleString()} tone="sky" icon={<Filter size={18} />} />
+        <KpiTile label="Filtered orders" value={formatMeasureValue('order_count', filteredStats.order_count ?? 0)} tone="amber" icon={<Table2 size={18} />} />
+        <KpiTile label="Result groups" value={rows.length.toLocaleString()} tone="emerald" icon={<Layers3 size={18} />} />
+      </div>
 
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
         <main className="min-w-0 space-y-5">
-          <Card className="p-4 md:p-5">
+          <Card className="erp-reporting-builder-card p-4 md:p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-fg">Report builder</p>
@@ -1070,7 +1043,7 @@ export default function DynamicReportingPage() {
                           <option value="">All {field.label}</option>
                           {options.map((option) => (
                             <option key={option} value={option}>
-                              {option}
+                              {formatFilterOptionLabel(option)}
                             </option>
                           ))}
                         </ThemedSelect>
@@ -1097,15 +1070,8 @@ export default function DynamicReportingPage() {
             </div>
           </Card>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <KpiTile label="Source rows" value={records.length.toLocaleString()} tone="accent" icon={<Database size={18} />} />
-            <KpiTile label="Filtered rows" value={filteredRecords.length.toLocaleString()} tone="sky" icon={<Filter size={18} />} />
-            <KpiTile label="Filtered orders" value={formatMeasureValue('order_count', filteredStats.order_count ?? 0)} tone="amber" icon={<Table2 size={18} />} />
-            <KpiTile label="Result groups" value={rows.length.toLocaleString()} tone="emerald" icon={<Layers3 size={18} />} />
-          </div>
-
           {visualization !== 'table' ? (
-            <Card>
+            <Card className="erp-reporting-output-card">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-fg">Visualization</p>
@@ -1123,7 +1089,7 @@ export default function DynamicReportingPage() {
             </Card>
           ) : null}
 
-          <div>
+          <div className="erp-reporting-results-card">
             <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-fg">Report results</p>
@@ -1141,7 +1107,7 @@ export default function DynamicReportingPage() {
               </div>
             </div>
             {rows.length > 0 && (dimensions.length > 0 || measures.length > 0) ? (
-              <TableShell>
+              <TableShell className="erp-reporting-table-shell">
                 <thead>
                   <tr>
                     {dimensions.map((id) => (
@@ -1203,6 +1169,49 @@ export default function DynamicReportingPage() {
             />
           </div>
         </main>
+
+        <aside className="order-first space-y-4 xl:order-none xl:sticky xl:top-4 xl:self-start">
+          <Card className="erp-reporting-catalog-card p-4">
+            <div className="flex items-center gap-2">
+              <Database size={16} className="text-accent" aria-hidden />
+              <div>
+                <p className="text-sm font-semibold text-fg">Field catalog</p>
+                <p className="text-[10px] text-muted">Search dimensions and measures.</p>
+              </div>
+            </div>
+            <div className="mt-3 flex h-10 items-center gap-2 rounded-xl border border-divider bg-subtle px-3 transition-all focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_15%,transparent)]">
+              <Search size={14} className="shrink-0 text-muted" aria-hidden />
+              <input
+                value={fieldSearch}
+                onChange={(event) => setFieldSearch(event.target.value)}
+                className="h-full min-w-0 flex-1 bg-transparent text-[12px] leading-5 text-fg placeholder:text-muted/75 focus:outline-none"
+                placeholder="Search fields"
+              />
+            </div>
+            <div className="mt-4 max-h-[58vh] space-y-2 overflow-y-auto pr-1">
+              {catalogGroups.map((group) => (
+                <FieldCatalogGroup
+                  key={group.id}
+                  title={group.title}
+                  count={group.fields.length}
+                  open={openCatalogGroups.has(group.id)}
+                  onToggle={() => toggleCatalogGroup(group.id)}
+                >
+                  {group.fields.map((field) => (
+                    <FieldCard
+                      key={field.id}
+                      id={field.id}
+                      label={field.label}
+                      kind={group.kind}
+                      selected={group.kind === 'dimension' ? dimensions.includes(field.id) : measures.includes(field.id)}
+                      onAdd={() => (group.kind === 'dimension' ? addDimension(field.id) : addMeasure(field.id))}
+                    />
+                  ))}
+                </FieldCatalogGroup>
+              ))}
+            </div>
+          </Card>
+        </aside>
       </div>
     </div>
   );
