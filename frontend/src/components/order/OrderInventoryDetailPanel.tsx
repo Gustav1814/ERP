@@ -1511,8 +1511,10 @@ export function OrderInventoryDetailPanel({
   const [isSavingAddress, setIsSavingAddress] = useState(false);
   const [addressSaveError, setAddressSaveError] = useState('');
   const [serviceOptions, setServiceOptions] = useState<string[]>([
-    'Recycling (Acknowledgement)',
+    'Recycle',
     'Data wipe',
+    'Physical Destruction',
+    'Buyback',
   ]);
   const [deviceTypeOptions, setDeviceTypeOptions] = useState<string[]>([]);
   const [inventoryProfiles, setInventoryProfiles] = useState<Map<string, InventoryTypeProfile>>(

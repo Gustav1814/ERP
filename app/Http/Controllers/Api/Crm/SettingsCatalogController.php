@@ -22,6 +22,23 @@ class SettingsCatalogController extends Controller
         $canViewSettings = $user && (
             $user->can('settings.view') || $user->can('settings.manage')
         );
+        $canUseOrderServices = $user && (
+            $user->can('orders.edit')
+            || $user->can('orders.detail.services.view')
+            || $user->can('orders.detail.services.edit')
+        );
+        $canUseOrderPickup = $user && (
+            $user->can('orders.edit')
+            || $user->can('orders.detail.pickup.view')
+            || $user->can('orders.detail.pickup.edit')
+        );
+        $canUseSummaryTable = $user && (
+            $user->can('orders.edit')
+            || $user->can('orders.detail.summary_table.view')
+            || $user->can('orders.detail.summary_table.edit')
+            || $user->can('orders.detail.summary.view')
+            || $user->can('orders.detail.summary.edit')
+        );
 
         return response()->json([
             'status' => 'ok',
@@ -43,19 +60,19 @@ class SettingsCatalogController extends Controller
                     ->orderBy('sort_order')
                     ->orderBy('name')
                     ->get(),
-                'services' => $canViewSettings
+                'services' => ($canViewSettings || $canUseOrderServices)
                     ? ServiceCatalog::query()->orderBy('sort_order')->orderBy('name')->get()
                     : [],
-                'pickup_by' => $canViewSettings
+                'pickup_by' => ($canViewSettings || $canUseOrderPickup)
                     ? PickupByOption::query()->orderBy('sort_order')->orderBy('name')->get()
                     : [],
-                'next_steps' => $canViewSettings
+                'next_steps' => ($canViewSettings || $canUseSummaryTable)
                     ? NextStepOption::query()->orderBy('sort_order')->orderBy('name')->get()
                     : [],
                 'industry_types' => $canViewSettings
                     ? IndustryType::query()->orderBy('sort_order')->orderBy('name')->get()
                     : [],
-                'account_managers' => $canViewSettings
+                'account_managers' => ($canViewSettings || $canUseOrderPickup)
                     ? AccountManager::query()->orderBy('sort_order')->orderBy('name')->get()
                     : [],
             ],
