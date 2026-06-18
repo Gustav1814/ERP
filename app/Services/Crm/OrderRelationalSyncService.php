@@ -32,6 +32,8 @@ class OrderRelationalSyncService
         $now = now();
 
         DB::transaction(function () use ($order, $payload, $manual, $inventory, $currentStatuses, $classificationByType, $pickupPhotos, $attachments, $now): void {
+            $preservedSummaryRowFields = self::capturePreservedSummaryRowFields((int) $order->id);
+
             self::deleteForOrder($order);
 
             self::insertFlatPayload($order, $payload, $manual, $now);
@@ -79,7 +81,7 @@ class OrderRelationalSyncService
                 'updated_at' => $now,
             ]);
 
-            self::insertSummaryRows($order, $inventory, $classificationByType, $now);
+            self::insertSummaryRows($order, $inventory, $classificationByType, $now, $preservedSummaryRowFields);
             self::insertSimpleSummaryRows($order, (array) ($inventory['simple_summary'] ?? []), $classificationByType, $now);
             self::insertRoughSummaryLines($order, (array) data_get($inventory, 'rough_summary.lines', []), $classificationByType, $now);
             self::insertCertificates($order, (array) ($inventory['certificates'] ?? []), $now);
@@ -111,6 +113,49 @@ class OrderRelationalSyncService
                 DB::table($table)->where('erp_order_id', $order->id)->delete();
             }
         }
+    }
+
+    /**
+     * Row-level flags updated outside the serialization editor (e.g. returns / pulled) must
+     * survive the replace-for-order sync when another user saves the summary table.
+     *
+     * @return array<string, array{pulled?: bool, returned?: bool, returned_date?: ?string}>
+     */
+    private static function capturePreservedSummaryRowFields(int $erpOrderId): array
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return [];
+        }
+
+        $columns = ['order_id'];
+        $hasPulled = Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled');
+        $hasReturned = Schema::hasColumn('erp_order_inventory_summary_rows', 'returned');
+        if ($hasPulled) {
+            $columns[] = 'pulled';
+        }
+        if ($hasReturned) {
+            $columns[] = 'returned';
+            $columns[] = 'returned_date';
+        }
+
+        $out = [];
+        foreach (DB::table('erp_order_inventory_summary_rows')->where('erp_order_id', $erpOrderId)->get($columns) as $row) {
+            $key = strtolower(trim((string) ($row->order_id ?? '')));
+            if ($key === '') {
+                continue;
+            }
+            $preserved = [];
+            if ($hasPulled) {
+                $preserved['pulled'] = self::bool($row->pulled ?? false);
+            }
+            if ($hasReturned) {
+                $preserved['returned'] = self::bool($row->returned ?? false);
+                $preserved['returned_date'] = self::nullableString($row->returned_date ?? null);
+            }
+            $out[$key] = $preserved;
+        }
+
+        return $out;
     }
 
     public static function backfillAll(?array $orderIds = null): int
@@ -255,7 +300,13 @@ class OrderRelationalSyncService
         ]);
     }
 
-    private static function insertSummaryRows(ErpOrder $order, array $inventory, array $classificationByType, Carbon $now): void
+    private static function insertSummaryRows(
+        ErpOrder $order,
+        array $inventory,
+        array $classificationByType,
+        Carbon $now,
+        array $preservedSummaryRowFields = [],
+    ): void
     {
         $rows = [];
         $devices = (array) ($inventory['devices'] ?? []);
@@ -298,6 +349,8 @@ class OrderRelationalSyncService
             $deviceType = self::nullableString($summary['device_type'] ?? null)
                 ?? self::nullableString($device['inventory_type'] ?? null);
             $classificationType = self::nullableString($device['inventory_type'] ?? null) ?? $deviceType;
+            $orderKey = strtolower(trim((string) ($summary['order_id'] ?? '')));
+            $preserved = $orderKey !== '' ? ($preservedSummaryRowFields[$orderKey] ?? null) : null;
             $summaryRowId = DB::table('erp_order_inventory_summary_rows')->insertGetId(array_merge([
                 'erp_order_id' => $order->id,
                 'company_id' => $order->company_id,
@@ -347,12 +400,20 @@ class OrderRelationalSyncService
                 'updated_at' => $now,
             ], array_merge(
                 Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
-                    ? ['pulled' => self::bool($summary['pulled'] ?? false)]
+                    ? [
+                        'pulled' => array_key_exists('pulled', $summary)
+                            ? self::bool($summary['pulled'])
+                            : self::bool($preserved['pulled'] ?? false),
+                    ]
                     : [],
                 Schema::hasColumn('erp_order_inventory_summary_rows', 'returned')
                     ? [
-                        'returned' => self::bool($summary['returned'] ?? false),
-                        'returned_date' => self::date($summary['returned_date'] ?? null),
+                        'returned' => array_key_exists('returned', $summary)
+                            ? self::bool($summary['returned'])
+                            : self::bool($preserved['returned'] ?? false),
+                        'returned_date' => array_key_exists('returned_date', $summary)
+                            ? self::date($summary['returned_date'] ?? null)
+                            : self::date($preserved['returned_date'] ?? null),
                     ]
                     : [],
             )));

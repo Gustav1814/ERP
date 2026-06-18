@@ -27,6 +27,7 @@ export const SUMMARY_ROW_BASELINE_FIELDS = [
   'pk_date',
   'asin',
   'pk_team_notes',
+  'marketplace_shipment_date',
 ] as const;
 
 export function summaryRowMergeKey(

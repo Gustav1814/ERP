@@ -3189,7 +3189,11 @@ export function OrderInventoryDetailPanel({
     const sid = String(order.source_order_id ?? '');
     const simple = parseInitialSimpleRows(detail, sid);
     const entries = buildDeviceEntriesFromDetail(detail, sid, simple);
-    refreshSummaryRowBaselines(detail as Record<string, unknown>, entries, simple);
+    // Keep save baselines from when the user started editing; refreshing while dirty
+    // would treat another user's server changes as the client's baseline and overwrite them on save.
+    if (!summaryTableDirtyRef.current && !csvImportConflictActiveRef.current) {
+      refreshSummaryRowBaselines(detail as Record<string, unknown>, entries, simple);
+    }
     if (!summaryTableDirtyRef.current && !csvImportConflictActiveRef.current) {
       setSimpleSummaryRows(simple);
       setDeviceEntries(entries);
@@ -4562,7 +4566,7 @@ export function OrderInventoryDetailPanel({
   const patchSummaryTableOnly = async (
     inventoryDetailBody: Record<string, unknown>,
     extraTopLevel: Record<string, unknown> = {},
-  ) => {
+  ): Promise<{ patch: OrderSavedPatch; mergePreserved: string[] }> => {
     const res = await fetchWithFallback(`/api/v1/crm/orders/${order.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -4576,7 +4580,16 @@ export function OrderInventoryDetailPanel({
     if (!res.ok) {
       throw new Error(extractApiErrorMessage(json, 'Unable to save summary table.'));
     }
-    return orderPatchFromApiData(json?.data);
+    const mergePreserved = Array.isArray(json?.summary_row_merge_preserved)
+      ? (json.summary_row_merge_preserved as string[])
+      : [];
+    return { patch: orderPatchFromApiData(json?.data), mergePreserved };
+  };
+
+  const summaryMergePreservedMessage = (keys: string[]): string | null => {
+    if (keys.length === 0) return null;
+    const count = keys.length;
+    return `${count} row${count === 1 ? '' : 's'} updated by another user ${count === 1 ? 'was' : 'were'} kept from the server.`;
   };
 
   const lockSummaryTableAndCompleteSerialization = async (options?: { propagateError?: boolean }) => {
@@ -4671,7 +4684,7 @@ export function OrderInventoryDetailPanel({
         };
       }
 
-      const patch = await patchSummaryTableOnly(inventoryDetailBody, {
+      const { patch, mergePreserved } = await patchSummaryTableOnly(inventoryDetailBody, {
         lock_summary_table: true,
         current_statuses: {
           serialization: 'serialization_completed',
@@ -4864,7 +4877,7 @@ export function OrderInventoryDetailPanel({
     setSummaryLockError('');
     setInventorySaveError('');
     try {
-      const patch = await patchSummaryTableOnly({}, { unlock_summary_table: true });
+      const { patch } = await patchSummaryTableOnly({}, { unlock_summary_table: true });
       if (patch.crm_payload_json) {
         const savedDetail = (patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>;
         const sid = String(order.source_order_id ?? '');
@@ -4908,6 +4921,7 @@ export function OrderInventoryDetailPanel({
       setInventorySaveError('');
       setInventorySaveOk('');
       try {
+        let mergePreserved: string[] = [];
         if (isSimpleInventoryView) {
           const effectiveSimpleSummaryRows = autoWeightSimpleSummaryRows(
             simpleSummaryRows.map((row) =>
@@ -4928,7 +4942,7 @@ export function OrderInventoryDetailPanel({
             }
           }
           const first = effectiveSimpleSummaryRows[0]!;
-          const patch = await patchSummaryTableOnly({
+          const simpleSave = await patchSummaryTableOnly({
             summary_layout: 'simple',
             summary: makeSummaryState(
               {
@@ -4946,6 +4960,8 @@ export function OrderInventoryDetailPanel({
               weight_lbs: String(row.weight_lbs ?? '').trim(),
             })),
           });
+          const patch = simpleSave.patch;
+          mergePreserved = simpleSave.mergePreserved;
           if (patch.crm_payload_json) {
             const savedDetail = (patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>;
             const sid = String(order.source_order_id ?? '');
@@ -5002,7 +5018,7 @@ export function OrderInventoryDetailPanel({
             );
           }
           setDeviceEntries(normalizedEntries);
-          const patch = await patchSummaryTableOnly({
+          const detailedSave = await patchSummaryTableOnly({
             summary_layout: 'detailed',
             summary:
               normalizedEntries[0]?.summaries?.[0] ?? emptySummaryTableStub(),
@@ -5017,6 +5033,8 @@ export function OrderInventoryDetailPanel({
             ),
             simple_summary: [],
           });
+          const patch = detailedSave.patch;
+          mergePreserved = detailedSave.mergePreserved;
           if (patch.crm_payload_json) {
             const savedDetail = (patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>;
             const sid = String(order.source_order_id ?? '');
@@ -5034,7 +5052,10 @@ export function OrderInventoryDetailPanel({
         setSummaryTableDirty(false);
         if (requestId === saveInventoryDetailRequestRef.current) {
           setInventorySaveError('');
-          setInventorySaveOk('Summary table saved.');
+          const mergeNote = summaryMergePreservedMessage(mergePreserved);
+          setInventorySaveOk(
+            mergeNote ? `Summary table saved. ${mergeNote}` : 'Summary table saved.',
+          );
         }
       } catch (error) {
         if (requestId === saveInventoryDetailRequestRef.current) {

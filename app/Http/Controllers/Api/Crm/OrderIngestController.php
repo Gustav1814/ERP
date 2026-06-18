@@ -1015,7 +1015,8 @@ class OrderIngestController extends Controller
                 }
             }
         }
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockRoughSummary, $lockSummaryTable, $unlockRoughSummary, $unlockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin) {
+        $summaryRowMergePreserved = [];
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockRoughSummary, $lockSummaryTable, $unlockRoughSummary, $unlockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin, &$summaryRowMergePreserved) {
             if ($completeSerialization) {
                 $data['current_statuses'] = array_merge(
                     is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
@@ -1099,11 +1100,16 @@ class OrderIngestController extends Controller
                     $summaryRowBaselines = is_array($data['summary_row_baselines'] ?? null)
                         ? (array) $data['summary_row_baselines']
                         : [];
-                    $normalizedDevices = $this->mergeSummaryTableDevices(
+                    $deviceMerge = $this->mergeSummaryTableDevices(
                         $existingDevices,
                         $incomingNormalizedDevices,
                         $summaryRowBaselines,
                         $summaryFields,
+                    );
+                    $normalizedDevices = $deviceMerge['devices'];
+                    $summaryRowMergePreserved = array_merge(
+                        $summaryRowMergePreserved,
+                        $deviceMerge['preserved_keys'],
                     );
                 } else {
                     foreach ($existingDevices as $index => $device) {
@@ -1145,11 +1151,20 @@ class OrderIngestController extends Controller
                 }
 
                 $normalizedSimpleSummary = array_key_exists('simple_summary', $incomingInventoryDetail)
-                    ? $this->mergeSimpleSummaryRows(
-                        (array) ($existingInventoryDetail['simple_summary'] ?? []),
-                        $this->normalizeSimpleSummaryRows((array) ($incomingInventoryDetail['simple_summary'] ?? [])),
-                        is_array($data['summary_row_baselines'] ?? null) ? (array) $data['summary_row_baselines'] : [],
-                    )
+                    ? (function () use ($existingInventoryDetail, $incomingInventoryDetail, $data, &$summaryRowMergePreserved) {
+                        $simpleMerge = $this->mergeSimpleSummaryRows(
+                            (array) ($existingInventoryDetail['simple_summary'] ?? []),
+                            $this->normalizeSimpleSummaryRows((array) ($incomingInventoryDetail['simple_summary'] ?? [])),
+                            is_array($data['summary_row_baselines'] ?? null) ? (array) $data['summary_row_baselines'] : [],
+                        );
+
+                        $summaryRowMergePreserved = array_merge(
+                            $summaryRowMergePreserved,
+                            $simpleMerge['preserved_keys'],
+                        );
+
+                        return $simpleMerge['rows'];
+                    })()
                     : (array) ($existingInventoryDetail['simple_summary'] ?? []);
                 $summaryLayout = array_key_exists('summary_layout', $incomingInventoryDetail)
                     ? trim((string) ($incomingInventoryDetail['summary_layout'] ?? ''))
@@ -1547,6 +1562,7 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $this->orderForResponse($order->fresh() ?? $order),
+            'summary_row_merge_preserved' => array_values(array_unique($summaryRowMergePreserved)),
         ]);
     }
 
@@ -3655,7 +3671,7 @@ class OrderIngestController extends Controller
      * @param  array<int, mixed>  $existingDevices
      * @param  array<int, array{inventory_type: string, inventory_number: string, summary: array<string, mixed>}>  $incomingDevices
      * @param  array<string, string>  $baselines
-     * @return array<int, array{inventory_type: string, inventory_number: string, summary: array<string, mixed>}>
+     * @return array{devices: array<int, array{inventory_type: string, inventory_number: string, summary: array<string, mixed>}>, preserved_keys: list<string>}
      */
     private function mergeSummaryTableDevices(
         array $existingDevices,
@@ -3664,9 +3680,10 @@ class OrderIngestController extends Controller
         array $summaryFields,
     ): array {
         if ($incomingDevices === []) {
-            return [];
+            return ['devices' => [], 'preserved_keys' => []];
         }
 
+        $preservedKeys = [];
         $existingNormalized = [];
         foreach ($existingDevices as $index => $device) {
             if (! is_array($device)) {
@@ -3713,6 +3730,7 @@ class OrderIngestController extends Controller
                 $serverFingerprint = $this->summaryRowContentFingerprint($summary, $summaryFields);
                 if ($baseline !== '' && $incomingFingerprint === $baseline && $serverFingerprint !== $baseline) {
                     $merged[] = $device;
+                    $preservedKeys[] = $key;
                 } else {
                     $merged[] = [
                         'inventory_type' => trim((string) ($incoming['inventory_type'] ?? '')) !== ''
@@ -3730,6 +3748,9 @@ class OrderIngestController extends Controller
                 $serverFingerprint = $this->summaryRowContentFingerprint($summary, $summaryFields);
                 if ($baseline !== '' && $serverFingerprint !== $baseline) {
                     $merged[] = $device;
+                    if ($key !== '') {
+                        $preservedKeys[] = $key;
+                    }
                 }
             }
         }
@@ -3744,22 +3765,26 @@ class OrderIngestController extends Controller
             $usedIncoming[$key] = true;
         }
 
-        return $merged;
+        return [
+            'devices' => $merged,
+            'preserved_keys' => array_values(array_unique($preservedKeys)),
+        ];
     }
 
   /**
      * @param  array<int, array<string, string>>  $existingRows
      * @param  array<int, array<string, string>>  $incomingRows
      * @param  array<string, string>  $baselines
-     * @return array<int, array<string, string>>
+     * @return array{rows: array<int, array<string, string>>, preserved_keys: list<string>}
      */
     private function mergeSimpleSummaryRows(array $existingRows, array $incomingRows, array $baselines): array
     {
         $incomingNormalized = $this->normalizeSimpleSummaryRows($incomingRows);
         if ($incomingNormalized === []) {
-            return [];
+            return ['rows' => [], 'preserved_keys' => []];
         }
 
+        $preservedKeys = [];
         $existingNormalized = $this->normalizeSimpleSummaryRows($existingRows);
 
         $incomingByKey = [];
@@ -3783,6 +3808,7 @@ class OrderIngestController extends Controller
                 $serverFingerprint = $this->simpleSummaryRowFingerprint($row);
                 if ($baseline !== '' && $incomingFingerprint === $baseline && $serverFingerprint !== $baseline) {
                     $merged[] = $row;
+                    $preservedKeys[] = $key;
                 } else {
                     $merged[] = $incoming;
                 }
@@ -3792,6 +3818,9 @@ class OrderIngestController extends Controller
                 $serverFingerprint = $this->simpleSummaryRowFingerprint($row);
                 if ($baseline !== '' && $serverFingerprint !== $baseline) {
                     $merged[] = $row;
+                    if ($key !== '|') {
+                        $preservedKeys[] = $key;
+                    }
                 }
             }
         }
@@ -3805,7 +3834,10 @@ class OrderIngestController extends Controller
             $usedIncoming[$key] = true;
         }
 
-        return $merged;
+        return [
+            'rows' => $merged,
+            'preserved_keys' => array_values(array_unique($preservedKeys)),
+        ];
     }
 
     /**
