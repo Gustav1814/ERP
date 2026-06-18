@@ -6,8 +6,28 @@ import { useClientPagination } from '@/src/lib/pagination';
 import { fetchWithFallback } from '../lib/api';
 import { ACCENT_OPTIONS, normalizeAccentId } from '../theme';
 import { useCrmSharedData, parseSettingsDataArray } from '@/src/context/CrmSharedDataContext';
+import CompanyPortalSettingsSection from '@/src/components/settings/CompanyPortalSettingsSection';
 
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
+
+type SettingsTab = 'workspace' | 'companyPortal';
+
+function getSettingsHashRoute(): string {
+  if (typeof window === 'undefined') return '';
+  return window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
+}
+
+function parseSettingsTab(route = getSettingsHashRoute()): SettingsTab {
+  return route === 'settings/company-portal' ? 'companyPortal' : 'workspace';
+}
+
+function navigateSettingsTab(tab: SettingsTab) {
+  if (typeof window === 'undefined') return;
+  const next = tab === 'companyPortal' ? '#/settings/company-portal' : '#/settings';
+  if (window.location.hash !== next) {
+    window.location.hash = next;
+  }
+}
 
 type InventoryDataClassification = 'data_bearing' | 'non_data_bearing';
 
@@ -193,6 +213,7 @@ export default function SettingsPage({
   const [accountManagerName, setAccountManagerName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(() => parseSettingsTab());
   const [activeSection, setActiveSection] = useState<
     'services' | 'inventory' | 'pickupBy' | 'nextSteps' | 'marketplacePkStatuses' | 'marketplaceListingStatuses' | 'marketplaceListedTypes' | 'industry' | 'accountManagers'
   >('services');
@@ -230,6 +251,13 @@ export default function SettingsPage({
   } = useClientPagination(sectionItems, [activeSection]);
 
   const listLoading = !sharedSettingsLoaded;
+
+  useEffect(() => {
+    const syncTab = () => setSettingsTab(parseSettingsTab());
+    window.addEventListener('hashchange', syncTab);
+    syncTab();
+    return () => window.removeEventListener('hashchange', syncTab);
+  }, []);
 
   useLayoutEffect(() => {
     if (!sharedSettingsLoaded) return;
@@ -995,6 +1023,43 @@ export default function SettingsPage({
 
       {error ? <StatusNotice tone="error" title="Settings update failed">{error}</StatusNotice> : null}
 
+      <div className="flex items-center gap-0 border-b border-divider">
+        <button
+          type="button"
+          onClick={() => {
+            navigateSettingsTab('workspace');
+            setSettingsTab('workspace');
+          }}
+          className={`relative px-5 py-2.5 text-[13px] font-semibold transition-colors ${
+            settingsTab === 'workspace' ? 'text-accent' : 'text-muted hover:text-fg'
+          }`}
+        >
+          Workspace
+          {settingsTab === 'workspace' ? (
+            <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-accent" />
+          ) : null}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            navigateSettingsTab('companyPortal');
+            setSettingsTab('companyPortal');
+          }}
+          className={`relative px-5 py-2.5 text-[13px] font-semibold transition-colors ${
+            settingsTab === 'companyPortal' ? 'text-accent' : 'text-muted hover:text-fg'
+          }`}
+        >
+          Company Portal
+          {settingsTab === 'companyPortal' ? (
+            <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-accent" />
+          ) : null}
+        </button>
+      </div>
+
+      {settingsTab === 'companyPortal' ? (
+        <CompanyPortalSettingsSection />
+      ) : (
+      <>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,2.8fr)]">
         {/* Left rail: appearance + quick summary */}
         <div className="space-y-3">
@@ -2072,6 +2137,9 @@ export default function SettingsPage({
           CRM APIs are not deployed in this testing environment yet. Settings CRUD is temporarily disabled.
         </StatusNotice>
       ) : null}
+      </>
+      )}
+
     </div>
   );
 }

@@ -22,6 +22,38 @@ function manualChunks(id: string): string | undefined {
     return 'vendor';
   }
 
+  if (
+    normalized.includes('/src/lib/api.ts') ||
+    normalized.includes('/src/lib/portalApi.ts') ||
+    normalized.includes('/src/lib/portalRoutes.ts')
+  ) {
+    return 'core-api';
+  }
+
+  if (normalized.includes('/src/theme')) {
+    return 'core-theme';
+  }
+
+  if (
+    normalized.includes('/src/components/ui.tsx') ||
+    normalized.includes('/src/components/ui/magic-card') ||
+    normalized.includes('/src/components/ui/animated-theme-toggler') ||
+    normalized.includes('/src/components/ui/dia-text-reveal') ||
+    normalized.includes('/src/components/ui/theme-ring-loader') ||
+    normalized.includes('/src/components/ui/FloatingPortalMenu')
+  ) {
+    return 'core-ui';
+  }
+
+  if (
+    normalized.includes('/src/pages/CompanyPortal') ||
+    normalized.includes('/src/CompanyPortalApp') ||
+    normalized.includes('/src/context/CompanyPortalContext') ||
+    normalized.includes('/src/portal-main')
+  ) {
+    return 'page-portal';
+  }
+
   if (normalized.includes('/src/components/order/')) {
     return 'order-detail';
   }
@@ -47,8 +79,10 @@ function manualChunks(id: string): string | undefined {
 export default defineConfig(({mode}) => {
   // Load .env from Laravel project root (parent of /frontend) so VITE_* matches php artisan + .env
   const env = loadEnv(mode, path.resolve(__dirname, '..'), '');
+  const buildBase = String(env.VITE_ERP_BUILD_BASE ?? '/build/').trim();
+  const normalizedBuildBase = buildBase.endsWith('/') ? buildBase : `${buildBase}/`;
   return {
-    base: '/build/',
+    base: normalizedBuildBase,
     plugins: [react(), tailwindcss()],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
@@ -63,6 +97,10 @@ export default defineConfig(({mode}) => {
       assetsDir: 'assets',
       emptyOutDir: true,
       rollupOptions: {
+        input: {
+          index: path.resolve(__dirname, 'index.html'),
+          portal: path.resolve(__dirname, 'portal.html'),
+        },
         output: {
           entryFileNames: 'assets/[name].[hash].js',
           chunkFileNames: 'assets/[name].[hash].js',

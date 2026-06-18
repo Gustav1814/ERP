@@ -63,6 +63,7 @@ import DynamicReportingPage from './pages/DynamicReportingPage';
 import BarcodePrinterPage from './pages/BarcodePrinterPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 import { clearBrowserFcmToken, registerBrowserFcmToken } from './lib/firebaseMessaging';
+import { legacyPortalHashToPath } from './lib/portalRoutes';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
 import { compareOrdersNewestFirst } from '@/src/lib/sortByRecency';
 import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS } from './lib/queueNav';
@@ -504,7 +505,17 @@ function StatusBadge({ status, t }) {
   );
 }
 
+function redirectLegacyPortalHash() {
+  if (typeof window === 'undefined') return false;
+  const route = getHashRoute();
+  const destination = legacyPortalHashToPath(route);
+  if (!destination) return false;
+  window.location.replace(destination);
+  return true;
+}
+
 export default function App() {
+  const [redirectingPortal] = useState(() => redirectLegacyPortalHash());
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(THEME_KEY) === 'dark';
@@ -970,6 +981,10 @@ export default function App() {
         ) : null;
     }
   };
+
+  if (redirectingPortal) {
+    return null;
+  }
 
   return !isAuthenticated ? (
     <LoginPage darkMode={darkMode} accentId={accentId} onLogin={handleLogin} />

@@ -66,6 +66,7 @@ class Kernel extends HttpKernel
         'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
         'signed' => \App\Http\Middleware\ValidateSignature::class,
         'super_admin' => \App\Http\Middleware\EnsureSuperAdmin::class,
+        'company_portal' => \App\Http\Middleware\EnsureCompanyPortalUser::class,
         'throttle' => \Illuminate\Routing\Middleware\ThrottleRequests::class,
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
     ];

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\PortalSpaController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -21,6 +22,10 @@ Route::get('/', function () {
 
     return view('welcome');
 });
+
+Route::get('/portal', [PortalSpaController::class, 'show']);
+
+Route::get('/portal/{path}', [PortalSpaController::class, 'show'])->where('path', '.*');
 
 Route::get('/{any}', function () {
     $spa = public_path('build/index.html');

@@ -2,8 +2,9 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "dev": "vite",
-        "build": "npm --prefix frontend run build",
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "postbuild": "node scripts/verify-portal-build.mjs",
         "frontend:build": "npm --prefix frontend run build",
         "frontend:dev": "npm --prefix frontend run dev",
         "backend:serve": "php artisan serve",

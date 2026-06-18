@@ -20,6 +20,7 @@ interface MagicCardProps {
   glowBlur?: number;
   glowOpacity?: number;
   isDark?: boolean;
+  disableEffects?: boolean;
 }
 
 export function MagicCard({
@@ -40,6 +41,7 @@ export function MagicCard({
   glowBlur = 55,
   glowOpacity = 0.5,
   isDark = false,
+  disableEffects = false,
 }: MagicCardProps) {
   const mouseX = useMotionValue(-gradientSize);
   const mouseY = useMotionValue(-gradientSize);
@@ -96,37 +98,41 @@ export function MagicCard({
       aria-label={ariaLabel}
       style={style}
     >
-      {/* Animated 1px border ring — mask punches out interior so only border shows */}
-      <motion.div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-10 rounded-[inherit]"
-        style={{
-          padding: '1px',
-          background: borderGradient,
-          WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-          WebkitMaskComposite: 'xor',
-          maskComposite: 'exclude',
-        }}
-      />
-      {/* Cursor-following orb glow */}
-      <motion.div
-        aria-hidden="true"
-        className="pointer-events-none absolute z-20"
-        style={{
-          width: glowSize,
-          height: glowSize,
-          x: orbX,
-          y: orbY,
-          translateX: '-50%',
-          translateY: '-50%',
-          borderRadius: 9999,
-          filter: `blur(${glowBlur}px)`,
-          opacity: orbVisible,
-          background: `linear-gradient(${glowAngle}deg, ${glowFrom}, ${glowTo})`,
-          mixBlendMode: isDark ? 'screen' : 'multiply',
-          willChange: 'transform, opacity',
-        }}
-      />
+      {!disableEffects ? (
+        <>
+          {/* Animated 1px border ring — mask punches out interior so only border shows */}
+          <motion.div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 rounded-[inherit]"
+            style={{
+              padding: '1px',
+              background: borderGradient,
+              WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+              WebkitMaskComposite: 'xor',
+              maskComposite: 'exclude',
+            }}
+          />
+          {/* Cursor-following orb glow */}
+          <motion.div
+            aria-hidden="true"
+            className="pointer-events-none absolute z-20"
+            style={{
+              width: glowSize,
+              height: glowSize,
+              x: orbX,
+              y: orbY,
+              translateX: '-50%',
+              translateY: '-50%',
+              borderRadius: 9999,
+              filter: `blur(${glowBlur}px)`,
+              opacity: orbVisible,
+              background: `linear-gradient(${glowAngle}deg, ${glowFrom}, ${glowTo})`,
+              mixBlendMode: isDark ? 'screen' : 'multiply',
+              willChange: 'transform, opacity',
+            }}
+          />
+        </>
+      ) : null}
       <div className="relative z-30">{children}</div>
     </motion.div>
   );

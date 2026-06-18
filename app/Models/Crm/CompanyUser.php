@@ -3,15 +3,16 @@
 namespace App\Models\Crm;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Laravel\Sanctum\HasApiTokens;
 
-class CompanyUser extends Model
+class CompanyUser extends Authenticatable
 {
-    use HasFactory, SoftDeletes;
+    use HasApiTokens, HasFactory, SoftDeletes;
 
     protected $fillable = [
         'company_id',
@@ -20,10 +21,23 @@ class CompanyUser extends Model
         'phone',
         'role',
         'is_primary',
+        'password',
+        'portal_enabled',
+        'last_login_at',
+        'email_verified_at',
+    ];
+
+    protected $hidden = [
+        'password',
+        'remember_token',
     ];
 
     protected $casts = [
         'is_primary' => 'boolean',
+        'portal_enabled' => 'boolean',
+        'password' => 'hashed',
+        'last_login_at' => 'datetime',
+        'email_verified_at' => 'datetime',
     ];
 
     public function company(): BelongsTo

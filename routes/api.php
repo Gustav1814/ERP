@@ -4,12 +4,17 @@ use App\Http\Controllers\Api\Admin\ActivityLogsController as AdminActivityLogsCo
 use App\Http\Controllers\Api\Admin\RolesController as AdminRolesController;
 use App\Http\Controllers\Api\Admin\UsersController as AdminUsersController;
 use App\Http\Controllers\Api\AdminAuthController;
+use App\Http\Controllers\Api\CompanyPortal\PortalAuthController;
+use App\Http\Controllers\Api\CompanyPortal\PortalCompanyController;
+use App\Http\Controllers\Api\CompanyPortal\PortalDashboardController;
+use App\Http\Controllers\Api\CompanyPortal\PortalOrdersController;
 use App\Http\Controllers\Api\AuthLogoutController;
 use App\Http\Controllers\Api\AuthMeController;
 use App\Http\Controllers\Api\AuthPasswordController;
 use App\Http\Controllers\Api\FcmTokenController;
 use App\Http\Controllers\Api\FirebaseConfigController;
 use App\Http\Controllers\Api\Crm\AccountManagerController;
+use App\Http\Controllers\Api\Crm\CompanyPortalSettingsController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
 use App\Http\Controllers\Api\Crm\DeviceController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
@@ -44,6 +49,21 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
+});
+
+Route::prefix('v1/company-portal/auth')->group(function () {
+    Route::post('/login', [PortalAuthController::class, 'login']);
+    Route::middleware(['auth:sanctum', 'company_portal'])->group(function () {
+        Route::get('/me', [PortalAuthController::class, 'me']);
+        Route::post('/logout', [PortalAuthController::class, 'logout']);
+    });
+});
+
+Route::middleware(['auth:sanctum', 'company_portal'])->prefix('v1/company-portal')->group(function () {
+    Route::get('/dashboard', [PortalDashboardController::class, 'show']);
+    Route::get('/company', [PortalCompanyController::class, 'show']);
+    Route::get('/orders', [PortalOrdersController::class, 'index']);
+    Route::get('/orders/{order}', [PortalOrdersController::class, 'show']);
 });
 
 Route::prefix('v1/auth')->group(function () {
@@ -160,7 +180,12 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/settings/industry-types', [IndustryTypeController::class, 'index']);
         Route::get('/settings/account-managers', [AccountManagerController::class, 'index']);
     });
+    Route::middleware('permission:settings.view|settings.manage,sanctum')->group(function () {
+        Route::get('/settings/company-portal-users', [CompanyPortalSettingsController::class, 'index']);
+    });
     Route::middleware('permission:settings.manage,sanctum')->group(function () {
+        Route::patch('/settings/company-portal-users/{companyUser}', [CompanyPortalSettingsController::class, 'update']);
+
         Route::post('/settings/services', [ServiceCatalogController::class, 'store']);
         Route::patch('/settings/services/{service}', [ServiceCatalogController::class, 'update']);
         Route::delete('/settings/services/{service}', [ServiceCatalogController::class, 'destroy']);

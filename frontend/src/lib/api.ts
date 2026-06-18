@@ -4,13 +4,56 @@ const AUTH_TOKEN_KEY = 'erp_auth_token';
 /** Which candidate URL index worked last (same ordering as {@link buildCandidateUrlList}). Speeds up all later requests. */
 const CANDIDATE_IX_SESSION_KEY = 'erp_api_working_candidate_ix';
 
+/** Hash-routed ERP screens that may appear as the last URL path segment in subfolder installs. */
+const SPA_PATH_SEGMENTS = new Set([
+  'login',
+  'dashboard',
+  'companies',
+  'orders',
+  'devices',
+  'marketplace',
+  'marketplace-pending-processing',
+  'marketplace-processed',
+  'marketplace-listed',
+  'marketplace-sold',
+  'serialization',
+  'inhouse-services',
+  'reporting',
+  'users',
+  'activity',
+  'tokens',
+  'idempotency',
+  'push',
+  'mapping',
+  'calendar',
+  'barcode-printer',
+  'settings',
+  'change-password',
+  'portal',
+]);
+
 function inferBasePath() {
   if (typeof window === 'undefined') return '';
-  const parts = window.location.pathname.split('/').filter(Boolean);
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+
+  const buildIdx = pathname.indexOf('/build');
+  if (buildIdx > 0) {
+    return pathname.slice(0, buildIdx);
+  }
+
+  const parts = pathname.split('/').filter(Boolean);
   if (!parts.length) return '';
-  const last = parts[parts.length - 1];
-  const dirParts = last.includes('.') ? parts.slice(0, -1) : parts;
-  return dirParts.length ? `/${dirParts.join('/')}` : '';
+
+  let end = parts.length;
+  const last = parts[end - 1] ?? '';
+  if (last.includes('.')) {
+    end -= 1;
+  } else if (SPA_PATH_SEGMENTS.has(last.toLowerCase())) {
+    end -= 1;
+  }
+
+  if (end <= 0) return '';
+  return `/${parts.slice(0, end).join('/')}`;
 }
 
 /** Canonical ordered list of API base URLs to try for this path (not session-reordered). */
