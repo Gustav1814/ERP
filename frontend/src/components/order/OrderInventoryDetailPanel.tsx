@@ -1951,7 +1951,7 @@ export function OrderInventoryDetailPanel({
       detail = `appended ${appended} row(s), skipped ${skipped} duplicate order ID(s)`;
     }
     setInventorySaveOk(
-      `Imported ${rows.length} row(s) from ${formatLabel} CSV (${detail}). Review and click Save Table or Save Changes.`,
+      `Imported ${rows.length} row(s) from ${formatLabel} CSV (${detail}). Review and click Save Table or Save Changes. Rows added by other users will be kept when you save.`,
     );
     setIsAddDataModalOpen(false);
     setCsvImportConflict(null);

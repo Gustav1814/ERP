@@ -3746,12 +3746,19 @@ class OrderIngestController extends Controller
             } else {
                 $baseline = trim((string) ($baselines[$key] ?? ''));
                 $serverFingerprint = $this->summaryRowContentFingerprint($summary, $summaryFields);
-                if ($baseline !== '' && $serverFingerprint !== $baseline) {
+                if ($baseline === '') {
+                    // Another user added this row (e.g. CSV import) while this client was editing.
+                    $merged[] = $device;
+                    if ($key !== '') {
+                        $preservedKeys[] = $key;
+                    }
+                } elseif ($serverFingerprint !== $baseline) {
                     $merged[] = $device;
                     if ($key !== '') {
                         $preservedKeys[] = $key;
                     }
                 }
+                // Baseline matches server and row omitted from payload: client deleted it intentionally.
             }
         }
 
@@ -3816,7 +3823,12 @@ class OrderIngestController extends Controller
             } else {
                 $baseline = trim((string) ($baselines[$key] ?? ''));
                 $serverFingerprint = $this->simpleSummaryRowFingerprint($row);
-                if ($baseline !== '' && $serverFingerprint !== $baseline) {
+                if ($baseline === '') {
+                    $merged[] = $row;
+                    if ($key !== '|') {
+                        $preservedKeys[] = $key;
+                    }
+                } elseif ($serverFingerprint !== $baseline) {
                     $merged[] = $row;
                     if ($key !== '|') {
                         $preservedKeys[] = $key;
