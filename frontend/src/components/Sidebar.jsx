@@ -28,6 +28,26 @@ const iconMap = {
 
 const DESKTOP_PIN_KEY = 'erp_sidebar_desktop_pinned';
 
+function NavCountBadge({ count, collapsed = false }) {
+  const safeCount = Math.max(0, Number(count) || 0);
+  if (safeCount <= 0) return null;
+
+  const label = safeCount > 99 ? '99+' : String(safeCount);
+
+  return (
+    <span
+      className={`flex shrink-0 items-center justify-center rounded-full bg-red-500 font-bold text-white ${
+        collapsed
+          ? 'absolute -right-0.5 -top-0.5 h-4 min-w-4 px-0.5 text-[9px] leading-none'
+          : 'ml-auto h-5 min-w-5 px-1.5 text-[10px] leading-none'
+      }`}
+      aria-label={`${label} returned today`}
+    >
+      {label}
+    </span>
+  );
+}
+
 function navItemIsActive(item, activeNav) {
   if (item.id === activeNav) return true;
   return item.children?.some((child) => navItemIsActive(child, activeNav)) ?? false;
@@ -188,20 +208,22 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
       >
         {!isChild && (
           <div
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
+            className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
               active ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
             }`}
             style={{ backgroundColor: active ? `${t.accent}20` : undefined }}
           >
             <Icon size={16} strokeWidth={active ? 2.2 : 1.75} />
+            {collapsed ? <NavCountBadge count={item.badge} collapsed /> : null}
           </div>
         )}
         {!collapsed && (
           <>
             <span className="flex-1 truncate">{item.label}</span>
-            {active && (
+            <NavCountBadge count={item.badge} />
+            {active && !item.badge ? (
               <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: t.accent }} />
-            )}
+            ) : null}
           </>
         )}
       </button>
@@ -271,12 +293,13 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
           >
             {!isServiceSubgroup && (
               <div
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
+                className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
                   showFullHighlight ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
                 }`}
                 style={{ backgroundColor: showFullHighlight ? `${t.accent}20` : undefined }}
               >
                 <Icon size={16} strokeWidth={showFullHighlight ? 2.2 : 1.75} />
+                {collapsed ? <NavCountBadge count={item.badge} collapsed /> : null}
               </div>
             )}
             {!collapsed && (
@@ -284,6 +307,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
                 <span className={`flex-1 truncate ${isServiceSubgroup ? 'font-semibold uppercase tracking-wide' : ''}`}>
                   {item.label}
                 </span>
+                <NavCountBadge count={item.badge} />
                 <ChevronDown
                   size={14}
                   className={`shrink-0 transition-transform duration-200 ${groupOpen ? 'rotate-180' : ''}`}

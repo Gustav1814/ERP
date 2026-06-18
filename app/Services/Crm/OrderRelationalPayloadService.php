@@ -290,6 +290,12 @@ class OrderRelationalPayloadService
             ...(Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
                 ? ['pulled' => (int) ($row->pulled ?? 0)]
                 : []),
+            ...(Schema::hasColumn('erp_order_inventory_summary_rows', 'returned')
+                ? [
+                    'returned' => (int) ($row->returned ?? 0),
+                    'returned_date' => $row->returned_date ?? '',
+                ]
+                : []),
             'marketplace_adjustments' => self::marketplaceAdjustments((int) $row->id),
             'pictures' => self::summaryRowMedia((int) $row->id),
         ];

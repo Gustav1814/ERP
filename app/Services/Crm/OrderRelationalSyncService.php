@@ -345,9 +345,17 @@ class OrderRelationalSyncService
                 'marketplace_listed_at' => self::timestamp($summary['marketplace_listed_at'] ?? null),
                 'created_at' => $now,
                 'updated_at' => $now,
-            ], Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
-                ? ['pulled' => self::bool($summary['pulled'] ?? false)]
-                : []));
+            ], array_merge(
+                Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
+                    ? ['pulled' => self::bool($summary['pulled'] ?? false)]
+                    : [],
+                Schema::hasColumn('erp_order_inventory_summary_rows', 'returned')
+                    ? [
+                        'returned' => self::bool($summary['returned'] ?? false),
+                        'returned_date' => self::date($summary['returned_date'] ?? null),
+                    ]
+                    : [],
+            )));
 
             self::insertMarketplaceAdjustments($summaryRowId, (array) ($summary['marketplace_adjustments'] ?? []), $now);
             self::insertSummaryRowMedia($summaryRowId, (array) ($summary['pictures'] ?? []), $now);

@@ -17,9 +17,11 @@ use App\Http\Controllers\Api\Crm\InventoryTypeController;
 use App\Http\Controllers\Api\Crm\MarketplacePkStatusOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceListedTypeOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceListingStatusOptionController;
+use App\Http\Controllers\Api\Crm\MarketplaceReturnsRowsController;
 use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
 use App\Http\Controllers\Api\Crm\PickupByOptionController;
+use App\Http\Controllers\Api\Crm\ReturnsTrackingController;
 use App\Http\Controllers\Api\Crm\ServiceCatalogController;
 use App\Http\Controllers\Api\Crm\SettingsCatalogController;
 use App\Permissions\ErpOrderDetailEditPermissions;
@@ -58,6 +60,7 @@ Route::prefix('v1/crm')->group(function () {
         Route::post('/industry-types', [IndustryTypeController::class, 'store']);
         Route::patch('/industry-types/{industryType}', [IndustryTypeController::class, 'update']);
         Route::delete('/industry-types/{industryType}', [IndustryTypeController::class, 'destroy']);
+        Route::post('/returns-tracking', [ReturnsTrackingController::class, 'store']);
     });
 });
 Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
@@ -73,6 +76,10 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     // Devices (flat summary view)
     Route::middleware('permission:orders.view,sanctum')->group(function () {
         Route::get('/devices', [DeviceController::class, 'index']);
+    });
+
+    Route::middleware('permission:marketplace.view,sanctum')->group(function () {
+        Route::get('/marketplace/returns-rows', [MarketplaceReturnsRowsController::class, 'index']);
     });
 
     // Companies

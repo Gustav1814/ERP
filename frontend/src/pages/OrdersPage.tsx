@@ -95,12 +95,15 @@ import {
   marketplaceRowIsPushed,
   orderMarketplacePushedAtOrderLevel,
   marketplaceRowIsProcessed,
+  marketplaceRowIsReturned,
   marketplaceRowIsSold,
   marketplaceRowSearchBlob,
   marketplaceRowsForStage,
+  type MarketplaceInventoryRow,
   type MarketplaceStageRowFilter,
 } from '@/src/lib/marketplaceProcessedRows';
 import { MarketplaceProcessedRowsTable } from '@/src/components/marketplace/MarketplaceProcessedRowsTable';
+import { fetchMarketplaceReturnsRows, dispatchMarketplaceReturnsTodayCount } from '@/src/lib/marketplaceReturnsRowsApi';
 import {
   marketplaceListedTypeOptions,
   marketplaceListedTypeTabCounts as countMarketplaceListedTypeTabs,
@@ -114,7 +117,7 @@ type OrderRow = ErpOrder & {
   crm_payload_json?: Record<string, unknown> | null;
 };
 
-export type MarketplaceStage = 'pending-processing' | 'processed' | 'listed' | 'sold';
+export type MarketplaceStage = 'pending-processing' | 'processed' | 'listed' | 'sold' | 'returns';
 
 function orderIdsMatch(left: unknown, right: unknown): boolean {
   const a = Number(left);
@@ -324,6 +327,7 @@ function marketplaceStageForOrder(order: OrderRow): MarketplaceStage | null {
 }
 
 function marketplaceStageLabel(stage: MarketplaceStage | undefined): string {
+  if (stage === 'returns') return 'Returns';
   if (stage === 'sold') return 'Sold';
   if (stage === 'listed') return 'Listed';
   if (stage === 'processed') return 'Processed';
@@ -517,9 +521,19 @@ export default function OrdersPage({
   const [pushingMarketplaceOrderId, setPushingMarketplaceOrderId] = useState<number | null>(null);
   const [marketplacePushError, setMarketplacePushError] = useState('');
   const [marketplaceListedTypeTab, setMarketplaceListedTypeTab] = useState<string>('all');
+  const [returnsRows, setReturnsRows] = useState<MarketplaceInventoryRow[]>([]);
+  const [returnsRowsLoading, setReturnsRowsLoading] = useState(false);
+  const [returnsRowsPage, setReturnsRowsPage] = useState(1);
+  const [returnsRowsPageSize, setReturnsRowsPageSize] = useState(25);
+  const [returnsRowsTotal, setReturnsRowsTotal] = useState(0);
+  const [returnsReturnedToday, setReturnsReturnedToday] = useState(0);
+  const [returnsUniqueOrders, setReturnsUniqueOrders] = useState(0);
   const showMarketplaceRowTable =
     marketplaceMode &&
-    (marketplaceStage === 'processed' || marketplaceStage === 'listed' || marketplaceStage === 'sold') &&
+    (marketplaceStage === 'processed' ||
+      marketplaceStage === 'listed' ||
+      marketplaceStage === 'sold' ||
+      marketplaceStage === 'returns') &&
     selectedOrderId == null;
   const storedPermissions = readStoredPermissions();
   const canViewMarketplacePages = canViewMarketplace(storedPermissions);
@@ -563,6 +577,11 @@ export default function OrdersPage({
 
   const queueRows = useMemo(() => {
     if (marketplaceMode) {
+      if (marketplaceStage === 'returns') {
+        return rows.filter((r) =>
+          marketplaceInventoryRowsFromOrder(r).some((row) => marketplaceRowIsReturned(row.summary)),
+        );
+      }
       return rows.filter((r) => marketplaceStageForOrder(r) === marketplaceStage);
     }
     if (inhouseQueue) {
@@ -609,10 +628,52 @@ export default function OrdersPage({
 
   useEffect(() => {
     setMarketplaceListedTypeTab('all');
-  }, [marketplaceStage]);
+    setReturnsRowsPage(1);
+  }, [marketplaceStage, search]);
+
+  useEffect(() => {
+    if (marketplaceStage !== 'returns' || !showMarketplaceRowTable) {
+      return;
+    }
+
+    let cancelled = false;
+    setReturnsRowsLoading(true);
+
+    void fetchMarketplaceReturnsRows({
+      page: returnsRowsPage,
+      perPage: returnsRowsPageSize,
+      search,
+    })
+      .then(({ rows: nextRows, meta }) => {
+        if (cancelled) return;
+        setReturnsRows(nextRows);
+        setReturnsRowsTotal(meta?.total ?? nextRows.length);
+        setReturnsReturnedToday(meta?.returned_today ?? 0);
+        setReturnsUniqueOrders(meta?.unique_orders ?? 0);
+        dispatchMarketplaceReturnsTodayCount(meta?.returned_today ?? 0);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setReturnsRows([]);
+          setReturnsRowsTotal(0);
+          setReturnsReturnedToday(0);
+          setReturnsUniqueOrders(0);
+          dispatchMarketplaceReturnsTodayCount(0);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setReturnsRowsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [marketplaceStage, showMarketplaceRowTable, returnsRowsPage, returnsRowsPageSize, search]);
 
   const marketplaceStageRows = useMemo(() => {
-    if (!showMarketplaceRowTable) return [];
+    if (!showMarketplaceRowTable || marketplaceStage === 'returns') return [];
     return marketplaceRowsForStage(rows, marketplaceStage as MarketplaceStageRowFilter);
   }, [rows, showMarketplaceRowTable, marketplaceStage]);
 
@@ -730,10 +791,24 @@ export default function OrdersPage({
     });
   };
 
+  const activeMarketplaceStageRows =
+    marketplaceStage === 'returns' ? returnsRows : filteredMarketplaceStageRows;
+  const activeMarketplaceRowsTotal =
+    marketplaceStage === 'returns' ? returnsRowsTotal : processedRowsTotal;
+  const activeMarketplaceRowsPage = marketplaceStage === 'returns' ? returnsRowsPage : processedRowsPage;
+  const setActiveMarketplaceRowsPage =
+    marketplaceStage === 'returns' ? setReturnsRowsPage : setProcessedRowsPage;
+  const activeMarketplaceRowsPageSize =
+    marketplaceStage === 'returns' ? returnsRowsPageSize : processedRowsPageSize;
+  const setActiveMarketplaceRowsPageSize =
+    marketplaceStage === 'returns' ? setReturnsRowsPageSize : setProcessedRowsPageSize;
+  const pagedActiveMarketplaceStageRows =
+    marketplaceStage === 'returns' ? returnsRows : pagedMarketplaceStageRows;
+
   useEffect(() => {
-    if (!showMarketplaceRowTable || !companiesLoaded) return;
-    void refreshCompanies({ silent: true, full: true });
-  }, [showMarketplaceRowTable, companiesLoaded, refreshCompanies]);
+    if (!showMarketplaceRowTable || !companiesLoaded || marketplaceStage === 'returns') return;
+    void refreshCompanies({ silent: true });
+  }, [showMarketplaceRowTable, companiesLoaded, refreshCompanies, marketplaceStage]);
 
   const selectedOrder = useMemo(
     () =>
@@ -1233,6 +1308,8 @@ export default function OrdersPage({
                   ? 'Sold inventory rows from every order.'
                   : marketplaceStage === 'listed'
                     ? 'Active listing inventory rows from every order.'
+                    : marketplaceStage === 'returns'
+                      ? 'Serialization rows marked returned from hb_im Returns tracking.'
                     : 'All inventory rows on Processed across every order.'
                 : `${marketplaceStageLabel(marketplaceStage)} marketplace orders with full inventory summary.`
               : queueNavId
@@ -1244,6 +1321,27 @@ export default function OrdersPage({
 
       {dockMetricsCards ? (
         <DockWorkflowAnimatedKpiCards cards={dockMetricsCards} />
+      ) : marketplaceMode && marketplaceStage === 'returns' && showMarketplaceRowTable ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <KpiTile
+            label="Total returned rows"
+            value={String(returnsRowsTotal)}
+            tone="accent"
+            icon={<Package size={18} />}
+          />
+          <KpiTile
+            label="Returned today"
+            value={String(returnsReturnedToday)}
+            tone={returnsReturnedToday > 0 ? 'rose' : 'amber'}
+            icon={<Zap size={18} />}
+          />
+          <KpiTile
+            label="Orders with returns"
+            value={String(returnsUniqueOrders)}
+            tone="amber"
+            icon={<Zap size={18} />}
+          />
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <KpiTile label="Total orders" value={String(totals.total)} tone="accent" icon={<Package size={18} />} />
@@ -1564,6 +1662,8 @@ export default function OrdersPage({
                       ? 'Search sold rows…'
                       : marketplaceStage === 'listed'
                       ? 'Search listed rows…'
+                      : marketplaceStage === 'returns'
+                        ? 'Search returns rows…'
                       : 'Search processed rows…'
                     : 'Search by order ID or company…'
                 }
@@ -1632,13 +1732,23 @@ export default function OrdersPage({
           </div>
         ) : showMarketplaceRowTable ? (
           <>
-            {filteredMarketplaceStageRows.length ? (
+            {returnsRowsLoading && marketplaceStage === 'returns' ? (
+              <PageLoader label="Loading returns…" />
+            ) : activeMarketplaceStageRows.length ? (
               <MarketplaceProcessedRowsTable
-                rows={pagedMarketplaceStageRows}
+                rows={pagedActiveMarketplaceStageRows}
                 allowedPkStatuses={marketplacePkStatusNames}
                 listingStatusOptions={marketplaceListingStatusNames}
                 listedTypeOptions={marketplaceListedTypeNames}
-                stage={marketplaceStage === 'sold' ? 'sold' : marketplaceStage === 'listed' ? 'listed' : 'processed'}
+                stage={
+                  marketplaceStage === 'sold'
+                    ? 'sold'
+                    : marketplaceStage === 'listed'
+                      ? 'listed'
+                      : marketplaceStage === 'returns'
+                        ? 'returns'
+                        : 'processed'
+                }
                 editableShipmentAndStatus={canEditMarketplaceProcessedFields}
                 editableListingStatus={
                   marketplaceStage === 'listed' && canEditMarketplaceProcessedFields
@@ -1647,7 +1757,11 @@ export default function OrdersPage({
               />
             ) : (
               <div className="px-5 py-12 text-center text-sm text-muted">
-                {searchedMarketplaceStageRows.length
+                {marketplaceStage === 'returns'
+                  ? search.trim()
+                    ? 'No returns rows match your search.'
+                    : 'No returns yet.'
+                  : searchedMarketplaceStageRows.length
                   ? marketplaceStage === 'sold'
                     ? marketplaceListedTypeTab === 'all'
                       ? 'No sold rows match your search.'
@@ -1664,13 +1778,13 @@ export default function OrdersPage({
                     : 'No rows in Processed yet. Move rows from Pending Processing to see them here.'}
               </div>
             )}
-            {filteredMarketplaceStageRows.length ? (
+            {activeMarketplaceStageRows.length ? (
               <PaginationBar
-                page={processedRowsPage}
-                pageSize={processedRowsPageSize}
-                totalItems={processedRowsTotal}
-                onPageChange={setProcessedRowsPage}
-                onPageSizeChange={setProcessedRowsPageSize}
+                page={activeMarketplaceRowsPage}
+                pageSize={activeMarketplaceRowsPageSize}
+                totalItems={activeMarketplaceRowsTotal}
+                onPageChange={setActiveMarketplaceRowsPage}
+                onPageSizeChange={setActiveMarketplaceRowsPageSize}
               />
             ) : null}
           </>

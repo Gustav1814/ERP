@@ -44,7 +44,7 @@ type MarketplaceProcessedRowsTableProps = {
   allowedPkStatuses: string[];
   listingStatusOptions?: string[];
   listedTypeOptions?: string[];
-  stage?: 'processed' | 'listed' | 'sold';
+  stage?: 'processed' | 'listed' | 'sold' | 'returns';
   editableShipmentAndStatus?: boolean;
   editableListingStatus?: boolean;
   onRowSaved?: (orderId: number, patch: OrderSavedPatch, apiData?: Record<string, unknown>) => void;
@@ -659,10 +659,13 @@ export function MarketplaceProcessedRowsTable({
     ],
   );
 
-  const showListingStatusColumn = stage === 'listed' || stage === 'sold';
+  const showListingStatusColumn = stage === 'listed' || stage === 'sold' || stage === 'returns';
+  const showReturnedDateColumn = stage === 'returns';
   const showListedTypeColumn = stage === 'processed';
   const canEditRow =
-    canEditShipmentFields || canEditProcessedListedType || canEditPkTeamNotes;
+    stage === 'returns' || stage === 'sold'
+      ? false
+      : canEditShipmentFields || canEditProcessedListedType || canEditPkTeamNotes;
 
   return (
     <div className="erp-marketplace-processed-page">
@@ -673,6 +676,8 @@ export function MarketplaceProcessedRowsTable({
               ? 'Sold inventory'
               : stage === 'listed'
                 ? 'Listed inventory'
+                : stage === 'returns'
+                  ? 'Returned inventory'
                 : 'Processed inventory'}
           </p>
           <p className="mt-0.5 text-xs text-muted">
@@ -682,6 +687,8 @@ export function MarketplaceProcessedRowsTable({
                 ? 'Click the status badge to change listing status.'
                 : stage === 'sold'
                   ? 'Sold rows are read-only.'
+                  : stage === 'returns'
+                    ? 'Returned rows are read-only.'
                   : 'Read-only view.'}
           </p>
         </div>
@@ -731,7 +738,7 @@ export function MarketplaceProcessedRowsTable({
 
       <SummaryTableScrollShell
         className="erp-marketplace-processed-scroll erp-summary-table-scroll--dual"
-        aria-label={`${stage === 'sold' ? 'Sold' : stage === 'listed' ? 'Listed' : 'Processed'} marketplace rows`}
+        aria-label={`${stage === 'sold' ? 'Sold' : stage === 'listed' ? 'Listed' : stage === 'returns' ? 'Returns' : 'Processed'} marketplace rows`}
       >
         <table className="table-sticky-head erp-marketplace-summary-table erp-marketplace-processed-table min-w-[3200px] w-full border-separate border-spacing-0 text-[14px]">
           <thead>
@@ -756,6 +763,7 @@ export function MarketplaceProcessedRowsTable({
                   />
                 </Th>
               ) : null}
+              {showReturnedDateColumn ? <Th className="erp-mkt-col-returned-date">Returned Date</Th> : null}
               {showListedTypeColumn ? <Th className="erp-mkt-col-listed-type">Marketplace Listed</Th> : null}
               {showListingStatusColumn ? <Th className="erp-mkt-col-listing-status">Status</Th> : null}
               <Th className="erp-mkt-col-shipment">Shipment ID</Th>
@@ -864,6 +872,11 @@ export function MarketplaceProcessedRowsTable({
                           aria-label={`Select row ${text(row.rawSummary.order_id) || text(row.rawSummary.serial_number) || row.key} for move to listed`}
                         />
                       ) : null}
+                    </Td>
+                  ) : null}
+                  {showReturnedDateColumn ? (
+                    <Td className="erp-mkt-col-returned-date">
+                      {cellText(shipmentDateDisplay(row.rawSummary.returned_date))}
                     </Td>
                   ) : null}
                   {showListedTypeColumn ? (

@@ -13,6 +13,7 @@ function marketplaceStageFromHash(): { stage: MarketplaceStage; listRoute: strin
     maybeStage === 'processed' ||
     maybeStage === 'listed' ||
     maybeStage === 'sold' ||
+    maybeStage === 'returns' ||
     maybeStage === 'pending-processing'
   ) {
     return { stage: maybeStage, listRoute: `marketplace/${maybeStage}` };

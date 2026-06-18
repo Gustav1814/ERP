@@ -12,6 +12,7 @@ export const navItems = [
       { id: 'marketplace-processed', label: 'Processed' },
       { id: 'marketplace-listed', label: 'Listed' },
       { id: 'marketplace-sold', label: 'Sold' },
+      { id: 'marketplace-returns', label: 'Returns' },
     ],
   },
   { id: 'users', label: 'User Management', requireAnyPermission: ['users.manage', 'roles.manage'] },

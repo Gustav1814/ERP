@@ -85,6 +85,10 @@ import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 import { useUnsavedChanges } from './context/UnsavedChangesContext';
 import { canViewPage, ERP_NAV_PERMISSIONS, MARKETPLACE_VIEW_PERMISSION, readStoredPermissions } from './lib/erpPermissions';
 import {
+  fetchMarketplaceReturnsTodayCount,
+  MARKETPLACE_RETURNS_TODAY_EVENT,
+} from '@/src/lib/marketplaceReturnsRowsApi';
+import {
   buildPipelineChartData,
   currentYearMonth,
   pipelineChartEmptyMessage,
@@ -105,6 +109,25 @@ const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true'
 
 /** Session backup when `window.location.hash` is empty after reload (some hosts strip it briefly). */
 const ERP_LAST_HASH_KEY = 'erp_last_app_hash';
+
+function withMarketplaceReturnsBadges(items, returnsTodayCount) {
+  const count = Math.max(0, Number(returnsTodayCount) || 0);
+  if (count <= 0) return items;
+
+  return items.map((item) => {
+    if (item.id !== 'marketplace' || !Array.isArray(item.children)) {
+      return item;
+    }
+
+    return {
+      ...item,
+      badge: count,
+      children: item.children.map((child) =>
+        child.id === 'marketplace-returns' ? { ...child, badge: count } : child,
+      ),
+    };
+  });
+}
 
 function normalizeStoredHash(raw) {
   if (raw == null || raw === '' || raw === '#' || raw === '#/') return null;
@@ -170,6 +193,9 @@ function marketplaceNavIdFromRoute(route) {
   if (normalized === 'marketplace/sold' || normalized.startsWith('marketplace/sold/')) {
     return 'marketplace-sold';
   }
+  if (normalized === 'marketplace/returns' || normalized.startsWith('marketplace/returns/')) {
+    return 'marketplace-returns';
+  }
   return null;
 }
 
@@ -178,6 +204,7 @@ function marketplaceHashRouteForNavId(navId) {
   if (navId === 'marketplace-processed') return 'marketplace/processed';
   if (navId === 'marketplace-listed') return 'marketplace/listed';
   if (navId === 'marketplace-sold') return 'marketplace/sold';
+  if (navId === 'marketplace-returns') return 'marketplace/returns';
   return null;
 }
 
@@ -505,6 +532,7 @@ export default function App() {
     return normalizeAccentId(window.localStorage.getItem(THEME_ACCENT_KEY));
   });
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [marketplaceReturnsTodayCount, setMarketplaceReturnsTodayCount] = useState(0);
   const { guardNavigation } = useUnsavedChanges();
   const setAccentId = (next) => {
     const id = normalizeAccentId(next);
@@ -780,9 +808,55 @@ export default function App() {
       }
     }
 
-    if (extra.length === 0) return filtered;
-    return [...filtered.slice(0, insertAt), ...extra, ...filtered.slice(insertAt)];
-  }, [userPermissions]);
+    if (extra.length === 0) return withMarketplaceReturnsBadges(filtered, marketplaceReturnsTodayCount);
+    return withMarketplaceReturnsBadges(
+      [...filtered.slice(0, insertAt), ...extra, ...filtered.slice(insertAt)],
+      marketplaceReturnsTodayCount,
+    );
+  }, [userPermissions, marketplaceReturnsTodayCount]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setMarketplaceReturnsTodayCount(0);
+      return;
+    }
+    if (!userPermissions.includes(MARKETPLACE_VIEW_PERMISSION)) {
+      setMarketplaceReturnsTodayCount(0);
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadReturnsTodayCount = () => {
+      void fetchMarketplaceReturnsTodayCount()
+        .then((count) => {
+          if (!cancelled) setMarketplaceReturnsTodayCount(count);
+        })
+        .catch(() => {
+          if (!cancelled) setMarketplaceReturnsTodayCount(0);
+        });
+    };
+
+    loadReturnsTodayCount();
+
+    const onReturnsTodayUpdated = (event) => {
+      const count = Number(event?.detail?.count);
+      if (Number.isFinite(count)) {
+        setMarketplaceReturnsTodayCount(Math.max(0, count));
+        return;
+      }
+      loadReturnsTodayCount();
+    };
+
+    window.addEventListener(MARKETPLACE_RETURNS_TODAY_EVENT, onReturnsTodayUpdated);
+    const intervalId = window.setInterval(loadReturnsTodayCount, 120_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener(MARKETPLACE_RETURNS_TODAY_EVENT, onReturnsTodayUpdated);
+    };
+  }, [isAuthenticated, userPermissions]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -863,6 +937,7 @@ export default function App() {
       case 'marketplace-processed':
       case 'marketplace-listed':
       case 'marketplace-sold':
+      case 'marketplace-returns':
         return <MarketplacePage />;
       case 'reporting':
         return <DynamicReportingPage />;

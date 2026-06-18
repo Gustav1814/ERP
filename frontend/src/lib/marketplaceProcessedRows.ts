@@ -7,7 +7,7 @@ import {
 import { marketplaceListedTypeRequiresShipment, normalizeMarketplaceListedType } from '@/src/lib/marketplaceListedType';
 import { marketplacePkStatusIsListed, normalizeMarketplacePkStatus } from '@/src/lib/marketplacePkStatus';
 
-export type MarketplaceStageRowFilter = 'pending-processing' | 'processed' | 'listed' | 'sold';
+export type MarketplaceStageRowFilter = 'pending-processing' | 'processed' | 'listed' | 'sold' | 'returns';
 
 export type MarketplaceInventoryRow = {
   key: string;
@@ -121,6 +121,12 @@ export function marketplaceRowIsPulled(summary: Record<string, unknown>): boolea
   return false;
 }
 
+export function marketplaceRowIsReturned(summary: Record<string, unknown>): boolean {
+  const value = summary.returned;
+  if (value === true || value === 1 || value === '1') return true;
+  return false;
+}
+
 export function orderMarketplacePushedAtOrderLevel(order: ErpOrder): boolean {
   return order.marketplace_pushed_at != null && textValue(order.marketplace_pushed_at) !== '';
 }
@@ -168,6 +174,9 @@ export function marketplaceRowsForStage(
   if (stage === 'sold') {
     return all.filter((row) => marketplaceRowIsSold(row.summary));
   }
+  if (stage === 'returns') {
+    return all.filter((row) => marketplaceRowIsReturned(row.summary));
+  }
   return all.filter((row) => marketplaceRowIsPending(row.summary));
 }
 
@@ -207,6 +216,7 @@ export function marketplaceRowSearchBlob(row: MarketplaceInventoryRow): string {
     row.summary.marketplace_shipment_date,
     row.summary.marketplace_listing_status,
     row.summary.marketplace_listed_type,
+    row.summary.returned_date,
   ]
     .map((value) => textValue(value).toLowerCase())
     .join(' ');
