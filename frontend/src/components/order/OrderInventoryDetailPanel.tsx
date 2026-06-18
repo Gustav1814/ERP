@@ -2030,7 +2030,8 @@ export function OrderInventoryDetailPanel({
           };
         })
         .filter((entry) => entry.summaries.length > 0);
-      summaryRowBaselinesRef.current = buildSummaryRowBaselinesFromEntries(next);
+      // Keep baselines for removed rows so the server can tell intentional deletes
+      // from rows another user added (missing baseline) during merge on save.
       return next;
     });
   };
@@ -2122,6 +2123,7 @@ export function OrderInventoryDetailPanel({
   const confirmClearSummaryTable = () => {
     setClearTableConfirmOpen(false);
     summaryTableDirtyRef.current = true;
+    // Empty devices on save clears the table; baselines are not needed for that path.
     summaryRowBaselinesRef.current = {};
     setSummaryTableDirty(true);
     setDeviceEntries([]);
@@ -2813,18 +2815,7 @@ export function OrderInventoryDetailPanel({
     if (editingSimpleRowId === id) {
       discardSimpleRowEdit();
     }
-    setSimpleSummaryRows((prev) => {
-      const next = prev.filter((row) => row.id !== id);
-      summaryRowBaselinesRef.current = buildSimpleSummaryRowBaselines(
-        next.map((row) => ({
-          order_number: row.order_number,
-          device_type: row.device_type,
-          count: row.count,
-          weight_lbs: row.weight_lbs,
-        })),
-      );
-      return next;
-    });
+    setSimpleSummaryRows((prev) => prev.filter((row) => row.id !== id));
   };
 
   /** Short summary: `weight_lbs` is total lbs for the row (orders list Volume uses the sum as-is). */
