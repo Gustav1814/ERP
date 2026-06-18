@@ -1513,8 +1513,10 @@ export function OrderInventoryDetailPanel({
   const [isSavingAddress, setIsSavingAddress] = useState(false);
   const [addressSaveError, setAddressSaveError] = useState('');
   const [serviceOptions, setServiceOptions] = useState<string[]>([
-    'Recycling (Acknowledgement)',
+    'Recycle',
     'Data wipe',
+    'Physical Destruction',
+    'Buyback',
   ]);
   const [deviceTypeOptions, setDeviceTypeOptions] = useState<string[]>([]);
   const [inventoryProfiles, setInventoryProfiles] = useState<Map<string, InventoryTypeProfile>>(
@@ -2016,8 +2018,8 @@ export function OrderInventoryDetailPanel({
   };
   const removeSummaryRow = (deviceId: string, summaryIndex: number) => {
     setSummaryTableDirty(true);
-    setDeviceEntries((prev) =>
-      prev
+    setDeviceEntries((prev) => {
+      const next = prev
         .map((entry) => {
           if (entry.id !== deviceId) return entry;
           const summaries = entry.summaries.filter((_, idx) => idx !== summaryIndex);
@@ -2027,8 +2029,10 @@ export function OrderInventoryDetailPanel({
             inventory_number: String(summaries.length),
           };
         })
-        .filter((entry) => entry.summaries.length > 0),
-    );
+        .filter((entry) => entry.summaries.length > 0);
+      summaryRowBaselinesRef.current = buildSummaryRowBaselinesFromEntries(next);
+      return next;
+    });
   };
 
   const confirmRemoveSummaryRow = () => {
@@ -2809,7 +2813,18 @@ export function OrderInventoryDetailPanel({
     if (editingSimpleRowId === id) {
       discardSimpleRowEdit();
     }
-    setSimpleSummaryRows((prev) => prev.filter((row) => row.id !== id));
+    setSimpleSummaryRows((prev) => {
+      const next = prev.filter((row) => row.id !== id);
+      summaryRowBaselinesRef.current = buildSimpleSummaryRowBaselines(
+        next.map((row) => ({
+          order_number: row.order_number,
+          device_type: row.device_type,
+          count: row.count,
+          weight_lbs: row.weight_lbs,
+        })),
+      );
+      return next;
+    });
   };
 
   /** Short summary: `weight_lbs` is total lbs for the row (orders list Volume uses the sum as-is). */

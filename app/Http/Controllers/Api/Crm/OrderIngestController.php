@@ -3693,7 +3693,7 @@ class OrderIngestController extends Controller
         foreach ($incomingDevices as $index => $device) {
             $summary = (array) ($device['summary'] ?? []);
             $key = $this->summaryRowMergeKey($summary, $index);
-            if (str_starts_with($key, 'idx:')) {
+            if ($key === '') {
                 continue;
             }
             $incomingByKey[$key] = $device;
@@ -3705,7 +3705,7 @@ class OrderIngestController extends Controller
         foreach ($existingNormalized as $index => $device) {
             $summary = (array) ($device['summary'] ?? []);
             $key = $this->summaryRowMergeKey($summary, $index);
-            if ($key !== '' && ! str_starts_with($key, 'idx:') && isset($incomingByKey[$key])) {
+            if ($key !== '' && isset($incomingByKey[$key])) {
                 $incoming = $incomingByKey[$key];
                 $incomingSummary = (array) ($incoming['summary'] ?? []);
                 $baseline = trim((string) ($baselines[$key] ?? ''));
@@ -3728,11 +3728,7 @@ class OrderIngestController extends Controller
             } else {
                 $baseline = trim((string) ($baselines[$key] ?? ''));
                 $serverFingerprint = $this->summaryRowContentFingerprint($summary, $summaryFields);
-                if ($baseline === '') {
-                    $merged[] = $device;
-                } elseif ($serverFingerprint === $baseline) {
-                    continue;
-                } else {
+                if ($baseline !== '' && $serverFingerprint !== $baseline) {
                     $merged[] = $device;
                 }
             }
@@ -3741,7 +3737,7 @@ class OrderIngestController extends Controller
         foreach ($incomingDevices as $index => $device) {
             $summary = (array) ($device['summary'] ?? []);
             $key = $this->summaryRowMergeKey($summary, $index);
-            if ($key === '' || str_starts_with($key, 'idx:') || ! empty($usedIncoming[$key])) {
+            if ($key === '' || ! empty($usedIncoming[$key])) {
                 continue;
             }
             $merged[] = $device;
@@ -3794,11 +3790,7 @@ class OrderIngestController extends Controller
             } else {
                 $baseline = trim((string) ($baselines[$key] ?? ''));
                 $serverFingerprint = $this->simpleSummaryRowFingerprint($row);
-                if ($baseline === '') {
-                    $merged[] = $row;
-                } elseif ($serverFingerprint === $baseline) {
-                    continue;
-                } else {
+                if ($baseline !== '' && $serverFingerprint !== $baseline) {
                     $merged[] = $row;
                 }
             }

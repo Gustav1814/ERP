@@ -298,7 +298,7 @@ class OrderRelationalSyncService
             $deviceType = self::nullableString($summary['device_type'] ?? null)
                 ?? self::nullableString($device['inventory_type'] ?? null);
             $classificationType = self::nullableString($device['inventory_type'] ?? null) ?? $deviceType;
-            $summaryRowId = DB::table('erp_order_inventory_summary_rows')->insertGetId([
+            $summaryRowId = DB::table('erp_order_inventory_summary_rows')->insertGetId(array_merge([
                 'erp_order_id' => $order->id,
                 'company_id' => $order->company_id,
                 'source_order_id' => self::nullableString($summary['order_id'] ?? null) ?? self::nullableString($order->source_order_id),
@@ -343,10 +343,11 @@ class OrderRelationalSyncService
                 'marketplace_listing_status' => self::nullableString($summary['marketplace_listing_status'] ?? null),
                 'marketplace_listed_type' => self::nullableString($summary['marketplace_listed_type'] ?? null),
                 'marketplace_listed_at' => self::timestamp($summary['marketplace_listed_at'] ?? null),
-                'pulled' => self::bool($summary['pulled'] ?? false),
                 'created_at' => $now,
                 'updated_at' => $now,
-            ]);
+            ], Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
+                ? ['pulled' => self::bool($summary['pulled'] ?? false)]
+                : []));
 
             self::insertMarketplaceAdjustments($summaryRowId, (array) ($summary['marketplace_adjustments'] ?? []), $now);
             self::insertSummaryRowMedia($summaryRowId, (array) ($summary['pictures'] ?? []), $now);
