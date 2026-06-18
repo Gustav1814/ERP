@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Card, PageHeader } from '../components/ui';
+import { Card, PageHeader, StatusNotice } from '../components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { fetchWithFallback } from '../lib/api';
@@ -43,9 +43,7 @@ export default function ChangePasswordPage({ onDone }: { onDone: () => void }) {
     <div className="space-y-6">
       <PageHeader title="Set a new password" description="For security, you must change your temporary password before continuing." />
 
-      {error ? (
-        <div className="rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">{error}</div>
-      ) : null}
+      {error ? <StatusNotice tone="error" title="Password not updated">{error}</StatusNotice> : null}
 
       <Card className="max-w-xl">
         <div className="space-y-4">
@@ -79,4 +77,3 @@ export default function ChangePasswordPage({ onDone }: { onDone: () => void }) {
     </div>
   );
 }
-

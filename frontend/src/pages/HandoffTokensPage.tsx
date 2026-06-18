@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { tokens, type HandoffToken } from '../data/tokens';
-import { Card, Dot, KpiTile, PageHeader, PaginationBar, Pill, TableShell, Td, Th } from '../components/ui';
+import { Card, Dot, KpiTile, PageHeader, PaginationBar, Pill, StatusNotice, TableShell, Td, Th } from '../components/ui';
 import { useClientPagination } from '@/src/lib/pagination';
 import { compareByDateFieldsNewestFirst } from '@/src/lib/sortByRecency';
 
@@ -183,9 +183,9 @@ function TokenInspector({ token }: { token: HandoffToken }) {
       </div>
 
       {token.status === 'rejected' && token.rejection_reason ? (
-        <div className="mt-5 rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-xs text-rose">
+        <StatusNotice tone="error" compact className="mt-5" title="Token rejected">
           {token.rejection_reason}
-        </div>
+        </StatusNotice>
       ) : null}
 
       <div className="mt-6 space-y-2">

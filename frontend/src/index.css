@@ -1217,6 +1217,132 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
   color: color-mix(in srgb, var(--rose) 65%, var(--muted));
 }
 
+/* Shared page/card notices */
+.erp-status-notice {
+  --notice-color: var(--sky);
+  --notice-soft: color-mix(in srgb, var(--notice-color) 8%, transparent);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.75rem;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid color-mix(in srgb, var(--notice-color) 20%, var(--divider));
+  border-radius: 0.875rem;
+  background:
+    radial-gradient(circle at 0 0, color-mix(in srgb, var(--notice-color) 10%, transparent), transparent 34%),
+    linear-gradient(135deg, var(--notice-soft), color-mix(in srgb, var(--bg-card) 86%, transparent));
+  padding: 0.875rem 1rem;
+  color: var(--fg);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 88%, transparent),
+    0 10px 26px -22px color-mix(in srgb, var(--notice-color) 55%, var(--card-shadow));
+}
+
+.erp-status-notice::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(110deg, color-mix(in srgb, #fff 9%, transparent), transparent 32%);
+}
+
+.erp-status-notice--warning { --notice-color: var(--amber); }
+.erp-status-notice--error { --notice-color: var(--rose); }
+.erp-status-notice--info { --notice-color: var(--sky); }
+.erp-status-notice--success { --notice-color: var(--emerald); }
+.erp-status-notice--neutral { --notice-color: var(--muted); }
+
+.erp-status-notice__accent {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: linear-gradient(180deg, transparent, var(--notice-color) 18%, var(--notice-color) 82%, transparent);
+  opacity: 0.9;
+}
+
+.erp-status-notice__icon {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--notice-color) 22%, var(--divider));
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--notice-color) 10%, var(--bg-card));
+  color: color-mix(in srgb, var(--notice-color) 82%, var(--fg));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card-shine) 82%, transparent);
+}
+
+.erp-status-notice__content {
+  min-width: 0;
+  padding-top: 0.05rem;
+}
+
+.erp-status-notice__title {
+  margin: 0 0 0.2rem;
+  color: color-mix(in srgb, var(--notice-color) 70%, var(--fg));
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+}
+
+.erp-status-notice__message {
+  color: color-mix(in srgb, var(--fg) 72%, var(--muted));
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.erp-status-notice__message p {
+  margin: 0;
+}
+
+.erp-status-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.erp-status-notice--compact {
+  gap: 0.625rem;
+  padding: 0.65rem 0.75rem;
+}
+
+.erp-status-notice--compact .erp-status-notice__icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.55rem;
+}
+
+.erp-status-notice--compact .erp-status-notice__message {
+  font-size: 0.71875rem;
+}
+
+[data-erp-theme="dark"] .erp-status-notice {
+  background:
+    radial-gradient(circle at 0 0, color-mix(in srgb, var(--notice-color) 9%, transparent), transparent 36%),
+    linear-gradient(135deg, color-mix(in srgb, var(--notice-color) 5%, var(--bg-card)), var(--bg-card));
+}
+
+@media (max-width: 640px) {
+  .erp-status-notice {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .erp-status-notice__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    padding-left: 2.75rem;
+  }
+}
+
 /* ─── THEME RING LOADER (Uiverse-style, strokes from theme tokens) ─── */
 .erp-pl {
   display: block;
@@ -1398,19 +1524,24 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
   }
 }
 
-/* ─── PICKUP PHOTOS STRIP — accordion preview (all tiles visible, smooth flex) ─── */
+/* ─── PICKUP PHOTOS STRIP — single-track grid interpolation ─── */
 .pickup-strip {
   contain: layout style;
+  transition: grid-template-columns 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: grid-template-columns;
 }
 .pickup-strip__tile {
   opacity: 0;
   transition:
-    flex-grow 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    flex-basis 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    filter 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: flex-grow;
+    opacity 0.35s ease-out,
+    box-shadow 0.35s ease-out;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+.pickup-strip__tile--active {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent),
+    0 14px 30px -20px rgba(0, 0, 0, 0.65);
 }
 .pickup-strip__tile--in {
   opacity: 1;
@@ -1418,7 +1549,14 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
   animation-delay: calc(var(--tile-i, 0) * 45ms);
 }
 .pickup-strip__tile img {
-  transition: opacity 0.35s ease-out;
+  transform: scale(1.015) translateZ(0);
+  transition:
+    opacity 0.35s ease-out,
+    transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+  backface-visibility: hidden;
+}
+.pickup-strip__tile img.pickup-strip__image--active {
+  transform: scale(1) translateZ(0);
 }
 @keyframes pickup-strip-tile-in {
   from {
@@ -1431,6 +1569,9 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .pickup-strip {
+    transition-duration: 0.01ms !important;
+  }
   .pickup-strip__tile {
     transition-duration: 0.01ms !important;
     animation: none !important;
@@ -1720,16 +1861,16 @@ select.erp-select:disabled {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 0.75rem;
+  gap: 0.625rem 0.75rem;
 }
 
 .order-status-stepper__inbound-label {
   flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--muted) 82%, var(--stepper-brand));
 }
 
 .order-status-stepper__inbound-value {
@@ -2124,20 +2265,21 @@ select.erp-select:disabled {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--stepper-brand) 14%, var(--glass-border));
+  border: 1px solid color-mix(in srgb, var(--stepper-brand) 18%, var(--glass-border));
   background:
-    radial-gradient(ellipse 100% 70% at 0% -20%, color-mix(in srgb, var(--mesh-accent) 55%, transparent), transparent 55%),
-    radial-gradient(ellipse 80% 60% at 100% 0%, color-mix(in srgb, var(--mesh-secondary) 45%, transparent), transparent 50%),
+    radial-gradient(ellipse 80% 85% at -8% -20%, color-mix(in srgb, var(--mesh-accent) 58%, transparent), transparent 58%),
+    radial-gradient(ellipse 65% 75% at 108% -12%, color-mix(in srgb, var(--mesh-secondary) 48%, transparent), transparent 56%),
     linear-gradient(
-      168deg,
+      145deg,
       var(--stepper-surface) 0%,
-      var(--bg-card) 50%,
+      color-mix(in srgb, var(--bg-card) 97%, var(--stepper-brand-muted)) 48%,
       var(--bg-card) 100%
     );
   box-shadow:
-    0 1px 0 var(--glass-highlight),
-    inset 0 1px 0 var(--card-shine),
-    0 12px 32px -14px var(--card-shadow);
+    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 95%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--stepper-brand) 3%, transparent),
+    0 24px 60px -32px color-mix(in srgb, var(--card-shadow) 90%, transparent),
+    0 8px 24px -16px color-mix(in srgb, var(--stepper-brand) 22%, transparent);
 }
 
 .order-status-stepper-shell::before {
@@ -2146,18 +2288,18 @@ select.erp-select:disabled {
   top: 0;
   left: 0;
   right: 0;
-  height: 2px;
+  height: 3px;
   background: linear-gradient(
     110deg,
     transparent 0%,
-    color-mix(in srgb, var(--stepper-brand) 70%, transparent) 30%,
-    color-mix(in srgb, var(--stepper-brand-2) 65%, transparent) 55%,
-    color-mix(in srgb, var(--stepper-brand) 70%, transparent) 80%,
+    color-mix(in srgb, var(--stepper-brand) 78%, transparent) 30%,
+    color-mix(in srgb, var(--stepper-brand-2) 72%, transparent) 55%,
+    color-mix(in srgb, var(--stepper-brand) 78%, transparent) 80%,
     transparent 100%
   );
   background-size: 200% 100%;
   animation: order-stepper-rail-shimmer 12s linear infinite;
-  opacity: 0.45;
+  opacity: 0.62;
   pointer-events: none;
 }
 
@@ -2190,28 +2332,98 @@ select.erp-select:disabled {
 .order-status-stepper__header {
   position: relative;
   z-index: 1;
-  border-bottom: 1px solid color-mix(in srgb, var(--stepper-brand) 16%, var(--divider));
-  padding-bottom: 0.625rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--stepper-brand) 13%, var(--divider));
+  padding-bottom: 1rem;
   margin-bottom: 0;
   animation: order-stepper-col-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.order-status-stepper__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  border: 1px solid color-mix(in srgb, var(--stepper-brand) 18%, var(--divider));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--stepper-brand-muted) 42%, transparent);
+  padding: 0.35rem 0.625rem;
+  color: color-mix(in srgb, var(--stepper-brand) 72%, var(--fg));
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  text-transform: uppercase;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card-shine) 80%, transparent);
+}
+
 .order-status-stepper__title {
   font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
-  font-size: 0.9375rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 1.125rem;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
   color: var(--fg);
 }
 
 .order-status-stepper__subtitle {
+  max-width: 42rem;
+  color: color-mix(in srgb, var(--muted) 92%, var(--fg));
+}
+
+.order-status-stepper__header-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.order-status-stepper__progress-summary {
+  display: grid;
+  grid-template-columns: auto minmax(8rem, 12rem);
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.order-status-stepper__progress-value {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  color: var(--fg);
+  font-size: 0.875rem;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+
+.order-status-stepper__progress-label {
+  margin-left: 0.3rem;
   color: var(--muted);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.order-status-stepper__progress-track {
+  height: 0.35rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--divider) 58%, transparent);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--card-shadow) 24%, transparent);
+}
+
+.order-status-stepper__progress-track > span {
+  display: block;
+  height: 100%;
+  min-width: 0.35rem;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--stepper-brand-2), var(--stepper-brand));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--stepper-brand) 40%, transparent);
+  transition: width 500ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .order-status-stepper-scroll {
   position: relative;
   z-index: 1;
-  padding-top: 0.5rem;
+  padding-top: 0.875rem;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--divider) 85%, transparent) transparent;
 }
@@ -2246,7 +2458,17 @@ select.erp-select:disabled {
   max-width: var(--stepper-col-max-w, 12.5rem);
   flex: 1 1 var(--stepper-col-w, 9.5rem);
   overflow: hidden;
+  border-radius: 0.875rem;
+  padding: 0.125rem 0.375rem 0.5rem 0;
   animation: order-stepper-col-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.order-status-stepper__col[data-phase='in_progress'] {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--stepper-brand-muted) 44%, transparent),
+    transparent 82%
+  );
 }
 
 .order-status-stepper__col--section-head {
@@ -2257,10 +2479,14 @@ select.erp-select:disabled {
   content: '';
   position: absolute;
   top: 0;
-  bottom: 0;
+  bottom: 0.35rem;
   left: 0;
   width: 1px;
-  background: color-mix(in srgb, var(--stepper-brand) 22%, var(--divider));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--stepper-brand) 45%, transparent),
+    color-mix(in srgb, var(--divider) 72%, transparent)
+  );
   pointer-events: none;
 }
 
@@ -2269,7 +2495,8 @@ select.erp-select:disabled {
 }
 
 .order-status-stepper__col--section-head:not(:first-child) {
-  padding-left: 0.625rem;
+  margin-left: 0.25rem;
+  padding-left: 0.875rem;
 }
 
 .order-status-stepper__section-slot {
@@ -2290,14 +2517,17 @@ select.erp-select:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-left: 0.45rem;
-  border-left: 2px solid color-mix(in srgb, var(--stepper-brand) 45%, var(--divider));
-  color: color-mix(in srgb, var(--muted) 55%, var(--stepper-brand));
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--stepper-brand) 17%, var(--divider));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-card) 68%, transparent);
+  color: color-mix(in srgb, var(--muted) 70%, var(--stepper-brand));
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  line-height: 1.15;
+  line-height: 1;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card-shine) 75%, transparent);
 }
 
 .order-status-stepper__track {
@@ -2308,35 +2538,50 @@ select.erp-select:disabled {
 }
 
 .order-status-stepper__body {
+  display: grid !important;
+  grid-template-rows:
+    auto
+    minmax(2.25rem, auto)
+    0.875rem
+    0.875rem
+    1.75rem;
+  row-gap: 0.3rem;
   width: 100%;
   min-width: 0;
-  padding-top: 0.5rem;
-  padding-right: 0.375rem;
+  padding-top: 0.625rem;
+  padding-right: 0.5rem;
 }
 
 .order-status-stepper__step-index {
-  color: color-mix(in srgb, var(--stepper-brand) 38%, var(--muted));
+  margin: 0;
+  color: color-mix(in srgb, var(--stepper-brand) 45%, var(--muted));
   line-height: 1.2;
 }
 
 .order-status-stepper__step-title {
   display: -webkit-box;
+  margin: 0 !important;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   word-break: break-word;
-  min-height: 2.125rem;
+  min-height: 2.25rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
 }
 
 .order-status-stepper__meta {
+  margin: 0 !important;
   min-height: 0.875rem;
+  align-self: center;
+  line-height: 0.875rem !important;
 }
 
 .order-status-stepper__legend-list {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 1rem 1.25rem;
+  gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2346,17 +2591,18 @@ select.erp-select:disabled {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  padding: 0;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--muted);
 }
 
 .order-status-stepper__legend-dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 999px;
+  width: 1rem;
+  height: 2px;
+  border-radius: 2px;
   flex-shrink: 0;
   background: color-mix(in srgb, var(--muted) 60%, var(--divider));
 }
@@ -2370,14 +2616,15 @@ select.erp-select:disabled {
 }
 
 .order-status-stepper__legend--pending .order-status-stepper__legend-dot {
-  background: color-mix(in srgb, var(--muted) 70%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--divider) 90%, transparent);
+  background: color-mix(in srgb, var(--muted) 45%, var(--divider));
+  box-shadow: none;
 }
 
 .order-status-stepper__node {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
   flex-shrink: 0;
+  position: relative;
 }
 
 .order-status-stepper__node--completed {
@@ -2387,8 +2634,9 @@ select.erp-select:disabled {
     color-mix(in srgb, var(--stepper-brand) 65%, var(--bg-card)) 100%
   );
   box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--stepper-brand-2) 12%, transparent),
-    0 2px 8px color-mix(in srgb, var(--stepper-brand) 12%, transparent);
+    inset 0 1px 0 color-mix(in srgb, #fff 42%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--stepper-brand-2) 10%, transparent),
+    0 8px 20px -8px color-mix(in srgb, var(--stepper-brand) 48%, transparent);
 }
 
 .order-status-stepper__node--completed svg {
@@ -2401,15 +2649,20 @@ select.erp-select:disabled {
     color-mix(in srgb, var(--stepper-brand) 72%, var(--bg-card)) 0%,
     color-mix(in srgb, var(--stepper-brand-2) 68%, var(--bg-card)) 100%
   );
+  border: 1px solid color-mix(in srgb, #fff 28%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 42%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--stepper-brand) 12%, transparent),
+    0 10px 24px -8px color-mix(in srgb, var(--stepper-brand) 58%, transparent);
   animation: order-stepper-glow 4s ease-in-out infinite;
 }
 
 .order-status-stepper__node--pending {
-  background: color-mix(in srgb, var(--bg-card) 72%, var(--stepper-brand-muted));
-  border: 1.5px solid color-mix(in srgb, var(--stepper-brand) 22%, var(--divider));
+  background: color-mix(in srgb, var(--bg-card) 86%, var(--stepper-brand-muted));
+  border: 1px solid color-mix(in srgb, var(--stepper-brand) 18%, var(--divider));
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 90%, transparent),
-    0 2px 8px color-mix(in srgb, var(--card-shadow) 40%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 95%, transparent),
+    0 5px 14px -8px color-mix(in srgb, var(--card-shadow) 65%, transparent);
 }
 
 .order-status-stepper__node--pending svg {
@@ -2458,22 +2711,25 @@ select.erp-select:disabled {
 }
 
 .order-status-stepper__status {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 0.4rem;
   min-height: 1.25rem;
-  margin: 0;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
+  margin: 0 !important;
+  padding: 0;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
   line-height: 1.2;
+  align-self: end;
 }
 
 .order-status-stepper__status-dot {
-  width: 0.375rem;
-  height: 0.375rem;
-  border-radius: 999px;
+  width: 1.125rem;
+  height: 2px;
+  border-radius: 2px;
   flex-shrink: 0;
   background: color-mix(in srgb, var(--muted) 55%, var(--divider));
 }
@@ -2499,8 +2755,42 @@ select.erp-select:disabled {
 }
 
 .order-status-stepper__status--pending .order-status-stepper__status-dot {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--muted) 55%, var(--divider));
+  background: color-mix(in srgb, var(--muted) 40%, var(--divider));
+  box-shadow: none;
+}
+
+.order-status-stepper__footer {
+  position: relative;
+  z-index: 1;
+  margin: 0.75rem -0.25rem -0.25rem;
+  border: 1px solid color-mix(in srgb, var(--stepper-brand) 12%, var(--divider));
+  border-radius: 0.875rem;
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--stepper-brand-muted) 28%, transparent),
+      color-mix(in srgb, var(--bg-card) 72%, transparent)
+    );
+  padding: 0.75rem;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--card-shine) 75%, transparent),
+    0 8px 20px -18px var(--card-shadow);
+}
+
+.order-status-stepper__footer .inhouse-status-trigger {
+  min-height: 2.75rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--card-shine),
+    0 5px 14px -10px var(--card-shadow);
+}
+
+.order-status-stepper__update-button {
+  min-height: 2.75rem;
+  padding: 0 1.125rem !important;
+  border-radius: 0.75rem !important;
+  font-size: 0.75rem !important;
 }
 
 [data-erp-theme="dark"] .order-status-stepper-shell {
@@ -2508,7 +2798,12 @@ select.erp-select:disabled {
   background:
     radial-gradient(ellipse 100% 70% at 0% -20%, color-mix(in srgb, var(--mesh-accent) 35%, transparent), transparent 52%),
     radial-gradient(ellipse 80% 60% at 100% 0%, color-mix(in srgb, var(--mesh-secondary) 28%, transparent), transparent 50%),
-    linear-gradient(168deg, var(--bg-card) 0%, var(--bg-card) 100%);
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--bg-card) 96%, var(--stepper-brand-muted)) 0%,
+      var(--bg-card) 55%,
+      color-mix(in srgb, var(--bg-card) 98%, #000) 100%
+    );
   box-shadow:
     0 1px 0 var(--glass-highlight),
     inset 0 1px 0 color-mix(in srgb, var(--stepper-brand) 4%, transparent),
@@ -2530,8 +2825,41 @@ select.erp-select:disabled {
 }
 
 [data-erp-theme="dark"] .order-status-stepper__section-label {
-  border-left-color: color-mix(in srgb, var(--stepper-brand) 35%, var(--divider));
+  border-color: color-mix(in srgb, var(--stepper-brand) 22%, var(--divider));
+  background: color-mix(in srgb, var(--bg-card) 72%, transparent);
   color: color-mix(in srgb, var(--muted) 70%, var(--stepper-brand));
+}
+
+@media (min-width: 1024px) {
+  .order-status-stepper__header-aside {
+    align-items: flex-end;
+  }
+
+  .order-status-stepper__progress-summary {
+    width: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .order-status-stepper-shell {
+    border-radius: 1rem;
+  }
+
+  .order-status-stepper__progress-summary {
+    grid-template-columns: auto minmax(6rem, 1fr);
+  }
+
+  .order-status-stepper__legend-list {
+    gap: 0.375rem;
+  }
+
+  .order-status-stepper__inbound {
+    align-items: stretch;
+  }
+
+  .order-status-stepper__inbound-label {
+    flex-basis: 100%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

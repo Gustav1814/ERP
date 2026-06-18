@@ -11,7 +11,16 @@ import React, {
 import { DiaTextReveal } from '@/src/components/ui/dia-text-reveal';
 import { MagicCard } from '@/src/components/ui/magic-card';
 import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
-import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  Info,
+} from 'lucide-react';
 import { ThemeRingLoader } from '@/src/components/ui/theme-ring-loader';
 import {
   getPageRange,
@@ -104,6 +113,49 @@ export function Card({
     <div className={`glass-card rounded-[20px] ${padded ? 'p-6 md:p-7' : ''} ${className}`}>
       {children}
     </div>
+  );
+}
+
+type StatusNoticeTone = 'warning' | 'error' | 'info' | 'success' | 'neutral';
+
+export function StatusNotice({
+  tone = 'info',
+  title,
+  children,
+  actions,
+  compact = false,
+  className = '',
+}: {
+  tone?: StatusNoticeTone;
+  title?: ReactNode;
+  children: ReactNode;
+  actions?: ReactNode;
+  compact?: boolean;
+  className?: string;
+}) {
+  const Icon = {
+    warning: AlertTriangle,
+    error: CircleAlert,
+    info: Info,
+    success: CheckCircle2,
+    neutral: Info,
+  }[tone];
+
+  return (
+    <aside
+      className={`erp-status-notice erp-status-notice--${tone} ${compact ? 'erp-status-notice--compact' : ''} ${className}`}
+      role={tone === 'error' ? 'alert' : 'status'}
+    >
+      <span className="erp-status-notice__accent" aria-hidden />
+      <span className="erp-status-notice__icon" aria-hidden>
+        <Icon size={compact ? 15 : 17} strokeWidth={2} />
+      </span>
+      <div className="erp-status-notice__content">
+        {title ? <p className="erp-status-notice__title">{title}</p> : null}
+        <div className="erp-status-notice__message">{children}</div>
+      </div>
+      {actions ? <div className="erp-status-notice__actions">{actions}</div> : null}
+    </aside>
   );
 }
 

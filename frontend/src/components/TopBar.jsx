@@ -2,8 +2,15 @@ import { LogOut } from 'lucide-react';
 import { AnimatedThemeToggler } from './ui/animated-theme-toggler';
 
 export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }) {
+  const profileName = userEmail?.split('@')[0]?.trim() || 'Admin';
+  const nameParts = profileName.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+  const profileInitials =
+    nameParts.length > 1
+      ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`.toUpperCase()
+      : profileName.slice(0, 2).toUpperCase();
+
   return (
-    <header className="flex items-center justify-between gap-4 py-4">
+    <header className="flex items-center justify-between gap-4 py-3">
       {/* Spacer (search bar hidden — not in use) */}
       <div className="flex-1" />
 
@@ -28,6 +35,7 @@ export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }
             boxShadow: `0 4px 16px ${t.cardShadow}, inset 0 1px 0 ${t.cardShine}`,
             backdropFilter: 'blur(12px)',
           }}
+          aria-label={`Signed in as ${profileName}`}
         >
           <div
             className="flex h-7 w-7 items-center justify-center rounded-lg text-[11px] font-bold"
@@ -36,11 +44,11 @@ export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }
               color: '#fff',
             }}
           >
-            RA
+            {profileInitials}
           </div>
           <div className="hidden sm:block">
             <div className="text-[12px] font-semibold leading-tight" style={{ color: t.text }}>
-              {userEmail?.split('@')[0] || 'Admin'}
+              {profileName}
             </div>
           </div>
           <button
@@ -49,6 +57,7 @@ export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }
             className="ml-1 flex h-6 w-6 items-center justify-center rounded transition-colors"
             style={{ color: t.textSecondary }}
             title="Sign out"
+            aria-label="Sign out"
           >
             <LogOut size={13} />
           </button>

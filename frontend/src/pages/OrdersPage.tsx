@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { createPortal } from 'react-dom';
 import { ChevronRight, Check, Copy, Download, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2, Store } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
-import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, TableCellPopover, TableShell, Td, Th, ModalFrame, ThemedSelect } from '../components/ui';
+import { Card, KpiTile, PageHeader, PageLoader, PaginationBar, Pill, StatusNotice, TableCellPopover, TableShell, Td, Th, ModalFrame, ThemedSelect } from '../components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmDeleteRecord, confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { useClientPagination } from '@/src/lib/pagination';
@@ -1094,9 +1094,9 @@ export default function OrdersPage({
         stickyHeader
         headerAlert={
           marketplacePushError ? (
-            <p className="rounded-lg border border-rose/30 bg-rose/10 px-3 py-2 text-sm text-rose">
+            <StatusNotice tone="error" compact title="Marketplace push failed">
               {marketplacePushError}
-            </p>
+            </StatusNotice>
           ) : null
         }
         onBack={() => {
@@ -1116,8 +1116,9 @@ export default function OrdersPage({
             {!marketplaceMode ? (
               <a
                 href={`#/companies/${activeOrder.company_id}`}
-                className="btn-secondary px-3 py-1.5 text-xs"
+                className="btn-secondary inline-flex !h-11 items-center gap-2 !px-4 !py-0 text-xs"
               >
+                <Building2 size={15} aria-hidden />
                 Company record
               </a>
             ) : null}

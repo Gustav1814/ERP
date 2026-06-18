@@ -31,6 +31,7 @@ import {
   Lock,
   Plus,
   Printer,
+  Search,
   Store,
   Unlock,
   User2,
@@ -70,6 +71,7 @@ import {
   saveVisibleSummaryColumns,
   sortSummariesBySubOrderId,
   sortSummaryRows,
+  summaryRowMatchesSearch,
   type SummaryColumnId,
   type SummarySortEntry,
 } from '@/src/lib/summaryTableColumns';
@@ -85,7 +87,7 @@ import {
   pickupBySelectOptions,
   pickupInventoryDetailPatch,
 } from '@/src/lib/pickupBy';
-import { Empty, ModalFrame, ModalFrameSplit, ThemedSelect } from '@/src/components/ui';
+import { Empty, ModalFrame, ModalFrameSplit, StatusNotice, ThemedSelect } from '@/src/components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { useUnsavedChanges } from '@/src/context/UnsavedChangesContext';
 import {
@@ -2154,6 +2156,11 @@ export function OrderInventoryDetailPanel({
     new Set(loadVisibleSummaryColumns()),
   );
   const [summarySortStack, setSummarySortStack] = useState<SummarySortEntry[]>([]);
+  const [summaryTableSearch, setSummaryTableSearch] = useState('');
+
+  useEffect(() => {
+    setSummaryTableSearch('');
+  }, [order.id]);
 
   const isSummaryColumnVisible = (id: SummaryColumnId) => visibleSummaryColumns.has(id);
 
@@ -2184,16 +2191,25 @@ export function OrderInventoryDetailPanel({
   // Marketplace views only show rows that were actually pushed (or already processed/sold);
   // rows never pushed from the serialization table stay hidden here.
   const summaryRowsForTable = useMemo(() => {
-    if (!isMarketplaceView) return displayedSummaryRows;
-    return displayedSummaryRows.filter((row) => {
-      const s = row.summary as Record<string, unknown>;
-      return (
-        marketplaceRowIsPushed(s) ||
-        marketplaceRowIsProcessed(s) ||
-        String(s.marketplace_listing_status ?? '').trim() !== ''
-      );
-    });
-  }, [displayedSummaryRows, isMarketplaceView]);
+    let rows = displayedSummaryRows;
+    if (isMarketplaceView) {
+      rows = rows.filter((row) => {
+        const s = row.summary as Record<string, unknown>;
+        return (
+          marketplaceRowIsPushed(s) ||
+          marketplaceRowIsProcessed(s) ||
+          String(s.marketplace_listing_status ?? '').trim() !== ''
+        );
+      });
+    }
+    const query = summaryTableSearch.trim();
+    if (query) {
+      rows = rows.filter((row) => summaryRowMatchesSearch(row, query));
+    }
+    return rows;
+  }, [displayedSummaryRows, isMarketplaceView, summaryTableSearch]);
+
+  const summaryTableSearchActive = summaryTableSearch.trim().length > 0;
 
   const marketplaceAdjustmentColumns = useMemo(() => {
     if (!marketplacePendingStage) return [];
@@ -5360,21 +5376,33 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-start gap-4">
+          <div className="relative flex flex-col gap-3 overflow-hidden rounded-2xl border border-divider bg-[color-mix(in_srgb,var(--bg-card)_88%,transparent)] px-3 py-3 shadow-[0_10px_30px_color-mix(in_srgb,var(--card-shadow)_45%,transparent),inset_0_1px_0_var(--card-shine)] sm:flex-row sm:items-center sm:justify-between sm:px-4">
+            <div
+              className="pointer-events-none absolute -left-12 top-1/2 h-24 w-24 -translate-y-1/2 rounded-full bg-accent/10 blur-2xl"
+              aria-hidden
+            />
+            <div className="relative flex min-w-0 items-center gap-3">
               <button
                 type="button"
                 onClick={handleBack}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-divider bg-subtle text-muted hover:text-fg"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-divider bg-subtle text-muted shadow-sm transition-all duration-200 hover:-translate-x-0.5 hover:border-accent/35 hover:bg-accent/10 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                aria-label="Back to orders"
+                title="Back to orders"
               >
-                <ArrowLeft size={16} />
+                <ArrowLeft size={17} aria-hidden />
               </button>
               <div className="min-w-0">
-                <p className="label-mono">{isMarketplaceView ? 'Marketplace' : 'Order Detail'}</p>
-                <h2 className="font-display mt-1 truncate text-2xl font-bold text-fg">
+                <p className="label-mono flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_7px_var(--accent)]" aria-hidden />
+                  {isMarketplaceView ? 'Marketplace' : 'Order Detail'}
+                </p>
+                <h2 className="font-display mt-0.5 truncate text-2xl font-bold leading-tight text-fg">
                   {order.source_order_id || `Order #${order.id}`}
                 </h2>
-                <p className="mt-1 truncate text-sm text-muted">{company.name}</p>
+                <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-muted">
+                  <Building2 size={13} className="shrink-0" aria-hidden />
+                  <span className="truncate">{company.name}</span>
+                </p>
                 {isMarketplaceView && marketplacePushed ? (
                   <p className="mt-1 text-xs text-muted">
                     Order pushed {new Date(String(order.marketplace_pushed_at)).toLocaleString()}
@@ -5382,11 +5410,11 @@ export function OrderInventoryDetailPanel({
                 ) : null}
               </div>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <div className="relative flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
               {showPushToMarketplace ? (
                 <button
                   type="button"
-                  className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                  className="btn-secondary inline-flex !h-11 items-center gap-1.5 !px-4 !py-0 text-xs"
                   disabled={pushToMarketplaceLoading}
                   onClick={() => void handlePushToMarketplace()}
                 >
@@ -5398,10 +5426,11 @@ export function OrderInventoryDetailPanel({
               {!isMarketplaceView && canEditFullOrder ? (
                 <button
                   type="button"
-                  className="btn-primary px-3 py-1.5 text-xs"
+                  className="btn-primary ml-auto inline-flex !h-11 items-center justify-center gap-2 !px-4 !py-0 text-xs sm:ml-0"
                   onClick={() => void saveInventoryDetail()}
                   disabled={isSavingInventoryDetail || hasBlockingUnknownTypes}
                 >
+                  <Check size={15} aria-hidden />
                   {isSavingInventoryDetail ? 'Saving...' : 'Save Changes'}
                 </button>
               ) : null}
@@ -5416,8 +5445,15 @@ export function OrderInventoryDetailPanel({
           <ErpCardActivityLog variant="milestone" className="mt-2" title={inventorySaveOk} hideIcon />
         ) : null}
         {!isMarketplaceView && hasBlockingUnknownTypes ? (
-          <div className="rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-sm text-fg">
-            <p className="font-semibold text-amber">Device / inventory type not in ERP</p>
+          <StatusNotice
+            tone="warning"
+            title="Device / inventory type not in ERP"
+            actions={
+              <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={handleGoToInventorySettings}>
+                Open Settings
+              </button>
+            }
+          >
             <p className="mt-1 text-muted">
               Not defined under Settings → Inventory Types (match Type column or CSV{' '}
               <span className="font-mono">inventory_type</span>):{' '}
@@ -5427,10 +5463,7 @@ export function OrderInventoryDetailPanel({
               Add each type with default weight (lbs). For volume, add length, width, and height in inches. Save is
               blocked until every row type exists in Settings.
             </p>
-            <button type="button" className="btn-primary mt-3 px-3 py-1.5 text-xs" onClick={handleGoToInventorySettings}>
-              Open Settings — Inventory types
-            </button>
-          </div>
+          </StatusNotice>
         ) : null}
       </div>
     ),
@@ -5461,16 +5494,17 @@ export function OrderInventoryDetailPanel({
   );
 
   const headerShellClass = stickyHeader
-    ? 'sticky top-0 z-30 -mx-4 space-y-2 border-b border-divider bg-subtle px-4 py-3 shadow-[0_1px_0_var(--divider)] backdrop-blur-md lg:-mx-6 lg:px-6'
+    ? 'sticky top-0 z-30 -mx-4 space-y-2 px-4 py-2 backdrop-blur-xl lg:-mx-6 lg:px-6'
     : 'space-y-2';
 
   return (
     <div className="space-y-6">
+      <div className="space-y-6">
       <div
         className={headerShellClass}
         style={
           stickyHeader
-            ? { backgroundColor: 'color-mix(in srgb, var(--subtle) 92%, transparent)' }
+            ? { backgroundColor: 'color-mix(in srgb, var(--subtle) 86%, transparent)' }
             : undefined
         }
       >
@@ -5587,7 +5621,7 @@ export function OrderInventoryDetailPanel({
                 {!serializationCompleted && canUpdateAnyInboundProcessingStatus(storedPermissions) ? (
                   <button
                     type="button"
-                    className="btn-primary shrink-0 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                    className="btn-primary order-status-stepper__update-button shrink-0 disabled:cursor-not-allowed disabled:opacity-60"
                     onClick={() => void applyInboundStageUpdate()}
                     disabled={!inboundStageDirty || savingInboundProcessingStatus}
                   >
@@ -6109,9 +6143,9 @@ export function OrderInventoryDetailPanel({
           </div>
           <div className="px-6 py-5">
             {addressSaveError ? (
-              <div className="mb-4 rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">
+              <StatusNotice tone="error" compact className="mb-4" title="Address not saved">
                 {addressSaveError}
-              </div>
+              </StatusNotice>
             ) : null}
             {addressDraft ? (
               <div className="space-y-4">
@@ -6575,18 +6609,18 @@ export function OrderInventoryDetailPanel({
         ) : null}
 
         {inhouseStatusRows.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-divider bg-subtle/50 px-4 py-3 text-[13px] leading-relaxed text-muted">
+          <StatusNotice tone="neutral" className="mt-4" title="No applicable ITAD services">
             No ITAD processing center services apply to this order. Select inbound asset processing (serial summary) or Data
             Wipe, Physical Destruction, or Buyback in
             <span className="font-semibold text-fg"> Services </span>
             above to enable status tracking here.
-          </div>
+          </StatusNotice>
         ) : !serializationCompleted ? (
-          <div className="mt-4 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-amber">
+          <StatusNotice tone="warning" className="mt-4" title="Complete inbound sorting first">
             {inboundIsSummaryOnly
               ? 'Lock rough weight below before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
               : 'Lock rough weight before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
-          </div>
+          </StatusNotice>
         ) : null}
 
         <div
@@ -7162,19 +7196,16 @@ export function OrderInventoryDetailPanel({
       )}
       </>
       ) : null}
+      </div>
 
       {isMarketplaceView || (showSummaryTableSection && canViewSummaryTableSection) ? (
       <div className="glass-card glass-card--scrollable-table overflow-visible p-6">
         <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <p className="label-mono">Serialization Table</p>
-            {summaryTableArrowScrollEnabled ? (
+            {summaryTableArrowScrollEnabled && isMarketplaceView && canEditMarketplacePkFields ? (
               <p className="mt-1 text-[11px] text-muted">
-                {isMarketplaceView
-                  ? canEditMarketplacePkFields
-                    ? 'Double-click a row to edit PK fields, then click Save. Use the row button to view full details. Use ← → and ↑ ↓ to scroll.'
-                    : 'Scroll the bordered table box below. Use ← → for columns and ↑ ↓ for rows (no click needed).'
-                  : 'Scroll the bordered table box below. Use ← → for columns and ↑ ↓ for rows (no click needed).'}
+                Double-click a row to edit PK fields, then click Save. Use the row button to view full details.
               </p>
             ) : null}
             {marketplacePkSaveError ? (
@@ -7204,22 +7235,10 @@ export function OrderInventoryDetailPanel({
             !marketplaceWorkflowReady &&
             activeInhouseTracks.size > 0 &&
             !marketplacePushed ? (
-              <p className="mt-3 rounded-lg border border-amber/30 bg-amber/10 px-3 py-2 text-[13px] leading-relaxed text-amber">
+              <StatusNotice tone="warning" compact className="mt-3" title="Marketplace workflow incomplete">
                 Summary table is locked. Set every selected Data Wipe, Physical Destruction, and Buyback status to
                 Completed in ITAD Processing Center before pushing to Marketplace.
-              </p>
-            ) : null}
-            {serializationMarketplacePushEnabled ? (
-              <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                Row push: select rows and use Push rows. Does not mark the whole order as pushed — only those
-                rows appear on Pending Processing and grey out here. Use the header Push to Marketplace for
-                the full order workflow.
-              </p>
-            ) : null}
-            {!isMarketplaceView && !isSimpleInventoryView && summaryRows.length > 0 && !summaryTableLocked ? (
-              <p className="mt-1 text-[11px] text-muted">
-                Click column headers to sort. Hold Shift and click to sort by multiple columns.
-              </p>
+              </StatusNotice>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -7373,6 +7392,53 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
         </div>
+        {!isSimpleInventoryView && summaryRows.length > 0 && (isMarketplaceView || canViewSummaryTableSection) ? (
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <label className="input-surface group flex h-10 min-w-0 flex-1 items-center gap-2.5 !px-3 !py-0 transition-[border-color,box-shadow] duration-200 focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_15%,transparent)]">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent transition-colors group-focus-within:bg-accent/15">
+                <Search size={15} aria-hidden />
+              </span>
+              <input
+                type="search"
+                value={summaryTableSearch}
+                onChange={(event) => setSummaryTableSearch(event.target.value)}
+                placeholder="Search type, order ID, serial, model, location…"
+                aria-label="Search serialization table"
+                className="min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-muted/75 focus:outline-none"
+              />
+              {summaryTableSearch ? (
+                <button
+                  type="button"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-divider bg-card px-2 text-[11px] font-medium text-muted transition-colors hover:border-rose/30 hover:bg-rose/10 hover:text-rose"
+                  onClick={() => setSummaryTableSearch('')}
+                  aria-label="Clear table search"
+                  title="Clear search"
+                >
+                  <X size={12} aria-hidden />
+                  Clear
+                </button>
+              ) : null}
+            </label>
+            {summaryTableSearchActive ? (
+              <span
+                className={cn(
+                  'inline-flex shrink-0 items-center rounded-xl border px-3 py-2 text-[11px] font-semibold tabular-nums',
+                  summaryRowsForTable.length === 0
+                    ? 'border-rose/30 bg-rose/10 text-rose'
+                    : 'border-accent/25 bg-accent/10 text-accent',
+                )}
+              >
+                {summaryRowsForTable.length === 0
+                  ? 'No matches'
+                  : `${summaryRowsForTable.length.toLocaleString()} of ${displayedSummaryRows.length.toLocaleString()} rows`}
+              </span>
+            ) : (
+              <span className="hidden shrink-0 text-[11px] text-muted sm:inline">
+                {displayedSummaryRows.length.toLocaleString()} rows
+              </span>
+            )}
+          </div>
+        ) : null}
         {summaryRows.length === 0 && simpleSummaryRows.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-divider bg-subtle/40 px-6 py-14 text-center">
             <p className="text-sm text-muted">

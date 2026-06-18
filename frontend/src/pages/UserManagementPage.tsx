@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar, ThemedSelect } from '../components/ui';
+import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar, StatusNotice, ThemedSelect } from '../components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { DEFAULT_PAGE_SIZE, parsePaginationMeta, useClientPagination, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
@@ -387,10 +387,10 @@ export default function UserManagementPage() {
     return (
       <div className="space-y-6">
         <PageHeader title="User Management" description="Create users, assign roles, and control access across ERP." />
-        <div className="rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+        <StatusNotice tone="warning" title="Management access required">
           You do not have permission to manage users or roles. Ask an administrator to grant{' '}
           <span className="font-mono">users.manage</span> and/or <span className="font-mono">roles.manage</span>.
-        </div>
+        </StatusNotice>
       </div>
     );
   }
@@ -403,9 +403,7 @@ export default function UserManagementPage() {
     <div className="space-y-6">
       <PageHeader title="User Management" description="Create users, assign roles, and control access across ERP." />
 
-      {error ? (
-        <div className="rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">{error}</div>
-      ) : null}
+      {error ? <StatusNotice tone="error" title="Could not complete request">{error}</StatusNotice> : null}
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider pb-3">

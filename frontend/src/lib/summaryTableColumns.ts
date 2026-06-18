@@ -244,6 +244,16 @@ export function sortSummaryRows<T extends SummaryRowSortSource>(rows: T[], stack
   });
 }
 
+export function summaryRowSearchHaystack(row: SummaryRowSortSource): string {
+  return SUMMARY_TABLE_COLUMNS.map((column) => summaryCellSortValue(row, column.id)).join(' ');
+}
+
+export function summaryRowMatchesSearch(row: SummaryRowSortSource, query: string): boolean {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return true;
+  return summaryRowSearchHaystack(row).includes(normalized);
+}
+
 export function nextSummarySortStack(
   stack: SummarySortEntry[],
   columnId: SummaryColumnId,

@@ -35,11 +35,11 @@ type TimelineStep = {
   who: string | null;
 };
 
-const COL_WIDTH_PX = 152;
-const COL_WIDTH_MAX_PX = 200;
-const SECTION_SLOT_H = 20;
-const TRACK_H = 40;
-const BODY_MIN_H = 108;
+const COL_WIDTH_PX = 168;
+const COL_WIDTH_MAX_PX = 220;
+const SECTION_SLOT_H = 26;
+const TRACK_H = 46;
+const BODY_MIN_H = 118;
 
 function formatTimelineDate(input: string | null): string | null {
   if (!input) return null;
@@ -278,6 +278,11 @@ export function OrderStatusTimeline({
     showItadSerializationWorkflow,
     itadWorkflowOrder,
   );
+  const completedSteps = steps.filter((step) => step.phase === 'completed').length;
+  const activeStep = steps.find((step) => step.phase === 'in_progress');
+  const progressPercent = steps.length > 0
+    ? Math.round(((completedSteps + (activeStep ? 0.5 : 0)) / steps.length) * 100)
+    : 0;
 
   if (steps.length === 0) {
     return (
@@ -288,31 +293,52 @@ export function OrderStatusTimeline({
   }
 
   return (
-    <div className="order-status-stepper-shell glass-card rounded-2xl p-5 sm:p-6">
-      <div className="order-status-stepper__header mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="order-status-stepper-shell glass-card rounded-[22px] p-5 sm:p-6">
+      <div className="order-status-stepper__header flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
-          <p className="label-mono text-[10px]">Order workflow</p>
-          <p className="order-status-stepper__title mt-1">Fulfillment pipeline</p>
-          <p className="order-status-stepper__subtitle mt-1 text-[12px] leading-relaxed">
+          <p className="order-status-stepper__eyebrow">
+            <Sparkles size={12} strokeWidth={2} aria-hidden />
+            Order workflow
+          </p>
+          <p className="order-status-stepper__title mt-2">Fulfillment pipeline</p>
+          <p className="order-status-stepper__subtitle mt-1.5 text-[12px] leading-relaxed">
             {showItadSerializationWorkflow
               ? 'Inbound sorting, ITAD serialization, and each selected ITAD service'
               : 'Inbound sorting and each selected ITAD service'}
           </p>
         </div>
-        <ul className="order-status-stepper__legend-list" aria-label="Step status legend">
-          <li className="order-status-stepper__legend order-status-stepper__legend--completed">
-            <span className="order-status-stepper__legend-dot" aria-hidden />
-            Completed
-          </li>
-          <li className="order-status-stepper__legend order-status-stepper__legend--active">
-            <span className="order-status-stepper__legend-dot" aria-hidden />
-            In progress
-          </li>
-          <li className="order-status-stepper__legend order-status-stepper__legend--pending">
-            <span className="order-status-stepper__legend-dot" aria-hidden />
-            Pending
-          </li>
-        </ul>
+        <div className="order-status-stepper__header-aside">
+          <div className="order-status-stepper__progress-summary">
+            <div>
+              <span className="order-status-stepper__progress-value">{progressPercent}%</span>
+              <span className="order-status-stepper__progress-label">complete</span>
+            </div>
+            <div
+              className="order-status-stepper__progress-track"
+              role="progressbar"
+              aria-label="Order workflow progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPercent}
+            >
+              <span style={{ width: `${progressPercent}%` }} />
+            </div>
+          </div>
+          <ul className="order-status-stepper__legend-list" aria-label="Step status legend">
+            <li className="order-status-stepper__legend order-status-stepper__legend--completed">
+              <span className="order-status-stepper__legend-dot" aria-hidden />
+              Completed
+            </li>
+            <li className="order-status-stepper__legend order-status-stepper__legend--active">
+              <span className="order-status-stepper__legend-dot" aria-hidden />
+              In progress
+            </li>
+            <li className="order-status-stepper__legend order-status-stepper__legend--pending">
+              <span className="order-status-stepper__legend-dot" aria-hidden />
+              Pending
+            </li>
+          </ul>
+        </div>
       </div>
 
       <div className="order-status-stepper-scroll -mx-1 overflow-x-auto px-1 pb-2">
@@ -363,7 +389,7 @@ export function OrderStatusTimeline({
                   className="order-status-stepper__body flex flex-col"
                   style={{ minHeight: BODY_MIN_H }}
                 >
-                  <p className="order-status-stepper__step-index font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">
+                  <p className="order-status-stepper__step-index font-mono text-[10px] font-semibold uppercase tracking-[0.14em]">
                     {step.stepLabel}
                   </p>
                   <p
@@ -400,7 +426,7 @@ export function OrderStatusTimeline({
       </div>
 
       {footer ? (
-        <div className="order-status-stepper__footer border-t border-divider pt-3">{footer}</div>
+        <div className="order-status-stepper__footer">{footer}</div>
       ) : null}
     </div>
   );

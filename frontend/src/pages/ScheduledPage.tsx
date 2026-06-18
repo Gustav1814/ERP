@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
+import { Building2, ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
 import { type Company, type ErpOrder } from '@/src/data/companies';
 import {
   Card,
@@ -374,7 +374,11 @@ export default function ScheduledPage({
           navigateOrdersHash(null, listRoute);
         }}
         crossLinks={
-          <a href={`#/companies/${activeOrder.company_id}`} className="btn-secondary px-3 py-1.5 text-xs">
+          <a
+            href={`#/companies/${activeOrder.company_id}`}
+            className="btn-secondary inline-flex !h-11 items-center gap-2 !px-4 !py-0 text-xs"
+          >
+            <Building2 size={15} aria-hidden />
             Company record
           </a>
         }

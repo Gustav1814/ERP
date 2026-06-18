@@ -194,9 +194,14 @@ export function PickupPhotosInteractiveStrip({
   return (
     <div ref={rootRef} className="mt-3 w-full pb-1">
       <div
-        className="pickup-strip flex min-h-[280px] w-full min-w-0 max-w-full items-stretch overflow-hidden rounded-xl border border-divider bg-subtle/30 md:min-h-[360px]"
+        className="pickup-strip grid min-h-[280px] w-full min-w-0 max-w-full items-stretch overflow-hidden rounded-xl border border-divider bg-subtle/30 md:min-h-[360px]"
         role="list"
         aria-label="Pickup photos"
+        style={{
+          gridTemplateColumns: photos
+            .map((_, index) => (index === activeIndex ? 'minmax(0, 5fr)' : 'minmax(0, 1fr)'))
+            .join(' '),
+        }}
       >
         {photos.map((option, index) => {
           const isActive = activeIndex === index;
@@ -205,13 +210,13 @@ export function PickupPhotosInteractiveStrip({
           const isRemoving = removingIndex === index;
 
           return (
-            <button
+            <div
               key={`strip-${index}-${String(option.path ?? '')}-${String(option.url ?? '')}`}
-              type="button"
               role="listitem"
               aria-expanded={isActive}
               aria-label={`Pickup photo ${index + 1}${option.name ? `: ${option.name}` : ''}`}
-              disabled={busy || isRemoving}
+              aria-disabled={busy || isRemoving}
+              tabIndex={busy || isRemoving ? -1 : 0}
               onClick={() => {
                 if (busy || isRemoving) return;
                 if (index !== activeIndex) {
@@ -220,18 +225,25 @@ export function PickupPhotosInteractiveStrip({
                   onOpenInNewTab(index);
                 }
               }}
+              onKeyDown={(event) => {
+                if (busy || isRemoving || (event.key !== 'Enter' && event.key !== ' ')) return;
+                event.preventDefault();
+                if (index !== activeIndex) {
+                  setActiveIndex(index);
+                } else {
+                  onOpenInNewTab(index);
+                }
+              }}
               className={cn(
-                'pickup-strip__tile group relative flex min-h-[200px] min-w-0 flex-col justify-end overflow-hidden border-divider text-left outline-none',
+                'pickup-strip__tile group relative flex min-h-[200px] min-w-0 cursor-pointer flex-col justify-end overflow-hidden border-divider text-left outline-none',
                 'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-subtle',
                 index < photos.length - 1 && 'border-r',
-                isActive ? 'pickup-strip__tile--active z-10 shadow-lg' : 'z-[1] hover:brightness-110',
+                isActive ? 'pickup-strip__tile--active z-10' : 'z-[1]',
+                (busy || isRemoving) && 'cursor-wait',
                 stripEntered && 'pickup-strip__tile--in',
               )}
               style={{
                 ['--tile-i']: index,
-                flexGrow: isActive ? 5 : 1,
-                flexShrink: 1,
-                flexBasis: 0,
               } as CSSProperties}
             >
               {imageSrc ? (
@@ -246,7 +258,10 @@ export function PickupPhotosInteractiveStrip({
                       ? '(max-width: 768px) 92vw, min(560px, 50vw)'
                       : '(max-width: 768px) 18vw, 72px'
                   }
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ease-out"
+                  className={cn(
+                    'pointer-events-none absolute inset-0 h-full w-full object-cover',
+                    isActive && 'pickup-strip__image--active',
+                  )}
                 />
               ) : (
                 <div
@@ -318,7 +333,7 @@ export function PickupPhotosInteractiveStrip({
                   </div>
                 </div>
               </div>
-            </button>
+            </div>
           );
         })}
       </div>

@@ -18,7 +18,7 @@ yarn-error.log
 /.idea
 /.vscode
 
-# Local Cursor workspace files (keep shared rules in git)
+# Local Cursor workspace files (only shared rules are tracked)
 /.cursor/*
 !/.cursor/rules/
 !/.cursor/rules/**

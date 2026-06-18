@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { ImageIcon, ImagePlus, X } from 'lucide-react';
-import { ModalFrame } from '@/src/components/ui';
+import { ModalFrame, StatusNotice } from '@/src/components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmRemoveRecord } from '@/src/lib/confirmAction';
 import {
@@ -270,9 +270,7 @@ export function SummaryRowPicturesModal({
         </button>
       </div>
 
-      {error ? (
-        <p className="mt-3 rounded-lg border border-rose/30 bg-rose/10 px-3 py-2 text-sm text-rose">{error}</p>
-      ) : null}
+      {error ? <StatusNotice tone="error" compact className="mt-3">{error}</StatusNotice> : null}
 
       <div className="mt-4">
         {hasPhotos ? (

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar, ThemedSelect } from '../components/ui';
+import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar, StatusNotice, ThemedSelect } from '../components/ui';
 import { ActivityLogRequestInfo } from '@/src/components/activity/ActivityLogRequestInfo';
 import { ActivityLogValueDisplay } from '@/src/components/activity/ActivityLogValueDisplay';
 import {
@@ -334,9 +334,7 @@ export default function ActivityLogsPage() {
     <div className="space-y-6">
       <PageHeader title="Activity Logs" description="Audit trail of user actions across ERP." />
 
-      {error ? (
-        <div className="rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">{error}</div>
-      ) : null}
+      {error ? <StatusNotice tone="error" title="Activity logs unavailable">{error}</StatusNotice> : null}
 
       <Card>
         <div className="border-b border-divider pb-4">

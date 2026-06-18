@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { PageHeader, Card, Pill, Empty, ModalFrame, PageLoader, PaginationBar } from '../components/ui';
+import { PageHeader, Card, Pill, Empty, ModalFrame, PageLoader, PaginationBar, StatusNotice } from '../components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { useClientPagination } from '@/src/lib/pagination';
@@ -993,9 +993,7 @@ export default function SettingsPage({
         title="Settings"
       />
 
-      {error ? (
-        <div className="rounded-xl border border-rose/30 bg-rose/10 px-4 py-3 text-sm text-rose">{error}</div>
-      ) : null}
+      {error ? <StatusNotice tone="error" title="Settings update failed">{error}</StatusNotice> : null}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,2.8fr)]">
         {/* Left rail: appearance + quick summary */}
@@ -2070,9 +2068,9 @@ export default function SettingsPage({
       ) : null}
 
       {crmUnavailable ? (
-        <div className="rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-sm text-amber">
+        <StatusNotice tone="warning" title="CRM services unavailable">
           CRM APIs are not deployed in this testing environment yet. Settings CRUD is temporarily disabled.
-        </div>
+        </StatusNotice>
       ) : null}
     </div>
   );
