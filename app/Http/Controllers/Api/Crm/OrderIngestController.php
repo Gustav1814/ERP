@@ -773,6 +773,8 @@ class OrderIngestController extends Controller
                 'unlock_rough_summary' => ['nullable', 'boolean'],
                 'unlock_summary_table' => ['nullable', 'boolean'],
                 'summary_row_baselines' => ['nullable', 'array'],
+                'summary_row_deleted_keys' => ['nullable', 'array'],
+                'summary_row_deleted_keys.*' => ['string'],
                 'devices' => ['nullable', 'array'],
                 'devices.*.order_seq' => ['nullable', 'string'],
                 'devices.*.category' => ['nullable', 'string'],
@@ -1100,11 +1102,18 @@ class OrderIngestController extends Controller
                     $summaryRowBaselines = is_array($data['summary_row_baselines'] ?? null)
                         ? (array) $data['summary_row_baselines']
                         : [];
+                    $summaryRowDeletedKeys = is_array($data['summary_row_deleted_keys'] ?? null)
+                        ? array_values(array_filter(array_map(
+                            static fn ($key) => trim((string) $key),
+                            (array) $data['summary_row_deleted_keys'],
+                        )))
+                        : [];
                     $deviceMerge = $this->mergeSummaryTableDevices(
                         $existingDevices,
                         $incomingNormalizedDevices,
                         $summaryRowBaselines,
                         $summaryFields,
+                        $summaryRowDeletedKeys,
                     );
                     $normalizedDevices = $deviceMerge['devices'];
                     $summaryRowMergePreserved = array_merge(
@@ -1156,6 +1165,12 @@ class OrderIngestController extends Controller
                             (array) ($existingInventoryDetail['simple_summary'] ?? []),
                             $this->normalizeSimpleSummaryRows((array) ($incomingInventoryDetail['simple_summary'] ?? [])),
                             is_array($data['summary_row_baselines'] ?? null) ? (array) $data['summary_row_baselines'] : [],
+                            is_array($data['summary_row_deleted_keys'] ?? null)
+                                ? array_values(array_filter(array_map(
+                                    static fn ($key) => trim((string) $key),
+                                    (array) $data['summary_row_deleted_keys'],
+                                )))
+                                : [],
                         );
 
                         $summaryRowMergePreserved = array_merge(
@@ -3671,6 +3686,7 @@ class OrderIngestController extends Controller
      * @param  array<int, mixed>  $existingDevices
      * @param  array<int, array{inventory_type: string, inventory_number: string, summary: array<string, mixed>}>  $incomingDevices
      * @param  array<string, string>  $baselines
+     * @param  list<string>  $deletedKeys
      * @return array{devices: array<int, array{inventory_type: string, inventory_number: string, summary: array<string, mixed>}>, preserved_keys: list<string>}
      */
     private function mergeSummaryTableDevices(
@@ -3678,12 +3694,14 @@ class OrderIngestController extends Controller
         array $incomingDevices,
         array $baselines,
         array $summaryFields,
+        array $deletedKeys = [],
     ): array {
         if ($incomingDevices === []) {
             return ['devices' => [], 'preserved_keys' => []];
         }
 
         $preservedKeys = [];
+        $deletedKeySet = array_fill_keys($deletedKeys, true);
         $existingNormalized = [];
         foreach ($existingDevices as $index => $device) {
             if (! is_array($device)) {
@@ -3744,6 +3762,9 @@ class OrderIngestController extends Controller
                 }
                 $usedIncoming[$key] = true;
             } else {
+                if ($key !== '' && isset($deletedKeySet[$key])) {
+                    continue;
+                }
                 $baseline = trim((string) ($baselines[$key] ?? ''));
                 $serverFingerprint = $this->summaryRowContentFingerprint($summary, $summaryFields);
                 if ($baseline === '') {
@@ -3782,16 +3803,22 @@ class OrderIngestController extends Controller
      * @param  array<int, array<string, string>>  $existingRows
      * @param  array<int, array<string, string>>  $incomingRows
      * @param  array<string, string>  $baselines
+     * @param  list<string>  $deletedKeys
      * @return array{rows: array<int, array<string, string>>, preserved_keys: list<string>}
      */
-    private function mergeSimpleSummaryRows(array $existingRows, array $incomingRows, array $baselines): array
-    {
+    private function mergeSimpleSummaryRows(
+        array $existingRows,
+        array $incomingRows,
+        array $baselines,
+        array $deletedKeys = [],
+    ): array {
         $incomingNormalized = $this->normalizeSimpleSummaryRows($incomingRows);
         if ($incomingNormalized === []) {
             return ['rows' => [], 'preserved_keys' => []];
         }
 
         $preservedKeys = [];
+        $deletedKeySet = array_fill_keys($deletedKeys, true);
         $existingNormalized = $this->normalizeSimpleSummaryRows($existingRows);
 
         $incomingByKey = [];
@@ -3821,6 +3848,9 @@ class OrderIngestController extends Controller
                 }
                 $usedIncoming[$key] = true;
             } else {
+                if ($key !== '|' && isset($deletedKeySet[$key])) {
+                    continue;
+                }
                 $baseline = trim((string) ($baselines[$key] ?? ''));
                 $serverFingerprint = $this->simpleSummaryRowFingerprint($row);
                 if ($baseline === '') {

@@ -51,11 +51,13 @@ final class ErpOrderDetailEditPermissions
             'lock_summary_table',
             'unlock_summary_table',
             'summary_row_baselines',
+            'summary_row_deleted_keys',
         ],
         'orders.detail.summary.edit' => [
             'lock_summary_table',
             'unlock_summary_table',
             'summary_row_baselines',
+            'summary_row_deleted_keys',
         ],
         'orders.detail.pickup.edit' => [
             'pickup_address_id',

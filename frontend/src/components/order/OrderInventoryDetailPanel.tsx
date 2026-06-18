@@ -50,6 +50,8 @@ import {
   buildSimpleSummaryRowBaselines,
   buildSummaryRowBaselinesFromDevices,
   buildSummaryRowBaselinesFromEntries,
+  simpleSummaryRowKey,
+  summaryRowMergeKey,
 } from '@/src/lib/summaryTableConcurrency';
 import {
   collectCsvImportConflicts,
@@ -1411,6 +1413,20 @@ export function OrderInventoryDetailPanel({
     summaryRowBaselinesRef.current = buildSummaryRowBaselinesFromEntries(entries);
   };
 
+  const summaryTableMergePayload = () => ({
+    summary_row_baselines: summaryRowBaselinesRef.current,
+    summary_row_deleted_keys: [...summaryRowDeletedKeysRef.current],
+  });
+
+  const resetSummaryTableMergeState = (
+    detail: Record<string, unknown>,
+    entries: InventoryDeviceEntry[],
+    simpleRows: SimpleSummaryRow[],
+  ) => {
+    summaryRowDeletedKeysRef.current.clear();
+    refreshSummaryRowBaselines(detail, entries, simpleRows);
+  };
+
   const initialSimpleRows = parseInitialSimpleRows(inventoryDetail, String(order.source_order_id ?? ''));
   const initialDeviceEntries = buildDeviceEntriesFromDetail(
     inventoryDetail,
@@ -1569,6 +1585,7 @@ export function OrderInventoryDetailPanel({
   const deviceEntriesRef = useRef(deviceEntries);
   const simpleSummaryRowsRef = useRef(simpleSummaryRows);
   const summaryRowBaselinesRef = useRef<Record<string, string>>({});
+  const summaryRowDeletedKeysRef = useRef<Set<string>>(new Set());
   const [certificates, setCertificates] = useState<Array<{ name: string; url?: string; path?: string | null }>>(() => {
     const fromPayload = Array.isArray(inventoryDetail.certificates) ? inventoryDetail.certificates : [];
     return normalizeCertificateItems(fromPayload);
@@ -2018,6 +2035,12 @@ export function OrderInventoryDetailPanel({
   };
   const removeSummaryRow = (deviceId: string, summaryIndex: number) => {
     setSummaryTableDirty(true);
+    const targetEntry = deviceEntriesRef.current.find((entry) => entry.id === deviceId);
+    const removedSummary = targetEntry?.summaries[summaryIndex];
+    if (removedSummary) {
+      const key = summaryRowMergeKey(removedSummary as Record<string, unknown>, summaryIndex);
+      if (key) summaryRowDeletedKeysRef.current.add(key);
+    }
     setDeviceEntries((prev) => {
       const next = prev
         .map((entry) => {
@@ -2030,8 +2053,6 @@ export function OrderInventoryDetailPanel({
           };
         })
         .filter((entry) => entry.summaries.length > 0);
-      // Keep baselines for removed rows so the server can tell intentional deletes
-      // from rows another user added (missing baseline) during merge on save.
       return next;
     });
   };
@@ -2123,7 +2144,16 @@ export function OrderInventoryDetailPanel({
   const confirmClearSummaryTable = () => {
     setClearTableConfirmOpen(false);
     summaryTableDirtyRef.current = true;
-    // Empty devices on save clears the table; baselines are not needed for that path.
+    for (const entry of deviceEntriesRef.current) {
+      entry.summaries.forEach((summary, summaryIdx) => {
+        const key = summaryRowMergeKey(summary as Record<string, unknown>, summaryIdx);
+        if (key) summaryRowDeletedKeysRef.current.add(key);
+      });
+    }
+    for (const row of simpleSummaryRowsRef.current) {
+      const key = simpleSummaryRowKey(row);
+      if (key !== '|') summaryRowDeletedKeysRef.current.add(key);
+    }
     summaryRowBaselinesRef.current = {};
     setSummaryTableDirty(true);
     setDeviceEntries([]);
@@ -2812,10 +2842,15 @@ export function OrderInventoryDetailPanel({
   };
   const removeSimpleSummaryRow = (id: string) => {
     setSummaryTableDirty(true);
+    const row = simpleSummaryRowsRef.current.find((entry) => entry.id === id);
+    if (row) {
+      const key = simpleSummaryRowKey(row);
+      if (key !== '|') summaryRowDeletedKeysRef.current.add(key);
+    }
     if (editingSimpleRowId === id) {
       discardSimpleRowEdit();
     }
-    setSimpleSummaryRows((prev) => prev.filter((row) => row.id !== id));
+    setSimpleSummaryRows((prev) => prev.filter((entry) => entry.id !== id));
   };
 
   /** Short summary: `weight_lbs` is total lbs for the row (orders list Volume uses the sum as-is). */
@@ -4563,7 +4598,7 @@ export function OrderInventoryDetailPanel({
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         inventory_detail: sanitizeInventoryDetailForSave(inventoryDetailBody),
-        summary_row_baselines: summaryRowBaselinesRef.current,
+        ...summaryTableMergePayload(),
         ...extraTopLevel,
       }),
     });
@@ -4686,7 +4721,9 @@ export function OrderInventoryDetailPanel({
         const sid = String(order.source_order_id ?? '');
         const simple = parseInitialSimpleRows(savedDetail, sid);
         setSimpleSummaryRows(simple);
-        setDeviceEntries(buildDeviceEntriesFromDetail(savedDetail, sid, simple));
+        const nextEntries = buildDeviceEntriesFromDetail(savedDetail, sid, simple);
+        setDeviceEntries(nextEntries);
+        resetSummaryTableMergeState(savedDetail, nextEntries, simple);
       }
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
@@ -4874,7 +4911,9 @@ export function OrderInventoryDetailPanel({
         const sid = String(order.source_order_id ?? '');
         const simple = parseInitialSimpleRows(savedDetail, sid);
         setSimpleSummaryRows(simple);
-        setDeviceEntries(buildDeviceEntriesFromDetail(savedDetail, sid, simple));
+        const nextEntries = buildDeviceEntriesFromDetail(savedDetail, sid, simple);
+        setDeviceEntries(nextEntries);
+        resetSummaryTableMergeState(savedDetail, nextEntries, simple);
       }
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
@@ -4958,10 +4997,10 @@ export function OrderInventoryDetailPanel({
             const sid = String(order.source_order_id ?? '');
             const mergedSimple = parseInitialSimpleRows(savedDetail, sid);
             setSimpleSummaryRows(mergedSimple);
-            refreshSummaryRowBaselines(savedDetail, [], mergedSimple);
+            resetSummaryTableMergeState(savedDetail, [], mergedSimple);
           } else {
             setSimpleSummaryRows(effectiveSimpleSummaryRows);
-            refreshSummaryRowBaselines(
+            resetSummaryTableMergeState(
               (patch.crm_payload_json?.inventory_detail ?? {}) as Record<string, unknown>,
               [],
               effectiveSimpleSummaryRows,
@@ -5033,7 +5072,7 @@ export function OrderInventoryDetailPanel({
             setSimpleSummaryRows(simple);
             const nextEntries = buildDeviceEntriesFromDetail(savedDetail, sid, simple);
             setDeviceEntries(nextEntries);
-            refreshSummaryRowBaselines(savedDetail, nextEntries, simple);
+            resetSummaryTableMergeState(savedDetail, nextEntries, simple);
           }
           if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
             onInventoryDetailSaved(order.id, patch);
@@ -5141,6 +5180,7 @@ export function OrderInventoryDetailPanel({
             ...servicesSelectionPatchBody,
             pickup_date: pickupDate || null,
             pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
+            ...summaryTableMergePayload(),
             inventory_detail: sanitizeInventoryDetailForSave({
               ...pickupInventoryDetailPatch(
                 pickupBy,
@@ -5171,11 +5211,17 @@ export function OrderInventoryDetailPanel({
       const patch = orderPatchFromApiData(json?.data);
       if (patch.crm_payload_json) {
         setServicesSelectionAudit(parseServicesSelectionAudit(patch.crm_payload_json));
+        const savedDetail = (patch.crm_payload_json.inventory_detail ?? {}) as Record<string, unknown>;
+        const sid = String(order.source_order_id ?? '');
+        const simple = parseInitialSimpleRows(savedDetail, sid);
+        setSimpleSummaryRows(simple);
+        const nextEntries = buildDeviceEntriesFromDetail(savedDetail, sid, simple);
+        setDeviceEntries(nextEntries);
+        resetSummaryTableMergeState(savedDetail, nextEntries, simple);
       }
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
       }
-      setSimpleSummaryRows(effectiveSimpleSummaryRows);
       setEditingSimpleRowId(null);
       setSimpleRowDraft(null);
       setSummaryTableDirty(false);
@@ -5312,6 +5358,7 @@ export function OrderInventoryDetailPanel({
           ...servicesSelectionPatchBody,
           pickup_date: pickupDate || null,
           pickup_address_id: pickupAddressId ? Number(pickupAddressId) : null,
+          ...summaryTableMergePayload(),
           inventory_detail: sanitizeInventoryDetailForSave({
             ...pickupInventoryDetailPatch(
               pickupBy,
@@ -5349,7 +5396,9 @@ export function OrderInventoryDetailPanel({
         const sid = String(order.source_order_id ?? '');
         const simple = parseInitialSimpleRows(savedDetail, sid);
         setSimpleSummaryRows(simple);
-        setDeviceEntries(buildDeviceEntriesFromDetail(savedDetail, sid, simple));
+        const nextEntries = buildDeviceEntriesFromDetail(savedDetail, sid, simple);
+        setDeviceEntries(nextEntries);
+        resetSummaryTableMergeState(savedDetail, nextEntries, simple);
       }
       if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
         onInventoryDetailSaved(order.id, patch);
@@ -9469,7 +9518,8 @@ export function OrderInventoryDetailPanel({
               Delete this row?
             </p>
             <p className="mt-2 text-sm text-secondary">
-              Are you sure you want to delete this summary row? Save the table to apply the change on the server.
+              Are you sure you want to delete this summary row? Click Save Table or Save Changes to apply
+              the deletion on the server.
             </p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
