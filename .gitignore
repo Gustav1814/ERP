@@ -18,10 +18,10 @@ yarn-error.log
 /.idea
 /.vscode
 
-# Local Cursor workspace files (only shared rules are tracked)
-/.cursor/*
-!/.cursor/rules/
-!/.cursor/rules/**
+# Local Cursor workspace files
+/.cursor/
+.cursor/
+.graphify_v
 debug-*.log
 
 # Local npm artifact at Laravel root
@@ -33,11 +33,6 @@ build.zip
 CLAUDE.md
 settings.json
 .claude/
-.graphify_v
-.vscode/
-.cursor/*
-!.cursor/rules/
-!.cursor/rules/**
 .cursorrules
 .cursorrules.md
 .cursorrules.txt

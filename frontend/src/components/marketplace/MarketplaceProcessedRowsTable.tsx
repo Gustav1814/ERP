@@ -363,7 +363,13 @@ export function MarketplaceProcessedRowsTable({
   const moveToListedEligibleRows = useMemo(
     () =>
       canMoveToListed
-        ? displayedRows.filter((row) => marketplaceRowCanMoveToListed(row.rawSummary))
+        ? displayedRows.filter((row) =>
+            marketplaceRowCanMoveToListed(row.rawSummary, {
+              order: row.order,
+              inventoryType: row.inventoryType,
+              summary: row.rawSummary,
+            }),
+          )
         : [],
     [canMoveToListed, displayedRows],
   );
@@ -813,7 +819,13 @@ export function MarketplaceProcessedRowsTable({
               );
               const rowMovedToListed =
                 canMoveToListed && marketplaceRowIsListed(row.rawSummary);
-              const canMoveRow = canMoveToListed && marketplaceRowCanMoveToListed(row.rawSummary);
+              const canMoveRow =
+                canMoveToListed &&
+                marketplaceRowCanMoveToListed(row.rawSummary, {
+                  order: row.order,
+                  inventoryType: row.inventoryType,
+                  summary: row.rawSummary,
+                });
               const isMoveRowSelected = !rowMovedToListed && selectedMoveToListedKeys.has(row.key);
               const rowPulled = marketplaceRowIsPulled(row.rawSummary);
               const isPulling = pullingRowKey === row.key;

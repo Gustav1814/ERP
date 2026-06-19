@@ -5,6 +5,10 @@ import {
   marketplaceListingStatusIsSold,
 } from '@/src/lib/marketplaceListingStatus';
 import { marketplaceListedTypeRequiresShipment, normalizeMarketplaceListedType } from '@/src/lib/marketplaceListedType';
+import {
+  marketplaceRowExcludedFromMarketplace,
+  type MarketplaceRowExclusionContext,
+} from '@/src/lib/marketplaceServiceExclusion';
 import { marketplacePkStatusIsListed, normalizeMarketplacePkStatus } from '@/src/lib/marketplacePkStatus';
 
 export type MarketplaceStageRowFilter = 'pending-processing' | 'processed' | 'listed' | 'sold' | 'returns';
@@ -103,7 +107,14 @@ export function marketplaceInventoryRowsFromOrder(
     });
   });
 
-  return rows;
+  return rows.filter(
+    (row) =>
+      !marketplaceRowExcludedFromMarketplace({
+        order,
+        inventoryType: row.inventoryType,
+        summary: row.summary,
+      }),
+  );
 }
 
 export function marketplaceRowIsProcessed(summary: Record<string, unknown>): boolean {
@@ -143,8 +154,30 @@ export function marketplaceRowIsPending(summary: Record<string, unknown>): boole
   return !marketplacePkStatusIsListed(textValue(summary.pk_status));
 }
 
-export function marketplaceRowCanPushToMarketplace(summary: Record<string, unknown>): boolean {
-  return !marketplaceRowIsPushed(summary);
+function marketplaceRowExcluded(
+  summary: Record<string, unknown>,
+  context?: Omit<MarketplaceRowExclusionContext, 'summary' | 'order'> & {
+    order?: Pick<ErpOrder, 'crm_payload_json'>;
+  },
+): boolean {
+  if (!context?.order) return false;
+  return marketplaceRowExcludedFromMarketplace({
+    order: context.order,
+    inventoryType: context.inventoryType ?? textValue(summary.device_type),
+    summary,
+    classificationByType: context.classificationByType,
+  });
+}
+
+export function marketplaceRowCanPushToMarketplace(
+  summary: Record<string, unknown>,
+  context?: Omit<MarketplaceRowExclusionContext, 'summary' | 'order'> & {
+    order?: Pick<ErpOrder, 'crm_payload_json'>;
+  },
+): boolean {
+  if (marketplaceRowIsPushed(summary)) return false;
+  if (marketplaceRowExcluded(summary, context)) return false;
+  return true;
 }
 
 export function marketplaceRowIsSold(summary: Record<string, unknown>): boolean {
@@ -180,13 +213,25 @@ export function marketplaceRowsForStage(
   return all.filter((row) => marketplaceRowIsPending(row.summary));
 }
 
-export function marketplaceRowCanMoveToProcessed(summary: Record<string, unknown>): boolean {
+export function marketplaceRowCanMoveToProcessed(
+  summary: Record<string, unknown>,
+  context?: Omit<MarketplaceRowExclusionContext, 'summary' | 'order'> & {
+    order?: Pick<ErpOrder, 'crm_payload_json'>;
+  },
+): boolean {
+  if (marketplaceRowExcluded(summary, context)) return false;
   if (!marketplaceRowIsPushed(summary)) return false;
   const pkStatus = normalizeMarketplacePkStatus(String(summary.pk_status ?? ''));
   return pkStatus !== '' && textValue(summary.marketplace_processed_at) === '';
 }
 
-export function marketplaceRowCanMoveToListed(summary: Record<string, unknown>): boolean {
+export function marketplaceRowCanMoveToListed(
+  summary: Record<string, unknown>,
+  context?: Omit<MarketplaceRowExclusionContext, 'summary' | 'order'> & {
+    order?: Pick<ErpOrder, 'crm_payload_json'>;
+  },
+): boolean {
+  if (marketplaceRowExcluded(summary, context)) return false;
   if (!marketplaceRowIsProcessed(summary)) return false;
   if (marketplaceRowIsListed(summary) || marketplaceRowIsSold(summary)) return false;
   const listedType = normalizeMarketplaceListedType(String(summary.marketplace_listed_type ?? ''));

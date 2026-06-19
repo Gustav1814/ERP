@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   Fragment,
   useLayoutEffect,
@@ -214,6 +215,7 @@ import {
   type ErpOrderStatus,
 } from '@/src/lib/erpOrderStatus';
 import { inhouseHashPrefix, type InhouseStage } from '@/src/lib/inhouseNav';
+import { inventoryDataClassificationByTypeFromApi } from '@/src/lib/marketplaceServiceExclusion';
 import {
   computeTotalsAndUnknownRowsFromSummary,
   inventoryTypeProfilesFromApiResponse,
@@ -1084,6 +1086,19 @@ export function OrderInventoryDetailPanel({
   const canViewRoughWeightSection = sectionAccess.view('rough_weight');
   const canViewSummaryTableSection = sectionAccess.view('summary_table');
   const crm = useCrmSharedData();
+  const inventoryClassificationByType = useMemo(
+    () => inventoryDataClassificationByTypeFromApi(crm.inventoryTypesJson),
+    [crm.inventoryTypesJson],
+  );
+  const marketplaceRowExclusionContext = useCallback(
+    (row: { summary: Record<string, unknown>; inventoryType?: string }) => ({
+      order,
+      inventoryType: String(row.summary.device_type ?? row.inventoryType ?? ''),
+      summary: row.summary,
+      classificationByType: inventoryClassificationByType,
+    }),
+    [order, inventoryClassificationByType],
+  );
   const nextStepOptions = crm.nextStepNames.length > 0 ? crm.nextStepNames : DEFAULT_NEXT_STEP_OPTIONS;
   const cosmeticGradeOptions = [
     'A+',
@@ -2218,10 +2233,13 @@ export function OrderInventoryDetailPanel({
     () =>
       marketplacePendingStage
         ? displayedSummaryRows.filter((row) =>
-            marketplaceRowCanMoveToProcessed(row.summary as Record<string, unknown>),
+            marketplaceRowCanMoveToProcessed(
+              row.summary as Record<string, unknown>,
+              marketplaceRowExclusionContext(row),
+            ),
           )
         : [],
-    [displayedSummaryRows, marketplacePendingStage],
+    [displayedSummaryRows, marketplacePendingStage, marketplaceRowExclusionContext],
   );
 
   // Marketplace views only show rows that were actually pushed (or already processed/sold);
@@ -2696,7 +2714,10 @@ export function OrderInventoryDetailPanel({
     const selected = displayedSummaryRows.filter(
       (row) =>
         selectedMarketplaceMoveKeys.has(row.key) &&
-        marketplaceRowCanMoveToProcessed(row.summary as Record<string, unknown>),
+        marketplaceRowCanMoveToProcessed(
+          row.summary as Record<string, unknown>,
+          marketplaceRowExclusionContext(row),
+        ),
     );
     if (!selected.length) return;
     if (
@@ -3744,10 +3765,13 @@ export function OrderInventoryDetailPanel({
     () =>
       serializationMarketplacePushEnabled
         ? displayedSummaryRows.filter((row) =>
-            marketplaceRowCanPushToMarketplace(row.summary as Record<string, unknown>),
+            marketplaceRowCanPushToMarketplace(
+              row.summary as Record<string, unknown>,
+              marketplaceRowExclusionContext(row),
+            ),
           )
         : [],
-    [displayedSummaryRows, serializationMarketplacePushEnabled],
+    [displayedSummaryRows, serializationMarketplacePushEnabled, marketplaceRowExclusionContext],
   );
 
   const selectedMarketplacePushCount = useMemo(
@@ -3784,7 +3808,10 @@ export function OrderInventoryDetailPanel({
     const selected = displayedSummaryRows.filter(
       (row) =>
         selectedMarketplacePushKeys.has(row.key) &&
-        marketplaceRowCanPushToMarketplace(row.summary as Record<string, unknown>),
+        marketplaceRowCanPushToMarketplace(
+          row.summary as Record<string, unknown>,
+          marketplaceRowExclusionContext(row),
+        ),
     );
     if (!selected.length) return;
     if (
@@ -8001,14 +8028,18 @@ export function OrderInventoryDetailPanel({
                     marketplaceRowIsProcessed(s as Record<string, unknown>);
                   const canMoveRow =
                     marketplacePendingStage &&
-                    marketplaceRowCanMoveToProcessed(s as Record<string, unknown>);
+                    marketplaceRowCanMoveToProcessed(s as Record<string, unknown>, {
+                      ...marketplaceRowExclusionContext(row),
+                    });
                   const isMoveRowSelected = !rowMovedToProcessed && selectedMarketplaceMoveKeys.has(row.key);
                   const rowPushedToMarketplace =
                     serializationMarketplacePushEnabled &&
                     marketplaceRowIsPushed(s as Record<string, unknown>);
 	                  const canPushRow =
 	                    serializationMarketplacePushEnabled &&
-	                    marketplaceRowCanPushToMarketplace(s as Record<string, unknown>);
+	                    marketplaceRowCanPushToMarketplace(s as Record<string, unknown>, {
+                        ...marketplaceRowExclusionContext(row),
+                      });
 	                  const isPushRowSelected = !rowPushedToMarketplace && selectedMarketplacePushKeys.has(row.key);
                   const renderMarketplaceAdjustmentCellsForRow = (columns: Array<{ id: string; label: string }>) =>
                     columns.map((column) => {

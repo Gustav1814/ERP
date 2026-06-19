@@ -627,6 +627,17 @@ type ThemedSelectOption = {
   group?: string;
 };
 
+function selectOptionLabel(children: ReactNode): string {
+  if (children == null || typeof children === 'boolean') return '';
+  if (typeof children === 'string' || typeof children === 'number') return String(children);
+  if (Array.isArray(children)) return children.map(selectOptionLabel).join('');
+  if (isValidElement(children)) {
+    const props = children.props as { children?: ReactNode };
+    return selectOptionLabel(props.children);
+  }
+  return String(children);
+}
+
 function parseSelectChildren(children: ReactNode): ThemedSelectOption[] {
   const options: ThemedSelectOption[] = [];
   Children.forEach(children, (child) => {
@@ -640,7 +651,7 @@ function parseSelectChildren(children: ReactNode): ThemedSelectOption[] {
       };
       options.push({
         value: String(optionProps.value ?? ''),
-        label: String(optionProps.children ?? optionProps.value ?? ''),
+        label: selectOptionLabel(optionProps.children ?? optionProps.value ?? ''),
         disabled: !!optionProps.disabled,
       });
       return;
@@ -661,7 +672,7 @@ function parseSelectChildren(children: ReactNode): ThemedSelectOption[] {
         };
         options.push({
           value: String(optionProps.value ?? ''),
-          label: String(optionProps.children ?? optionProps.value ?? ''),
+          label: selectOptionLabel(optionProps.children ?? optionProps.value ?? ''),
           disabled: !!groupProps.disabled || !!optionProps.disabled,
           group: String(groupProps.label ?? ''),
         });

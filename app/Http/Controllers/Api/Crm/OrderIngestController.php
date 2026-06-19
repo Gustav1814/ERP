@@ -22,6 +22,7 @@ use App\Services\Crm\OrderSummaryPhotoService;
 use App\Services\Crm\PickupBySyncService;
 use App\Support\MarketplaceListedType;
 use App\Support\MarketplaceListingStatus;
+use App\Support\MarketplaceServiceExclusion;
 use App\Support\MarketplacePkStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -257,6 +258,33 @@ class OrderIngestController extends Controller
         }
 
         $summary = $this->readMarketplaceSummaryRow($devices, $rowRef);
+        $device = (array) ($devices[$rowRef['device']] ?? []);
+        $inventoryType = trim((string) ($summary['device_type'] ?? $device['inventory_type'] ?? ''));
+        $dataClassification = MarketplaceServiceExclusion::resolveRowDataClassification(
+            $inventoryType,
+            (string) ($device['inventory_type'] ?? ''),
+            isset($summary['data_classification']) ? (string) $summary['data_classification'] : null,
+        );
+
+        if (
+            ($pushToMarketplace || $moveToProcessed || $moveToListed)
+            && MarketplaceServiceExclusion::rowExcludedFromMarketplace(
+                $order,
+                $inventoryType,
+                (string) ($device['inventory_type'] ?? ''),
+                $dataClassification,
+            )
+        ) {
+            $message = MarketplaceServiceExclusion::orderHasService($order, MarketplaceServiceExclusion::LAPTOP_PHYSICAL_DESTRUCTION_SERVICE)
+                && MarketplaceServiceExclusion::isLaptopInventoryType($inventoryType)
+                ? 'Laptop inventory cannot be sent to Marketplace when Laptop Physical Destruction is selected.'
+                : 'Non-data-bearing inventory cannot be sent to Marketplace when Networking Device Physical Destruction is selected.';
+
+            return response()->json([
+                'status' => 'error',
+                'message' => $message,
+            ], 422);
+        }
 
         // Marketplace edits require the row itself to be on Marketplace; the
         // order-level timestamp alone is not enough.
@@ -533,8 +561,22 @@ class OrderIngestController extends Controller
 
         $pushedIso = $pushedAt->format(\DateTimeInterface::ATOM);
         $pushedBy = (string) ($user?->name ?? $user?->email ?? 'User #'.($user?->id ?? 0));
-        $devices = $this->mapMarketplaceSummaryRows($devices, function (array $summary) use ($pushedIso, $pushedBy) {
+        $devices = $this->mapMarketplaceSummaryRows($devices, function (array $summary, array $device) use ($order, $pushedIso, $pushedBy) {
             if (trim((string) ($summary['marketplace_pushed_at'] ?? '')) !== '') {
+                return $summary;
+            }
+            $inventoryType = trim((string) ($summary['device_type'] ?? $device['inventory_type'] ?? ''));
+            $dataClassification = MarketplaceServiceExclusion::resolveRowDataClassification(
+                $inventoryType,
+                (string) ($device['inventory_type'] ?? ''),
+                isset($summary['data_classification']) ? (string) $summary['data_classification'] : null,
+            );
+            if (MarketplaceServiceExclusion::rowExcludedFromMarketplace(
+                $order,
+                $inventoryType,
+                (string) ($device['inventory_type'] ?? ''),
+                $dataClassification,
+            )) {
                 return $summary;
             }
             $summary['marketplace_pushed_at'] = $pushedIso;
@@ -580,7 +622,7 @@ class OrderIngestController extends Controller
 
     /**
      * @param  array<int, mixed>  $devices
-     * @param  callable(array<string, mixed>): array<string, mixed>  $mapper
+     * @param  callable(array<string, mixed>, array<string, mixed>): array<string, mixed>  $mapper
      * @return array<int, mixed>
      */
     private function mapMarketplaceSummaryRows(array $devices, callable $mapper): array
@@ -589,17 +631,18 @@ class OrderIngestController extends Controller
             if (! is_array($device)) {
                 continue;
             }
+            $deviceRecord = $device;
             $summaries = $device['summaries'] ?? null;
             if (is_array($summaries) && $summaries !== []) {
                 foreach ($summaries as $summaryIndex => $summary) {
                     if (! is_array($summary)) {
                         continue;
                     }
-                    $summaries[$summaryIndex] = $mapper($summary);
+                    $summaries[$summaryIndex] = $mapper($summary, $deviceRecord);
                 }
                 $device['summaries'] = $summaries;
             } elseif (isset($device['summary']) && is_array($device['summary'])) {
-                $device['summary'] = $mapper((array) $device['summary']);
+                $device['summary'] = $mapper((array) $device['summary'], $deviceRecord);
             }
             $devices[$deviceIndex] = $device;
         }

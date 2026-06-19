@@ -255,6 +255,7 @@ class OrderRelationalPayloadService
             'location' => $row->location ?? '',
             'part_number' => $row->part_number ?? '',
             'device_type' => $row->device_type ?? '',
+            'data_classification' => $row->data_classification ?? 'non_data_bearing',
             'serial_number' => $row->serial_number ?? '',
             'model_type' => $row->model_type ?? '',
             'processor' => $row->processor ?? '',

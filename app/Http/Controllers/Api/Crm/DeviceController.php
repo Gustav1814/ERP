@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Crm;
 
 use App\Http\Controllers\Controller;
+use App\Support\MarketplaceServiceExclusion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,9 @@ class DeviceController extends Controller
             ->leftJoin('erp_orders as orders', 'orders.id', '=', 'rows.erp_order_id')
             ->leftJoin('companies as companies', 'companies.id', '=', 'rows.company_id')
             ->where('rows.source_kind', 'summary_table')
-            ->whereNull('orders.deleted_at')
+            ->whereNull('orders.deleted_at');
+        MarketplaceServiceExclusion::applyDevicesPageExclusions($query);
+        $query
             ->select([
                 'rows.id',
                 'rows.erp_order_id',
