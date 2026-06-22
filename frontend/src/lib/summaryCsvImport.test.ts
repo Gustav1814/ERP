@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   collectCsvImportOrderIdMismatches,
   csvImportOrderIdMatchesSource,
+  parseSummaryCsvImport,
   validateCsvImportOrderIds,
   type SummaryCsvImportRow,
 } from './summaryCsvImport';
+import { emptySummaryTestResultFields } from './summaryTestResultFields';
 
 function row(orderId: string): SummaryCsvImportRow {
   return {
@@ -31,6 +33,7 @@ function row(orderId: string): SummaryCsvImportRow {
     hdd_serial_number: '',
     secondary_hdd_model: '',
     secondary_hdd_serial_number: '',
+    ...emptySummaryTestResultFields(),
     next_step: '',
   };
 }

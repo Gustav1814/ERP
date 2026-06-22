@@ -7,6 +7,7 @@ import {
   normalizeSummaryOrderIdKey,
 } from './summaryCsvImportMerge';
 import { resolveImportOrderId, type SummaryCsvImportRow } from './summaryCsvImport';
+import { emptySummaryTestResultFields } from './summaryTestResultFields';
 
 function row(orderId: string, inventoryType = 'Server'): SummaryCsvImportRow {
   return {
@@ -33,6 +34,7 @@ function row(orderId: string, inventoryType = 'Server'): SummaryCsvImportRow {
     hdd_serial_number: '',
     secondary_hdd_model: '',
     secondary_hdd_serial_number: '',
+    ...emptySummaryTestResultFields(),
     next_step: '',
   };
 }

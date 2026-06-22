@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\Crm;
 
 use App\Enums\ErpOrderStatus;
-use App\Permissions\ErpOrderDetailEditPermissions;
+use App\Support\SummaryTestResultFields;
 use App\Permissions\ErpOrderViewPermissions;
 use App\Permissions\ErpStatusUpdatePermissions;
 use App\Http\Controllers\Controller;
@@ -857,6 +857,14 @@ class OrderIngestController extends Controller
                 'inventory_detail.summary.hdd_serial_number' => ['nullable', 'string'],
                 'inventory_detail.summary.secondary_hdd_model' => ['nullable', 'string'],
                 'inventory_detail.summary.secondary_hdd_serial_number' => ['nullable', 'string'],
+                'inventory_detail.summary.cmos_test_result' => ['nullable', 'string'],
+                'inventory_detail.summary.speaker_test_result' => ['nullable', 'string'],
+                'inventory_detail.summary.lcd_test_result' => ['nullable', 'string'],
+                'inventory_detail.summary.keyboard_test_result' => ['nullable', 'string'],
+                'inventory_detail.summary.touchpad_test_result' => ['nullable', 'string'],
+                'inventory_detail.summary.wifi_test_result' => ['nullable', 'string'],
+                'inventory_detail.summary.battery_test_result' => ['nullable', 'string'],
+                'inventory_detail.summary.webcam_test_result' => ['nullable', 'string'],
                 'inventory_detail.summary.next_step' => ['nullable', 'string'],
                 'inventory_detail.devices' => ['nullable', 'array'],
                 'inventory_detail.devices.*.inventory_type' => ['nullable', 'string'],
@@ -884,6 +892,14 @@ class OrderIngestController extends Controller
                 'inventory_detail.devices.*.summary.hdd_serial_number' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.secondary_hdd_model' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.secondary_hdd_serial_number' => ['nullable', 'string'],
+                'inventory_detail.devices.*.summary.cmos_test_result' => ['nullable', 'string'],
+                'inventory_detail.devices.*.summary.speaker_test_result' => ['nullable', 'string'],
+                'inventory_detail.devices.*.summary.lcd_test_result' => ['nullable', 'string'],
+                'inventory_detail.devices.*.summary.keyboard_test_result' => ['nullable', 'string'],
+                'inventory_detail.devices.*.summary.touchpad_test_result' => ['nullable', 'string'],
+                'inventory_detail.devices.*.summary.wifi_test_result' => ['nullable', 'string'],
+                'inventory_detail.devices.*.summary.battery_test_result' => ['nullable', 'string'],
+                'inventory_detail.devices.*.summary.webcam_test_result' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.next_step' => ['nullable', 'string'],
                 'inventory_detail.certificates' => ['nullable', 'array'],
                 'inventory_detail.certificates.*' => ['nullable'],
@@ -1116,6 +1132,7 @@ class OrderIngestController extends Controller
                 'hdd_serial_number',
                 'secondary_hdd_model',
                 'secondary_hdd_serial_number',
+                ...SummaryTestResultFields::KEYS,
                 'next_step',
                 'pk_status',
                 'pk_date',

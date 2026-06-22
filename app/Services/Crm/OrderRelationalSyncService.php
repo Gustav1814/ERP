@@ -4,6 +4,7 @@ namespace App\Services\Crm;
 
 use App\Models\Crm\ErpOrder;
 use App\Models\Crm\InventoryType;
+use App\Support\SummaryTestResultFields;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -382,6 +383,14 @@ class OrderRelationalSyncService
                 'hdd_serial_number' => self::nullableString($summary['hdd_serial_number'] ?? null),
                 'secondary_hdd_model' => self::nullableString($summary['secondary_hdd_model'] ?? null),
                 'secondary_hdd_serial_number' => self::nullableString($summary['secondary_hdd_serial_number'] ?? null),
+                'cmos_test_result' => self::nullableString($summary['cmos_test_result'] ?? null),
+                'speaker_test_result' => self::nullableString($summary['speaker_test_result'] ?? null),
+                'lcd_test_result' => self::nullableString($summary['lcd_test_result'] ?? null),
+                'keyboard_test_result' => self::nullableString($summary['keyboard_test_result'] ?? null),
+                'touchpad_test_result' => self::nullableString($summary['touchpad_test_result'] ?? null),
+                'wifi_test_result' => self::nullableString($summary['wifi_test_result'] ?? null),
+                'battery_test_result' => self::nullableString($summary['battery_test_result'] ?? null),
+                'webcam_test_result' => self::nullableString($summary['webcam_test_result'] ?? null),
                 'next_step' => self::nullableString($summary['next_step'] ?? null),
                 'pk_status' => self::nullableString($summary['pk_status'] ?? null),
                 'pk_date' => self::date($summary['pk_date'] ?? null),
@@ -654,6 +663,7 @@ class OrderRelationalSyncService
             'touch',
             'cosmetic_condition_grade',
             'notes',
+            ...SummaryTestResultFields::KEYS,
             'next_step',
             'pk_status',
             'asin',

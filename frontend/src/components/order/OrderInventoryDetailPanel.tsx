@@ -46,6 +46,7 @@ import {
   type SummaryCsvImportFormat,
   type SummaryCsvImportRow,
 } from '@/src/lib/summaryCsvImport';
+import { SUMMARY_TEST_RESULT_FIELDS } from '@/src/lib/summaryTestResultFields';
 import { deviceEntriesToErpCsv, downloadSummaryCsv } from '@/src/lib/summaryCsvExport';
 import {
   duplicateSerialNumbersInSummaries,
@@ -1162,6 +1163,14 @@ export function OrderInventoryDetailPanel({
     hdd_serial_number: string;
     secondary_hdd_model: string;
     secondary_hdd_serial_number: string;
+    cmos_test_result: string;
+    speaker_test_result: string;
+    lcd_test_result: string;
+    keyboard_test_result: string;
+    touchpad_test_result: string;
+    wifi_test_result: string;
+    battery_test_result: string;
+    webcam_test_result: string;
     next_step: string;
     pk_status?: string;
     pk_date?: string;
@@ -1324,6 +1333,14 @@ export function OrderInventoryDetailPanel({
     hdd_serial_number: String(summary.hdd_serial_number ?? '').trim(),
     secondary_hdd_model: String(summary.secondary_hdd_model ?? '').trim(),
     secondary_hdd_serial_number: String(summary.secondary_hdd_serial_number ?? '').trim(),
+    cmos_test_result: String(summary.cmos_test_result ?? '').trim(),
+    speaker_test_result: String(summary.speaker_test_result ?? '').trim(),
+    lcd_test_result: String(summary.lcd_test_result ?? '').trim(),
+    keyboard_test_result: String(summary.keyboard_test_result ?? '').trim(),
+    touchpad_test_result: String(summary.touchpad_test_result ?? '').trim(),
+    wifi_test_result: String(summary.wifi_test_result ?? '').trim(),
+    battery_test_result: String(summary.battery_test_result ?? '').trim(),
+    webcam_test_result: String(summary.webcam_test_result ?? '').trim(),
     next_step: String(summary.next_step ?? '').trim(),
     pk_status: normalizeMarketplacePkStatus(summary.pk_status, crm.marketplacePkStatusNames),
     pk_date: String(summary.pk_date ?? '').trim(),
@@ -1899,6 +1916,15 @@ export function OrderInventoryDetailPanel({
       '',
       '',
       '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
     ];
     const csv = `${SUMMARY_CSV_ERP_HEADERS.join(',')}\n${sampleLine.join(',')}\n`;
     downloadSummaryCsv(csv, 'inventory_summary_template.csv');
@@ -1938,6 +1964,14 @@ export function OrderInventoryDetailPanel({
     hdd_serial_number: row.hdd_serial_number,
     secondary_hdd_model: row.secondary_hdd_model,
     secondary_hdd_serial_number: row.secondary_hdd_serial_number,
+    cmos_test_result: row.cmos_test_result,
+    speaker_test_result: row.speaker_test_result,
+    lcd_test_result: row.lcd_test_result,
+    keyboard_test_result: row.keyboard_test_result,
+    touchpad_test_result: row.touchpad_test_result,
+    wifi_test_result: row.wifi_test_result,
+    battery_test_result: row.battery_test_result,
+    webcam_test_result: row.webcam_test_result,
     next_step: row.next_step,
   });
 
@@ -8040,6 +8074,19 @@ export function OrderInventoryDetailPanel({
                       readOnly={isMarketplaceView}
                     />
                   ) : null}
+                  {SUMMARY_TEST_RESULT_FIELDS.map((field) =>
+                    isSummaryColumnVisible(field.id) ? (
+                      <Fragment key={field.id}>
+                        <SortableSummaryTh
+                          columnId={field.id}
+                          label={field.label}
+                          sortStack={summarySortStack}
+                          onSort={handleSummarySortClick}
+                          readOnly={isMarketplaceView}
+                        />
+                      </Fragment>
+                    ) : null,
+                  )}
                   {isSummaryColumnVisible('next_step') ? (
                     <SortableSummaryTh
                       columnId="next_step"
@@ -8748,6 +8795,27 @@ export function OrderInventoryDetailPanel({
                           )}
                         </Td>
                       ) : null}
+                      {SUMMARY_TEST_RESULT_FIELDS.map((field) =>
+                        isSummaryColumnVisible(field.id) ? (
+                          <Fragment key={field.id}>
+                            <Td>
+                              {isEditing ? (
+                                <input
+                                  className="input-surface w-[120px]"
+                                  value={s[field.id]}
+                                  onChange={(e) =>
+                                    patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                      [field.id]: e.target.value,
+                                    })
+                                  }
+                                />
+                              ) : (
+                                s[field.id] || '—'
+                              )}
+                            </Td>
+                          </Fragment>
+                        ) : null,
+                      )}
                       {isSummaryColumnVisible('next_step') ? (
                         <Td>
                           {isEditing ? (
@@ -9117,6 +9185,11 @@ export function OrderInventoryDetailPanel({
               <SummaryRowReadOnlyField label="HDD Serial" value={summaryRowModalDraft.hdd_serial_number} />
               <SummaryRowReadOnlyField label="Secondary HDD Model" value={summaryRowModalDraft.secondary_hdd_model} />
               <SummaryRowReadOnlyField label="Secondary HDD Serial" value={summaryRowModalDraft.secondary_hdd_serial_number} />
+              {SUMMARY_TEST_RESULT_FIELDS.map((field) => (
+                <Fragment key={field.id}>
+                  <SummaryRowReadOnlyField label={field.label} value={summaryRowModalDraft[field.id]} />
+                </Fragment>
+              ))}
               <SummaryRowReadOnlyField label="Next Step" value={summaryRowModalDraft.next_step} className="sm:col-span-2" />
               <SummaryRowReadOnlyField label="Notes" value={summaryRowModalDraft.notes} className="sm:col-span-2 lg:col-span-3" />
             </div>
@@ -9281,6 +9354,17 @@ export function OrderInventoryDetailPanel({
               <span className="label-mono">Secondary HDD Serial</span>
               <input className="input-surface mt-1 w-full" value={summaryRowModalDraft.secondary_hdd_serial_number} onChange={(event) => patchSummaryRowModalDraft({ secondary_hdd_serial_number: event.target.value })} />
             </label>
+
+            {SUMMARY_TEST_RESULT_FIELDS.map((field) => (
+              <label key={field.id} className="block">
+                <span className="label-mono">{field.label}</span>
+                <input
+                  className="input-surface mt-1 w-full"
+                  value={summaryRowModalDraft[field.id]}
+                  onChange={(event) => patchSummaryRowModalDraft({ [field.id]: event.target.value })}
+                />
+              </label>
+            ))}
 
             <label className="block">
               <span className="label-mono">Next Step</span>

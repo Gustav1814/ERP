@@ -20,8 +20,18 @@ export type SummaryColumnId =
   | 'hdd_serial_number'
   | 'secondary_hdd_model'
   | 'secondary_hdd_serial_number'
+  | 'cmos_test_result'
+  | 'speaker_test_result'
+  | 'lcd_test_result'
+  | 'keyboard_test_result'
+  | 'touchpad_test_result'
+  | 'wifi_test_result'
+  | 'battery_test_result'
+  | 'webcam_test_result'
   | 'next_step'
   | 'notes';
+
+import { SUMMARY_TEST_RESULT_FIELDS } from '@/src/lib/summaryTestResultFields';
 
 export type SummarySortDirection = 'asc' | 'desc';
 
@@ -55,6 +65,14 @@ export type SummaryRowSortSource = {
     hdd_serial_number: string;
     secondary_hdd_model: string;
     secondary_hdd_serial_number: string;
+    cmos_test_result: string;
+    speaker_test_result: string;
+    lcd_test_result: string;
+    keyboard_test_result: string;
+    touchpad_test_result: string;
+    wifi_test_result: string;
+    battery_test_result: string;
+    webcam_test_result: string;
     next_step: string;
   };
 };
@@ -85,6 +103,11 @@ export const SUMMARY_TABLE_COLUMNS: {
   { id: 'hdd_serial_number', label: 'HDD Serial', defaultVisible: true },
   { id: 'secondary_hdd_model', label: 'Secondary HDD Model', defaultVisible: true },
   { id: 'secondary_hdd_serial_number', label: 'Secondary HDD Serial', defaultVisible: true },
+  ...SUMMARY_TEST_RESULT_FIELDS.map((field) => ({
+    id: field.id,
+    label: field.label,
+    defaultVisible: true,
+  })),
   { id: 'next_step', label: 'Next Step', defaultVisible: true },
   { id: 'notes', label: 'Notes', defaultVisible: true },
 ];
@@ -206,6 +229,22 @@ export function summaryCellSortValue(row: SummaryRowSortSource, columnId: Summar
       return sortableText(s.secondary_hdd_model);
     case 'secondary_hdd_serial_number':
       return sortableText(s.secondary_hdd_serial_number);
+    case 'cmos_test_result':
+      return sortableText(s.cmos_test_result);
+    case 'speaker_test_result':
+      return sortableText(s.speaker_test_result);
+    case 'lcd_test_result':
+      return sortableText(s.lcd_test_result);
+    case 'keyboard_test_result':
+      return sortableText(s.keyboard_test_result);
+    case 'touchpad_test_result':
+      return sortableText(s.touchpad_test_result);
+    case 'wifi_test_result':
+      return sortableText(s.wifi_test_result);
+    case 'battery_test_result':
+      return sortableText(s.battery_test_result);
+    case 'webcam_test_result':
+      return sortableText(s.webcam_test_result);
     case 'next_step':
       return sortableText(s.next_step);
     case 'notes':

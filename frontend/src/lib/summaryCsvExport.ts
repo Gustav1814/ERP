@@ -1,4 +1,9 @@
 import {
+  emptySummaryTestResultFields,
+  SUMMARY_TEST_RESULT_FIELD_IDS,
+  type SummaryTestResultFieldId,
+} from '@/src/lib/summaryTestResultFields';
+import {
   normalizeWipeCalendarValue,
   SUMMARY_CSV_ERP_HEADERS,
   type SummaryCsvImportRow,
@@ -27,6 +32,14 @@ export type SummaryCsvExportSummary = {
   hdd_serial_number: string;
   secondary_hdd_model: string;
   secondary_hdd_serial_number: string;
+  cmos_test_result: string;
+  speaker_test_result: string;
+  lcd_test_result: string;
+  keyboard_test_result: string;
+  touchpad_test_result: string;
+  wifi_test_result: string;
+  battery_test_result: string;
+  webcam_test_result: string;
   next_step: string;
 };
 
@@ -76,6 +89,13 @@ export function summaryFormToImportRow(
     hdd_serial_number: String(summary.hdd_serial_number ?? '').trim(),
     secondary_hdd_model: String(summary.secondary_hdd_model ?? '').trim(),
     secondary_hdd_serial_number: String(summary.secondary_hdd_serial_number ?? '').trim(),
+    ...SUMMARY_TEST_RESULT_FIELD_IDS.reduce(
+      (acc, fieldId) => {
+        acc[fieldId] = String(summary[fieldId] ?? '').trim();
+        return acc;
+      },
+      {} as Record<SummaryTestResultFieldId, string>,
+    ),
     next_step: String(summary.next_step ?? '').trim(),
   };
 }
@@ -117,6 +137,14 @@ export function summaryCsvImportRowToErpCells(row: SummaryCsvImportRow, inventor
     row.hdd_serial_number,
     row.secondary_hdd_model,
     row.secondary_hdd_serial_number,
+    row.cmos_test_result,
+    row.speaker_test_result,
+    row.lcd_test_result,
+    row.keyboard_test_result,
+    row.touchpad_test_result,
+    row.wifi_test_result,
+    row.battery_test_result,
+    row.webcam_test_result,
     row.next_step,
   ];
 }

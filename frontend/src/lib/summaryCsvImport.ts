@@ -2,6 +2,12 @@
  * Summary table CSV import — ERP template + Aiken report bridge (auto-detected).
  */
 
+import {
+  emptySummaryTestResultFields,
+  SUMMARY_TEST_RESULT_FIELDS,
+  type SummaryTestResultFieldId,
+} from '@/src/lib/summaryTestResultFields';
+
 export type SummaryCsvImportRow = {
   inventory_type: string;
   order_id: string;
@@ -26,6 +32,14 @@ export type SummaryCsvImportRow = {
   hdd_serial_number: string;
   secondary_hdd_model: string;
   secondary_hdd_serial_number: string;
+  cmos_test_result: string;
+  speaker_test_result: string;
+  lcd_test_result: string;
+  keyboard_test_result: string;
+  touchpad_test_result: string;
+  wifi_test_result: string;
+  battery_test_result: string;
+  webcam_test_result: string;
   next_step: string;
 };
 
@@ -56,6 +70,14 @@ export const SUMMARY_CSV_ERP_HEADERS = [
   'hdd_serial_number',
   'secondary_hdd_model',
   'secondary_hdd_serial_number',
+  'cmos_test_result',
+  'speaker_test_result',
+  'lcd_test_result',
+  'keyboard_test_result',
+  'touchpad_test_result',
+  'wifi_test_result',
+  'battery_test_result',
+  'webcam_test_result',
   'next_step',
 ] as const;
 
@@ -270,6 +292,17 @@ export function detectSummaryCsvFormat(headerIndex: Map<string, number>): Summar
   return null;
 }
 
+function mapTestResultFields(
+  columns: string[],
+  headerIndex: Map<string, number>,
+): Record<SummaryTestResultFieldId, string> {
+  const out = emptySummaryTestResultFields();
+  for (const field of SUMMARY_TEST_RESULT_FIELDS) {
+    out[field.id] = getCell(columns, headerIndex, [...field.csvAliases]);
+  }
+  return out;
+}
+
 function mapAikenRow(
   columns: string[],
   headerIndex: Map<string, number>,
@@ -388,7 +421,8 @@ function mapAikenRow(
     hdd_serial_number: storageSerial1,
     secondary_hdd_model: secondaryHddModel,
     secondary_hdd_serial_number: storageSerial2,
-    next_step: '',
+    ...mapTestResultFields(columns, headerIndex),
+    next_step: getCell(columns, headerIndex, ['next step', 'next_step', 'nextstep']),
   };
 }
 
@@ -479,6 +513,7 @@ function mapErpRow(
       'secondary hdd serial',
       'storage serial 2',
     ]),
+    ...mapTestResultFields(columns, headerIndex),
     next_step: getCell(columns, headerIndex, ['next_step', 'next step']),
   };
 }
