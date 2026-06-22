@@ -131,7 +131,7 @@ export function PickupCalendar<T extends PickupCalendarOrderRow>({
             <span>{subtitle}</span>
             {/* {totalOrders > 0 && (
               <span
-                className="rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
+                className="erp-compact-counter px-1.5 py-0.5 text-[10px] text-white"
                 style={{ backgroundColor: chipAccent(totalOrders) }}
               >
                 {totalOrders}

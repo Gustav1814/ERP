@@ -407,7 +407,7 @@ export default function UserManagementPage() {
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider pb-3">
-          <div className="inline-flex gap-1 rounded-full bg-subtle p-1">
+          <div className="erp-segmented-control">
             {showTabSwitch ? (
               <>
                 <button
@@ -415,7 +415,7 @@ export default function UserManagementPage() {
                   onClick={() => setTab('users')}
                   disabled={!showUserTab}
                   className={cn(
-                    'rounded-full px-3 py-1 text-xs font-semibold',
+                    'erp-segmented-control__item px-3 py-1 text-xs font-semibold',
                     tab === 'users' ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-fg',
                   )}
                 >
@@ -426,7 +426,7 @@ export default function UserManagementPage() {
                   onClick={() => setTab('roles')}
                   disabled={!showRolesTab}
                   className={cn(
-                    'rounded-full px-3 py-1 text-xs font-semibold',
+                    'erp-segmented-control__item px-3 py-1 text-xs font-semibold',
                     tab === 'roles' ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-fg',
                   )}
                 >
@@ -434,7 +434,7 @@ export default function UserManagementPage() {
                 </button>
               </>
             ) : (
-              <span className="rounded-full px-3 py-1 text-xs font-semibold text-fg">
+              <span className="erp-segmented-control__item px-3 py-1 text-xs font-semibold text-fg">
                 {showUserTab ? 'Users' : 'Roles'}
               </span>
             )}
@@ -572,12 +572,12 @@ export default function UserManagementPage() {
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {r.permissions.slice(0, 10).map((p) => (
-                      <span key={p} className="rounded-full border border-divider bg-subtle px-2 py-1 text-[11px] font-semibold text-muted">
+                      <span key={p} className="erp-permission-label">
                         {p}
                       </span>
                     ))}
                     {r.permissions.length > 10 ? (
-                      <span className="rounded-full border border-divider bg-subtle px-2 py-1 text-[11px] font-semibold text-muted">
+                      <span className="erp-permission-label">
                         +{r.permissions.length - 10} more
                       </span>
                     ) : null}
@@ -681,7 +681,7 @@ export default function UserManagementPage() {
                   <button
                     type="button"
                     className={cn(
-                      'inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
+                      'erp-toggle-label inline-flex items-center px-3 py-1 text-xs font-semibold transition-colors',
                       formResetPassword
                         ? 'border-accent/40 bg-accent/10 text-fg'
                         : 'border-divider bg-subtle text-muted hover:text-fg',
@@ -795,7 +795,7 @@ export default function UserManagementPage() {
                             </span>
                           </div>
                           {selectedInGroup > 0 ? (
-                            <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-accent">
+                            <span className="erp-compact-counter shrink-0 tabular-nums">
                               {selectedInGroup} selected
                             </span>
                           ) : null}

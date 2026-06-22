@@ -4,26 +4,26 @@ use App\Http\Controllers\Api\Admin\ActivityLogsController as AdminActivityLogsCo
 use App\Http\Controllers\Api\Admin\RolesController as AdminRolesController;
 use App\Http\Controllers\Api\Admin\UsersController as AdminUsersController;
 use App\Http\Controllers\Api\AdminAuthController;
+use App\Http\Controllers\Api\AuthLogoutController;
+use App\Http\Controllers\Api\AuthMeController;
+use App\Http\Controllers\Api\AuthPasswordController;
 use App\Http\Controllers\Api\CompanyPortal\PortalAuthController;
 use App\Http\Controllers\Api\CompanyPortal\PortalCompanyController;
 use App\Http\Controllers\Api\CompanyPortal\PortalDashboardController;
 use App\Http\Controllers\Api\CompanyPortal\PortalOrdersController;
-use App\Http\Controllers\Api\AuthLogoutController;
-use App\Http\Controllers\Api\AuthMeController;
-use App\Http\Controllers\Api\AuthPasswordController;
 use App\Http\Controllers\Api\FcmTokenController;
 use App\Http\Controllers\Api\FirebaseConfigController;
 use App\Http\Controllers\Api\Crm\AccountManagerController;
-use App\Http\Controllers\Api\Crm\CompanyPortalSettingsController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
+use App\Http\Controllers\Api\Crm\CompanyPortalSettingsController;
 use App\Http\Controllers\Api\Crm\DeviceController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
 use App\Http\Controllers\Api\Crm\IndustryTypeController;
 use App\Http\Controllers\Api\Crm\IntakeController;
 use App\Http\Controllers\Api\Crm\InventoryTypeController;
-use App\Http\Controllers\Api\Crm\MarketplacePkStatusOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceListedTypeOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceListingStatusOptionController;
+use App\Http\Controllers\Api\Crm\MarketplacePkStatusOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceReturnsRowsController;
 use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
@@ -63,6 +63,9 @@ Route::middleware(['auth:sanctum', 'company_portal'])->prefix('v1/company-portal
     Route::get('/dashboard', [PortalDashboardController::class, 'show']);
     Route::get('/company', [PortalCompanyController::class, 'show']);
     Route::get('/orders', [PortalOrdersController::class, 'index']);
+    Route::get('/orders/{order}/certificates/{certificateIndex}/link', [PortalOrdersController::class, 'certificateLink'])
+        ->whereNumber('order')
+        ->whereNumber('certificateIndex');
     Route::get('/orders/{order}', [PortalOrdersController::class, 'show']);
 });
 

@@ -76,7 +76,7 @@ export default function LoginPage({ darkMode, accentId, onLogin }: LoginPageProp
           {/* Brand pill */}
           <div className="mb-6 flex justify-center">
             <div
-              className="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] backdrop-blur-md"
+              className="erp-page-eyebrow inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.1em] backdrop-blur-md"
               style={{
                 borderColor: `${t.accent}50`,
                 color: t.accent,

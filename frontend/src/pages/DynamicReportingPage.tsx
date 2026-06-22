@@ -194,7 +194,7 @@ function FieldCatalogGroup({
           aria-hidden
         />
         <span className="min-w-0 flex-1 truncate text-[11px] font-bold uppercase text-muted">{title}</span>
-        <span className="rounded-full border border-divider bg-bg px-2 py-0.5 text-[10px] font-semibold text-muted">
+        <span className="erp-ledger-label px-2 py-0.5 text-[10px] font-semibold text-muted">
           {count}
         </span>
       </button>

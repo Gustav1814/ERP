@@ -59,7 +59,6 @@ class CompanyPortalDashboardService
         $completed = 0;
         $scheduledPickups = 0;
         $inProgress = 0;
-        $needsAttention = 0;
 
         foreach ($orders as $order) {
             $statuses = CompanyPortalPresenter::orderStatuses($order);
@@ -74,9 +73,6 @@ class CompanyPortalDashboardService
             if ($order->pickup_date && ! $order->picked_up_at) {
                 $scheduledPickups++;
             }
-            if (CompanyPortalPresenter::orderNeedsAttention($order, $statuses)) {
-                $needsAttention++;
-            }
         }
 
         return [
@@ -85,7 +81,6 @@ class CompanyPortalDashboardService
             'completed_orders' => $completed,
             'scheduled_pickups' => $scheduledPickups,
             'in_progress' => $inProgress,
-            'needs_attention' => $needsAttention,
             'total_devices' => $this->totalDevices($orders),
             'documents_ready' => $this->totalDocumentCount($orders),
         ];
@@ -163,16 +158,18 @@ class CompanyPortalDashboardService
         $totalWeight = 0.0;
 
         foreach ($orders as $order) {
-            $payload = (array) ($order->crm_payload_json ?? []);
-            $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
-            $summaryTable = (array) ($inventoryDetail['summary_table'] ?? []);
+            $detailedRows = CompanyPortalPresenter::detailedInventoryRows($order);
+            $inventoryRows = CompanyPortalPresenter::inventoryRows($order);
 
-            foreach ($summaryTable as $row) {
-                if (! is_array($row)) {
-                    continue;
+            foreach ($inventoryRows as $row) {
+                $deviceType = trim((string) ($row['device_type'] ?? ''));
+                $count = $this->inventoryRowQuantity($row);
+                if ($deviceType !== '' && $count > 0) {
+                    $byDeviceType[$deviceType] = ($byDeviceType[$deviceType] ?? 0) + $count;
                 }
-                $deviceType = trim((string) ($row['device_type'] ?? 'Unknown')) ?: 'Unknown';
-                $byDeviceType[$deviceType] = ($byDeviceType[$deviceType] ?? 0) + 1;
+            }
+
+            foreach ($detailedRows as $row) {
                 if (! empty($row['serial_number'])) {
                     $serialized++;
                 } else {
@@ -185,8 +182,9 @@ class CompanyPortalDashboardService
                 $dataWipeCompleted++;
             }
 
-            if ($order->pickup_total_weight_lbs) {
-                $totalWeight += (float) $order->pickup_total_weight_lbs;
+            $recordedWeight = CompanyPortalPresenter::recordedWeightLbs($order);
+            if ($recordedWeight !== null) {
+                $totalWeight += $recordedWeight;
             }
         }
 
@@ -234,11 +232,14 @@ class CompanyPortalDashboardService
     {
         $total = 0;
         foreach ($orders as $order) {
-            $payload = (array) ($order->crm_payload_json ?? []);
-            $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
-            $summaryTable = (array) ($inventoryDetail['summary_table'] ?? []);
-            $total += count($summaryTable);
-            if ($total === 0 && $order->quantity) {
+            $rows = CompanyPortalPresenter::inventoryRows($order);
+            if ($rows !== []) {
+                $total += collect($rows)->sum(fn ($row) => $this->inventoryRowQuantity((array) $row));
+
+                continue;
+            }
+
+            if (is_numeric($order->quantity) && (int) $order->quantity > 0) {
                 $total += (int) $order->quantity;
             }
         }
@@ -252,12 +253,17 @@ class CompanyPortalDashboardService
         return $orders->sum(fn (ErpOrder $order) => CompanyPortalPresenter::documentCount($order));
     }
 
-  /** @param  array<string, int>  $metrics */
+    /** @param  array<string, mixed>  $row */
+    private function inventoryRowQuantity(array $row): int
+    {
+        $quantity = $row['quantity'] ?? 1;
+
+        return is_numeric($quantity) && (int) $quantity > 0 ? (int) $quantity : 1;
+    }
+
+    /** @param  array<string, int>  $metrics */
     private function overallStatus(array $metrics): array
     {
-        if (($metrics['needs_attention'] ?? 0) > 0) {
-            return ['key' => 'attention', 'label' => 'Needs attention', 'tone' => 'amber'];
-        }
         if (($metrics['in_progress'] ?? 0) > 0) {
             return ['key' => 'in_progress', 'label' => 'Processing in progress', 'tone' => 'accent'];
         }

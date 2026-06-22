@@ -133,7 +133,7 @@ function OptionBadge({ value }: { value: string }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide',
+        'erp-ledger-label inline-flex items-center px-2.5 py-0.5 text-[11px] font-semibold tracking-wide',
         sold ? 'bg-emerald/15 text-emerald' : 'bg-accent/10 text-accent',
       )}
     >
@@ -183,7 +183,7 @@ function OptionDropdown({
         className={cn(
           variant === 'badge'
             ? cn(
-                'inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide transition-colors',
+                'erp-ledger-label inline-flex max-w-full items-center gap-1 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide transition-colors',
                 sold ? 'bg-emerald/15 text-emerald hover:bg-emerald/20' : 'bg-accent/10 text-accent hover:bg-accent/15',
                 open && 'ring-2 ring-accent/20',
                 disabled && 'cursor-not-allowed opacity-60',
@@ -732,7 +732,7 @@ export function MarketplaceProcessedRowsTable({
               </button>
             </>
           ) : null}
-          <p className="rounded-full border border-divider/70 bg-card px-3 py-1 text-xs font-medium tabular-nums text-muted shadow-sm">
+          <p className="erp-ledger-label bg-card px-3 py-1 text-xs font-medium tabular-nums text-muted">
             {displayedRows.length} row{displayedRows.length === 1 ? '' : 's'}
           </p>
         </div>

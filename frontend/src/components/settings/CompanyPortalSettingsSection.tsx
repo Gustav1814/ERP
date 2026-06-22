@@ -187,7 +187,7 @@ export default function CompanyPortalSettingsSection() {
       <Card className="portal-luxe-panel rounded-[2rem] px-5 py-5 md:px-8 md:py-8">
         <div className="relative z-10 flex flex-wrap items-end justify-between gap-5">
           <div className="max-w-3xl">
-            <div className="portal-luxe-chip mb-4 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em]">
+            <div className="portal-luxe-chip mb-4 inline-flex items-center gap-2 px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em]">
               <Sparkles size={12} />
             Company Portal
           </div>

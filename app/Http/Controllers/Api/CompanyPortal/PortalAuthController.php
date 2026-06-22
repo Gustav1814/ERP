@@ -21,6 +21,7 @@ class PortalAuthController extends Controller
         $email = strtolower((string) $credentials['email']);
         $portalUser = CompanyUser::query()
             ->with(['company'])
+            ->whereHas('company')
             ->whereRaw('LOWER(email) = ?', [$email])
             ->where('portal_enabled', true)
             ->first();

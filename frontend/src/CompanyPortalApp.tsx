@@ -424,7 +424,6 @@ function CompanyPortalShell() {
             </button>
             <button type="button" className="portal-icon-button relative hidden sm:flex" aria-label="Notifications">
               <Bell size={15} />
-              {(dashboard?.metrics?.needs_attention ?? 0) > 0 ? <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-amber ring-2 ring-card" /> : null}
             </button>
             <AnimatedThemeToggler
               darkMode={darkMode}

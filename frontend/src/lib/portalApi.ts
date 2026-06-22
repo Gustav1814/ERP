@@ -2,7 +2,6 @@ import { candidateUrls, fetchWithFallback, resolveApiUrl } from '@/src/lib/api';
 
 export const PORTAL_AUTH_FLAG_KEY = 'erp_portal_auth_flag';
 export const PORTAL_AUTH_TOKEN_KEY = 'erp_portal_auth_token';
-export const PORTAL_AUTH_ME_KEY = 'erp_portal_auth_me';
 
 function withPortalAuthHeader(init?: RequestInit): RequestInit {
   const headers: Record<string, string> = {};
@@ -40,24 +39,27 @@ export async function fetchPortalJson(path: string, init?: RequestInit) {
   let lastError: Error | null = null;
 
   for (const url of urls) {
+    let res: Response;
     try {
-      const res = await fetch(url, withPortalAuthHeader(init));
-      if (res.ok) {
-        return await res.json();
-      }
-      const body = await res.json().catch(() => ({}));
-      if (res.status === 404) continue;
-      const message =
-        typeof body?.message === 'string' && body.message.trim()
-          ? body.message
-          : `Request failed: ${res.status} (${path})`;
-      throw new Error(message);
+      res = await fetch(url, withPortalAuthHeader(init));
     } catch (error) {
       lastError = error instanceof Error ? error : new Error('Network error');
-      if (lastError.message.includes('Too many requests')) {
-        throw lastError;
-      }
+      continue;
     }
+
+    if (res.ok) {
+      const contentType = res.headers.get('content-type')?.toLowerCase() ?? '';
+      if (!contentType.includes('json')) continue;
+      return await res.json();
+    }
+
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 404) continue;
+    const message =
+      typeof body?.message === 'string' && body.message.trim()
+        ? body.message
+        : `Request failed: ${res.status} (${path})`;
+    throw new Error(message);
   }
 
   throw lastError ?? new Error(`Request failed for ${path}`);
@@ -88,7 +90,6 @@ export async function portalLogin(email: string, password: string) {
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(PORTAL_AUTH_FLAG_KEY, '1');
     window.localStorage.setItem(PORTAL_AUTH_TOKEN_KEY, token);
-    window.localStorage.setItem(PORTAL_AUTH_ME_KEY, JSON.stringify(payload?.data ?? null));
   }
 
   return payload?.data ?? null;
@@ -98,17 +99,7 @@ export function clearPortalAuth() {
   if (typeof window === 'undefined') return;
   window.localStorage.removeItem(PORTAL_AUTH_FLAG_KEY);
   window.localStorage.removeItem(PORTAL_AUTH_TOKEN_KEY);
-  window.localStorage.removeItem(PORTAL_AUTH_ME_KEY);
-}
-
-export function readPortalAuthMe<T = unknown>(): T | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(PORTAL_AUTH_ME_KEY);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
-  }
+  window.localStorage.removeItem('erp_portal_auth_me');
 }
 
 export function isPortalAuthenticated(): boolean {

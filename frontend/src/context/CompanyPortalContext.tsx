@@ -12,7 +12,6 @@ import {
   fetchPortalJson,
   isPortalAuthenticated,
   portalLogin,
-  readPortalAuthMe,
 } from '@/src/lib/portalApi';
 
 export type PortalCompany = {
@@ -64,7 +63,6 @@ export type PortalDashboardData = {
     completed_orders: number;
     scheduled_pickups: number;
     in_progress: number;
-    needs_attention: number;
     total_devices: number;
     documents_ready: number;
   };
@@ -108,7 +106,7 @@ const CompanyPortalContext = createContext<CompanyPortalContextValue | null>(nul
 
 export function CompanyPortalProvider({ children }: { children: ReactNode }) {
   const [authenticated, setAuthenticated] = useState(() => isPortalAuthenticated());
-  const [user, setUser] = useState<PortalUser | null>(() => readPortalAuthMe<PortalUser>());
+  const [user, setUser] = useState<PortalUser | null>(null);
   const [dashboard, setDashboard] = useState<PortalDashboardData | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [dashboardError, setDashboardError] = useState('');
@@ -117,9 +115,6 @@ export function CompanyPortalProvider({ children }: { children: ReactNode }) {
     const json = await fetchPortalJson('/api/v1/company-portal/auth/me');
     const data = (json?.data ?? null) as PortalUser | null;
     setUser(data);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('erp_portal_auth_me', JSON.stringify(data ?? null));
-    }
   }, []);
 
   const refreshDashboard = useCallback(async () => {

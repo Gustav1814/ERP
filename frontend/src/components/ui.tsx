@@ -76,9 +76,9 @@ export function Pill({
 }) {
   return (
     <span
-      className={`inline-flex max-w-full items-center gap-1.5 ${nowrap ? 'whitespace-nowrap' : ''} ${toneStyles[tone]} ${className}`}
+      className={`erp-ledger-label inline-flex max-w-full items-center gap-2 ${nowrap ? 'whitespace-nowrap' : ''} ${toneStyles[tone]} ${className}`}
     >
-      <span className={`h-[6px] w-[6px] shrink-0 rounded-full ${toneDotStyles[tone]}`} />
+      <span className={`erp-ledger-label__mark ${toneDotStyles[tone]}`} />
       <span className="text-[12px] font-medium">{children}</span>
     </span>
   );
@@ -263,8 +263,8 @@ export function PageHeader({
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
         {eyebrow ? (
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-divider bg-subtle px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" style={{ boxShadow: '0 0 6px var(--accent)' }} />
+          <div className="erp-page-eyebrow mb-3 inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+            <span className="erp-page-eyebrow__mark" />
             {eyebrow}
           </div>
         ) : null}

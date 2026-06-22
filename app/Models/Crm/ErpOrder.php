@@ -5,6 +5,7 @@ namespace App\Models\Crm;
 use App\Casts\SafeErpOrderStatusCast;
 use App\Services\Crm\OrderRelationalPayloadService;
 use App\Services\Crm\OrderRelationalSyncService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -190,5 +191,10 @@ class ErpOrder extends Model
     public function detailRows(): HasMany
     {
         return $this->hasMany(ErpOrderDetail::class, 'erp_order_id');
+    }
+
+    public function scopeForCompany(Builder $query, int $companyId): Builder
+    {
+        return $query->where($this->qualifyColumn('company_id'), $companyId);
     }
 }

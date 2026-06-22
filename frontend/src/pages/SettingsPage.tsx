@@ -1149,7 +1149,7 @@ export default function SettingsPage({
                 Manage the lists used across orders and company records.
               </p>
             </div>
-            <div className="inline-flex items-center gap-1 rounded-full border border-divider bg-subtle px-2 py-1 text-[11px] text-muted">
+            <div className="erp-ledger-label inline-flex items-center gap-1 px-2 py-1 text-[11px] text-muted">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
               {crmUnavailable ? 'CRM APIs unavailable in this environment' : 'Live from CRM APIs'}
             </div>
@@ -1157,11 +1157,11 @@ export default function SettingsPage({
 
           {/* Tabs */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex gap-1 rounded-full bg-subtle p-1">
+            <div className="erp-segmented-control">
               <button
                 type="button"
                 onClick={() => setActiveSection('services')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`erp-segmented-control__item px-3 py-1 text-xs font-semibold ${
                   activeSection === 'services'
                     ? 'bg-accent text-white shadow-sm'
                     : 'text-muted hover:text-fg'
@@ -1172,7 +1172,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => setActiveSection('inventory')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`erp-segmented-control__item px-3 py-1 text-xs font-semibold ${
                   activeSection === 'inventory'
                     ? 'bg-accent text-white shadow-sm'
                     : 'text-muted hover:text-fg'
@@ -1183,7 +1183,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => setActiveSection('pickupBy')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`erp-segmented-control__item px-3 py-1 text-xs font-semibold ${
                   activeSection === 'pickupBy'
                     ? 'bg-accent text-white shadow-sm'
                     : 'text-muted hover:text-fg'
@@ -1194,7 +1194,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => setActiveSection('nextSteps')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`erp-segmented-control__item px-3 py-1 text-xs font-semibold ${
                   activeSection === 'nextSteps'
                     ? 'bg-accent text-white shadow-sm'
                     : 'text-muted hover:text-fg'
@@ -1205,7 +1205,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => setActiveSection('marketplacePkStatuses')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`erp-segmented-control__item px-3 py-1 text-xs font-semibold ${
                   activeSection === 'marketplacePkStatuses'
                     ? 'bg-accent text-white shadow-sm'
                     : 'text-muted hover:text-fg'
@@ -1216,7 +1216,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => setActiveSection('marketplaceListingStatuses')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`erp-segmented-control__item px-3 py-1 text-xs font-semibold ${
                   activeSection === 'marketplaceListingStatuses'
                     ? 'bg-accent text-white shadow-sm'
                     : 'text-muted hover:text-fg'
@@ -1227,7 +1227,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => setActiveSection('marketplaceListedTypes')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`erp-segmented-control__item px-3 py-1 text-xs font-semibold ${
                   activeSection === 'marketplaceListedTypes'
                     ? 'bg-accent text-white shadow-sm'
                     : 'text-muted hover:text-fg'
@@ -1238,7 +1238,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => setActiveSection('industry')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`erp-segmented-control__item px-3 py-1 text-xs font-semibold ${
                   activeSection === 'industry'
                     ? 'bg-accent text-white shadow-sm'
                     : 'text-muted hover:text-fg'
@@ -1249,7 +1249,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => setActiveSection('accountManagers')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                className={`erp-segmented-control__item px-3 py-1 text-xs font-semibold ${
                   activeSection === 'accountManagers'
                     ? 'bg-accent text-white shadow-sm'
                     : 'text-muted hover:text-fg'

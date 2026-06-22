@@ -8750,7 +8750,7 @@ export function OrderInventoryDetailPanel({
                                 {hasPics ? (
                                   <span className="relative inline-flex">
                                     <Images size={15} aria-hidden />
-                                    <span className="absolute -right-1.5 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[9px] font-bold leading-none text-white">
+                                    <span className="erp-compact-counter absolute -right-1.5 -top-1.5 h-3.5 min-w-3.5 px-0.5 text-[9px] leading-none text-white">
                                       {pics.length > 9 ? '9+' : pics.length}
                                     </span>
                                   </span>
@@ -8828,7 +8828,7 @@ export function OrderInventoryDetailPanel({
             <div className="flex max-h-[min(46vh,380px)] min-h-[220px] flex-col overflow-hidden rounded-2xl bg-subtle p-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--divider)_45%,transparent),inset_0_1px_0_var(--card-shine)]">
               <div className="sticky top-0 z-[1] mb-2 flex shrink-0 items-center justify-between gap-3 rounded-xl bg-bg-card/95 px-3 py-2 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--divider)_35%,transparent)] backdrop-blur">
                 <span className="label-mono">Selected fields</span>
-                <span className="rounded-full bg-subtle px-2.5 py-1 text-[11px] font-semibold text-muted">
+                <span className="erp-ledger-label bg-subtle px-2.5 py-1 text-[11px] font-semibold text-muted">
                   {marketplaceAdjustmentDraft.filter((item) => item.enabled || item.value.trim() !== '').length} active
                 </span>
               </div>

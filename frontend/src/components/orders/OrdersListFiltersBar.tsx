@@ -53,7 +53,7 @@ function FilterDropdown({
         <span className="truncate">{label}</span>
         <span className="inline-flex items-center gap-1">
           {(badge ?? 0) > 0 ? (
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-white">
+            <span className="erp-compact-counter">
               {badge}
             </span>
           ) : null}
@@ -165,7 +165,7 @@ export function OrdersListFiltersToggle({
         <Filter size={14} />
         Filters
         {activeCount > 0 ? (
-          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-white">
+          <span className="erp-compact-counter">
             {activeCount}
           </span>
         ) : null}

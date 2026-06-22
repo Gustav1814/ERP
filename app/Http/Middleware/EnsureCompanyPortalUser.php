@@ -25,6 +25,14 @@ class EnsureCompanyPortalUser
             return response()->json(['message' => 'This portal account is no longer active.'], 403);
         }
 
+        if (! $user->tokenCan('company-portal')) {
+            return response()->json(['message' => 'This token cannot access the company portal.'], 403);
+        }
+
+        if (! $user->company()->exists()) {
+            return response()->json(['message' => 'This portal company is no longer active.'], 403);
+        }
+
         return $next($request);
     }
 }

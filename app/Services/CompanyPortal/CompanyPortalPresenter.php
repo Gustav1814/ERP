@@ -6,7 +6,6 @@ use App\Models\Crm\Company;
 use App\Models\Crm\CompanyUser;
 use App\Models\Crm\ErpOrder;
 use App\Services\Crm\OrderRelationalPayloadService;
-use Illuminate\Support\Collection;
 
 class CompanyPortalPresenter
 {
@@ -47,7 +46,7 @@ class CompanyPortalPresenter
                     'line2' => (string) ($address->line2 ?? ''),
                     'city' => (string) ($address->city ?? ''),
                     'state' => (string) ($address->state ?? ''),
-                    'postal_code' => (string) ($address->postal_code ?? ''),
+                    'postal_code' => (string) ($address->zip ?? ''),
                     'country' => (string) ($address->country ?? ''),
                 ])
                 ->values()
@@ -87,57 +86,30 @@ class CompanyPortalPresenter
             'created_at' => optional($order->created_at)?->toIso8601String(),
             'summary_row_count' => self::summaryRowCount($order),
             'document_count' => self::documentCount($order),
-            'needs_attention' => self::orderNeedsAttention($order, $statuses),
         ];
     }
 
     /** @return array<string, mixed> */
     public static function orderDetail(ErpOrder $order): array
     {
-        $order->loadMissing(['company.addresses', 'detailRows']);
         OrderRelationalPayloadService::hydrateOrders(collect([$order]));
-
-        $payload = (array) ($order->crm_payload_json ?? []);
-        $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
-        $summaryTable = (array) ($inventoryDetail['summary_table'] ?? []);
-        $roughWeight = (array) ($inventoryDetail['rough_weight'] ?? []);
-
-        $customerSummaryRows = collect($summaryTable)
-            ->map(fn ($row) => self::customerSafeSummaryRow((array) $row))
-            ->values()
-            ->all();
 
         return array_merge(self::orderSummary($order), [
             'message' => (string) ($order->message ?? ''),
             'pickup_notes' => (string) ($order->pickup_notes ?? ''),
             'pickup_inbound_count' => $order->pickup_inbound_count,
             'pickup_total_weight_lbs' => $order->pickup_total_weight_lbs,
+            'recorded_weight_lbs' => self::recordedWeightLbs($order),
             'data_destruction_type' => (string) ($order->data_destruction_type ?? ''),
             'qualify_status' => (string) ($order->qualify_status ?? ''),
-            'summary_rows' => $customerSummaryRows,
-            'rough_weight' => self::customerSafeRoughWeight($roughWeight),
-            'attachments' => self::customerSafeMedia((array) ($order->attachments_json ?? [])),
-            'pickup_photos' => self::customerSafeMedia((array) ($order->pickup_photos_json ?? [])),
-            'certificates' => self::customerSafeCertificates($payload),
+            'selected_services' => self::selectedServices($order),
+            'selected_serialization_services' => self::selectedSerializationServices($order),
+            'summary_rows' => self::inventoryRows($order),
+            'rough_weight' => self::roughWeight($order),
+            'attachments' => self::availableMedia((array) ($order->attachments_json ?? [])),
+            'pickup_photos' => self::availableMedia((array) ($order->pickup_photos_json ?? [])),
+            'certificates' => self::certificates($order),
         ]);
-    }
-
-    /** @param  array<int, string>  $statuses */
-    public static function orderNeedsAttention(ErpOrder $order, array $statuses = []): bool
-    {
-        $statuses = $statuses ?: self::orderStatuses($order);
-        $pickupDate = optional($order->pickup_date);
-        if ($pickupDate && $pickupDate->isPast() && ! $order->picked_up_at) {
-            return true;
-        }
-
-        foreach ($statuses as $status) {
-            if (is_string($status) && (str_contains($status, 'pending') || str_contains($status, 'in_progress'))) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /** @return array<int, string> */
@@ -160,75 +132,191 @@ class CompanyPortalPresenter
 
     public static function summaryRowCount(ErpOrder $order): int
     {
-        if ($order->relationLoaded('detailRows')) {
-            return $order->detailRows->count();
-        }
-
-        return (int) $order->detailRows()->count();
+        return count(self::inventoryRows($order));
     }
 
     public static function documentCount(ErpOrder $order): int
     {
-        $payload = OrderRelationalPayloadService::payloadForOrder($order);
-        $certificates = (array) ($payload['certificates'] ?? []);
-        $pickupPhotos = (array) ($order->pickup_photos_json ?? []);
-        $attachments = (array) ($order->attachments_json ?? []);
+        return count(self::certificates($order))
+            + count(self::availableMedia((array) ($order->pickup_photos_json ?? [])))
+            + count(self::availableMedia((array) ($order->attachments_json ?? [])));
+    }
 
-        return count($certificates) + count($pickupPhotos) + count($attachments);
+    /** @return array<int, array<string, mixed>> */
+    public static function detailedInventoryRows(ErpOrder $order): array
+    {
+        $inventory = self::inventoryDetail($order);
+        $legacyRows = (array) ($inventory['summary_table'] ?? []);
+        if ($legacyRows !== []) {
+            return collect($legacyRows)
+                ->filter(fn ($row) => is_array($row))
+                ->map(fn ($row) => self::customerSafeSummaryRow($row))
+                ->filter()
+                ->values()
+                ->all();
+        }
+
+        $devices = collect((array) ($inventory['devices'] ?? []))
+            ->filter(fn ($device) => is_array($device))
+            ->map(fn ($device) => self::customerSafeSummaryRow(array_merge(
+                [
+                    'inventory_type' => $device['inventory_type'] ?? null,
+                    'inventory_number' => $device['inventory_number'] ?? null,
+                ],
+                (array) ($device['summary'] ?? []),
+            )))
+            ->filter()
+            ->values()
+            ->all();
+        if ($devices !== []) {
+            return $devices;
+        }
+
+        $legacySummary = self::customerSafeSummaryRow((array) ($inventory['summary'] ?? []));
+
+        return $legacySummary === [] ? [] : [$legacySummary];
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public static function inventoryRows(ErpOrder $order): array
+    {
+        $detailed = self::detailedInventoryRows($order);
+        if ($detailed !== []) {
+            return $detailed;
+        }
+
+        $inventory = self::inventoryDetail($order);
+        $simple = self::aggregateInventoryRows((array) ($inventory['simple_summary'] ?? []));
+        if ($simple !== []) {
+            return $simple;
+        }
+
+        return self::aggregateInventoryRows((array) data_get($inventory, 'rough_summary.lines', []));
+    }
+
+    /** @return array<string, mixed> */
+    public static function roughWeight(ErpOrder $order): array
+    {
+        $lines = self::aggregateInventoryRows(
+            (array) data_get(self::inventoryDetail($order), 'rough_summary.lines', []),
+        );
+        $weights = collect($lines)
+            ->pluck('weight_lbs')
+            ->filter(fn ($weight) => is_numeric($weight));
+
+        $result = ['rows' => $lines];
+        if ($weights->isNotEmpty()) {
+            $result['total_weight_lbs'] = round($weights->sum(fn ($weight) => (float) $weight), 2);
+        }
+
+        return $result;
+    }
+
+    public static function recordedWeightLbs(ErpOrder $order): ?float
+    {
+        if (is_numeric($order->pickup_total_weight_lbs)) {
+            return round((float) $order->pickup_total_weight_lbs, 2);
+        }
+
+        $inventory = self::inventoryDetail($order);
+        foreach (['simple_summary', 'rough_summary.lines'] as $path) {
+            $weights = collect((array) data_get($inventory, $path, []))
+                ->pluck('weight_lbs')
+                ->filter(fn ($weight) => is_numeric($weight));
+            if ($weights->isNotEmpty()) {
+                return round($weights->sum(fn ($weight) => (float) $weight), 2);
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array<int, string> */
+    public static function selectedServices(ErpOrder $order): array
+    {
+        return self::serviceList((array) data_get($order->crm_payload_json, 'manual.services', []));
+    }
+
+    /** @return array<int, string> */
+    public static function selectedSerializationServices(ErpOrder $order): array
+    {
+        return self::serviceList((array) data_get($order->crm_payload_json, 'manual.serialization_services', []));
+    }
+
+    /** @return array<int, array{index: int, name: mixed, url: mixed}> */
+    public static function certificates(ErpOrder $order): array
+    {
+        return collect((array) (self::inventoryDetail($order)['certificates'] ?? []))
+            ->filter(fn ($item) => is_array($item) && (! empty($item['path']) || ! empty($item['url'])))
+            ->values()
+            ->map(fn ($item, $index) => [
+                'index' => $index,
+                'name' => $item['name'] ?? (empty($item['path']) ? null : basename((string) $item['path'])),
+                'url' => $item['url'] ?? null,
+            ])
+            ->all();
+    }
+
+    /** @return array<int, array{name: mixed, url: mixed}> */
+    public static function availableMedia(array $items): array
+    {
+        return collect($items)
+            ->filter(fn ($item) => is_array($item) && ! empty($item['url']))
+            ->map(fn ($item) => [
+                'name' => $item['name'] ?? null,
+                'url' => $item['url'],
+            ])
+            ->values()
+            ->all();
+    }
+
+    /** @return array<string, mixed> */
+    private static function inventoryDetail(ErpOrder $order): array
+    {
+        $payload = (array) ($order->crm_payload_json ?? []);
+
+        return (array) ($payload['inventory_detail'] ?? []);
     }
 
     /** @param  array<string, mixed>  $row */
     private static function customerSafeSummaryRow(array $row): array
     {
         $allow = [
-            'device_type', 'order_id', 'serial_number', 'location', 'part_number', 'model_type',
+            'inventory_type', 'inventory_number', 'device_type', 'order_id', 'serial_number', 'location', 'part_number', 'model_type',
             'processor', 'gpu', 'ram', 'storage', 'os', 'battery_health', 'display', 'touch',
             'cosmetic_condition_grade', 'data_wipe_enabled', 'data_wipe_calendar', 'next_step', 'notes',
+            'hdd_model', 'hdd_serial_number', 'secondary_hdd_model', 'secondary_hdd_serial_number',
+            'quantity', 'weight_lbs',
         ];
 
         return collect($allow)
             ->mapWithKeys(fn ($key) => [$key => $row[$key] ?? null])
+            ->filter(fn ($value) => $value !== null && $value !== '')
             ->all();
     }
 
-    /** @param  array<string, mixed>  $roughWeight */
-    private static function customerSafeRoughWeight(array $roughWeight): array
+    /** @param  array<int, mixed>  $rows */
+    private static function aggregateInventoryRows(array $rows): array
     {
-        return [
-            'total_weight_lbs' => $roughWeight['total_weight_lbs'] ?? $roughWeight['pickup_total_weight_lbs'] ?? null,
-            'rows' => collect((array) ($roughWeight['rows'] ?? []))
-                ->map(fn ($row) => [
-                    'device_type' => $row['device_type'] ?? null,
-                    'quantity' => $row['quantity'] ?? null,
-                    'weight_lbs' => $row['weight_lbs'] ?? null,
-                ])
-                ->values()
-                ->all(),
-        ];
-    }
-
-    /** @param  array<int, mixed>  $items */
-    private static function customerSafeMedia(array $items): array
-    {
-        return collect($items)
-            ->map(fn ($item) => [
-                'name' => is_array($item) ? ($item['name'] ?? null) : null,
-                'url' => is_array($item) ? ($item['url'] ?? null) : null,
-            ])
-            ->filter(fn ($item) => ! empty($item['url']) || ! empty($item['name']))
+        return collect($rows)
+            ->filter(fn ($row) => is_array($row))
+            ->map(fn ($row) => self::customerSafeSummaryRow([
+                'device_type' => $row['device_type'] ?? null,
+                'quantity' => $row['quantity'] ?? $row['count'] ?? null,
+                'weight_lbs' => $row['weight_lbs'] ?? null,
+            ]))
+            ->filter()
             ->values()
             ->all();
     }
 
-    /** @param  array<string, mixed>  $payload */
-    private static function customerSafeCertificates(array $payload): array
+    /** @param  array<int, mixed>  $services */
+    private static function serviceList(array $services): array
     {
-        return collect((array) ($payload['certificates'] ?? []))
-            ->map(fn ($cert) => [
-                'name' => is_array($cert) ? ($cert['name'] ?? 'Certificate') : 'Certificate',
-                'url' => is_array($cert) ? ($cert['url'] ?? null) : null,
-            ])
-            ->filter(fn ($cert) => ! empty($cert['url']))
+        return collect($services)
+            ->map(fn ($service) => trim((string) $service))
+            ->filter()
+            ->unique()
             ->values()
             ->all();
     }

@@ -1,4 +1,4 @@
-import { useEffect, type CSSProperties } from 'react';
+import { useEffect, useMemo, type CSSProperties } from 'react';
 import {
   Activity,
   ArrowUpRight,
@@ -20,18 +20,7 @@ import {
   Scale,
   ShieldCheck,
   Truck,
-  AlertTriangle,
-  Sparkles,
 } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { MagicCard } from '@/src/components/ui/magic-card';
 import { PageHeader, PageLoader } from '@/src/components/ui';
 import { useCompanyPortal } from '@/src/context/CompanyPortalContext';
@@ -63,7 +52,100 @@ function formatWhen(iso?: string | null) {
   return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+const DEVICE_MIX_TONES = [
+  'color-mix(in srgb, var(--accent) 92%, white)',
+  'color-mix(in srgb, var(--accent) 74%, white)',
+  'color-mix(in srgb, var(--accent) 58%, white)',
+  'color-mix(in srgb, var(--accent) 44%, white)',
+  'color-mix(in srgb, var(--accent) 32%, white)',
+  'color-mix(in srgb, var(--accent) 22%, white)',
+];
+
+type DeviceMixRow = {
+  name: string;
+  count: number;
+  percent: number;
+};
+
+function DeviceMixPanel({
+  chartData,
+  totalDevices,
+}: {
+  chartData: DeviceMixRow[];
+  totalDevices: number;
+}) {
+  const leader = chartData[0];
+  const peakCount = leader?.count ?? 1;
+
+  return (
+    <div className="portal-device-console">
+      <div className="portal-device-summary">
+        <div className="portal-device-summary__metric">
+          <p className="portal-eyebrow">Captured devices</p>
+          <p className="portal-device-summary__total">{totalDevices.toLocaleString()}</p>
+          <p className="portal-device-summary__meta">
+            {chartData.length} {chartData.length === 1 ? 'category' : 'categories'} in your inventory
+          </p>
+        </div>
+        {leader ? (
+          <div className="portal-device-leader">
+            <p className="portal-eyebrow">Leading type</p>
+            <p className="portal-device-leader__name">{leader.name}</p>
+            <p className="portal-device-leader__meta">
+              {leader.count.toLocaleString()} units · {leader.percent}% of mix
+            </p>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="portal-device-stack" aria-label="Device mix composition">
+        {chartData.map((row, index) => (
+          <span
+            key={row.name}
+            className="portal-device-stack__segment"
+            style={{
+              flexGrow: row.count,
+              background: DEVICE_MIX_TONES[index % DEVICE_MIX_TONES.length],
+            }}
+            title={`${row.name}: ${row.count.toLocaleString()} (${row.percent}%)`}
+          />
+        ))}
+      </div>
+
+      <ol className="portal-device-rank">
+        {chartData.map((row, index) => (
+          <li key={row.name} className="portal-device-rank__item">
+            <span className="portal-device-rank__index">{String(index + 1).padStart(2, '0')}</span>
+            <div className="portal-device-rank__body">
+              <div className="portal-device-rank__head">
+                <p className="portal-device-rank__name">{row.name}</p>
+                <div className="portal-device-rank__stat">
+                  <strong>{row.count.toLocaleString()}</strong>
+                  <span>{row.percent}%</span>
+                </div>
+              </div>
+              <div className="portal-device-rank__track">
+                <span
+                  className="portal-device-rank__fill"
+                  style={{
+                    width: `${Math.max(6, Math.round((row.count / peakCount) * 100))}%`,
+                    background: DEVICE_MIX_TONES[index % DEVICE_MIX_TONES.length],
+                  }}
+                />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function StatusBadge({ status }: { status?: string }) {
+  if (!String(status ?? '').trim()) {
+    return <span className="text-muted">—</span>;
+  }
+
   const normalized = String(status ?? '').toLowerCase();
   const tone = normalized.includes('complete')
     ? 'portal-status-success'
@@ -74,9 +156,9 @@ function StatusBadge({ status }: { status?: string }) {
         : 'portal-status-neutral';
 
   return (
-    <span className={`portal-status ${tone}`}>
-      <span className="portal-status-dot" />
-      {formatStatus(status || 'Unavailable')}
+    <span className={`portal-dashboard-state ${tone}`}>
+      <span className="portal-dashboard-state__mark" />
+      {formatStatus(status)}
     </span>
   );
 }
@@ -190,6 +272,22 @@ export default function CompanyPortalDashboardPage({
     void refreshDashboard();
   }, [refreshDashboard]);
 
+  const chartData = useMemo<DeviceMixRow[]>(() => {
+    const rows = (dashboard?.device_breakdown ?? [])
+      .map((row) => ({
+        name: String(row.device_type ?? 'Unknown').trim() || 'Unknown',
+        count: Number(row.count ?? 0),
+      }))
+      .filter((row) => row.count > 0)
+      .sort((a, b) => b.count - a.count);
+
+    const total = rows.reduce((sum, row) => sum + row.count, 0);
+    return rows.map((row) => ({
+      ...row,
+      percent: total > 0 ? Math.round((row.count / total) * 100) : 0,
+    }));
+  }, [dashboard?.device_breakdown]);
+
   if (dashboardLoading && !dashboard) {
     return (
       <div className="space-y-6">
@@ -215,12 +313,8 @@ export default function CompanyPortalDashboardPage({
   }
 
   const data = dashboard;
-  const companyName = data?.company?.name ?? user?.company?.name ?? 'Your Company';
+  const companyName = data?.company?.name ?? user?.company?.name ?? '—';
   const metrics = data?.metrics;
-  const chartData = (data?.device_breakdown ?? []).map((row) => ({
-    name: row.device_type,
-    count: row.count,
-  }));
   const totalOrders = metrics?.total_orders ?? 0;
   const activeOrders = metrics?.active_orders ?? 0;
   const completedOrders = metrics?.completed_orders ?? 0;
@@ -244,25 +338,18 @@ export default function CompanyPortalDashboardPage({
       <MagicCard disableEffects className="portal-luxe-panel portal-luxe-hero portal-command-hero">
         <div className="portal-command-hero-grid">
           <div className="portal-command-copy">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="portal-luxe-chip inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em]">
-                <Sparkles size={12} />
-                Private client suite
-              </div>
+            <div className="portal-command-meta">
+              <p className="portal-eyebrow">Client dashboard</p>
               <span className={cn('portal-command-health', toneClasses(data?.overall_status?.tone ?? 'neutral'))}>
-                {data?.overall_status?.tone === 'amber' ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
+                <CheckCircle2 size={12} />
                 {data?.overall_status?.label ?? 'Status unavailable'}
               </span>
             </div>
 
-            <p className="portal-command-kicker">Good to have you back, {data?.user?.name ?? user?.name ?? 'there'}.</p>
-            <h1 className="portal-command-title">
-              Your company,<br />
-              <span>clearly in motion.</span>
-            </h1>
+            <p className="portal-command-kicker">Welcome back, {data?.user?.name ?? user?.name ?? 'there'}.</p>
+            <h1 className="portal-command-title">{companyName} overview</h1>
             <p className="portal-command-description">
-              A live operational portrait of {companyName}—from pickup commitments and processing
-              movement to asset intelligence, evidence, and completion.
+              Track orders, scheduled pickups, inventory records, and available documents from ERP.
             </p>
 
             <div className="portal-command-actions">
@@ -301,7 +388,7 @@ export default function CompanyPortalDashboardPage({
               <div>
                 <span className="portal-client-fact-icon"><Building2 size={14} /></span>
                 <span>Account lead</span>
-                <strong>{data?.company?.project_manager || 'Operations team'}</strong>
+                <strong>{data?.company?.project_manager || '—'}</strong>
               </div>
               <div>
                 <span className="portal-client-fact-icon"><Activity size={14} /></span>
@@ -420,7 +507,7 @@ export default function CompanyPortalDashboardPage({
 
         <KpiCard className="portal-metric-pickups" label="Scheduled Pickups" value={metrics?.scheduled_pickups ?? 0} icon={Truck} detail="Collection windows" tone="amber" />
         <KpiCard className="portal-metric-progress" label="In Progress" value={metrics?.in_progress ?? 0} icon={Layers3} detail="Operational workflow" tone="violet" />
-        <KpiCard className="portal-metric-attention" label="Needs Attention" value={metrics?.needs_attention ?? 0} icon={AlertTriangle} detail="Review recommended" tone="rose" />
+        <KpiCard className="portal-metric-documents" label="Documents Ready" value={metrics?.documents_ready ?? 0} icon={FileCheck} detail="Available ERP files" tone="rose" />
       </section>
 
       <div className="portal-section-intro">
@@ -428,40 +515,43 @@ export default function CompanyPortalDashboardPage({
           <p className="portal-eyebrow">Operations layer</p>
           <h2 className="mt-1 font-display text-2xl font-semibold text-foreground">Live account movement</h2>
         </div>
-        <p className="max-w-md text-sm leading-6 text-muted">The events and collection commitments shaping your active portfolio right now.</p>
       </div>
 
       <div className="portal-operations-grid">
         <MagicCard disableEffects className="portal-luxe-card portal-card-sky portal-activity-panel rounded-[1.5rem] p-6">
-          <SectionHeading eyebrow="Live feed" title="Movement timeline" description="The latest operational events across your account" icon={Activity} />
-          <div className="portal-timeline">
-            {(data?.recent_activity ?? []).length === 0 ? (
-              <EmptyState icon={Activity} title="Your timeline is ready" description="Order events will appear here as soon as work begins moving through the operation." />
-            ) : (
-              data?.recent_activity.slice(0, 6).map((item, index) => (
-                <button
-                  key={`${item.order_id}-${item.updated_at}`}
-                  type="button"
-                  onClick={() => onOpenOrder(Number(item.order_id))}
-                  className="portal-timeline-event"
-                >
-                  <span className="portal-timeline-index">{String(index + 1).padStart(2, '0')}</span>
-                  <span className="portal-timeline-rail"><i /></span>
-                  <div className="flex min-w-0 flex-1 items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-foreground">
-                        {String(item.title || item.source_order_id || `Order #${item.order_id}`)}
-                      </p>
-                      <div className="mt-1"><StatusBadge status={String(item.status ?? '')} /></div>
+          <div className="portal-timeline-sticky-heading">
+            <SectionHeading eyebrow="Live feed" title="Movement timeline" description="The latest operational events across your account" icon={Activity} />
+          </div>
+          <div className="portal-timeline-scroll">
+            <div className="portal-timeline">
+              {(data?.recent_activity ?? []).length === 0 ? (
+                <EmptyState icon={Activity} title="Your timeline is ready" description="Order events will appear here as soon as work begins moving through the operation." />
+              ) : (
+                data?.recent_activity.map((item, index) => (
+                  <button
+                    key={`${item.order_id}-${item.updated_at}`}
+                    type="button"
+                    onClick={() => onOpenOrder(Number(item.order_id))}
+                    className="portal-timeline-event"
+                  >
+                    <span className="portal-timeline-index">{String(index + 1).padStart(2, '0')}</span>
+                    <span className="portal-timeline-rail"><i /></span>
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-foreground">
+                          {String(item.title || item.source_order_id || `Order #${item.order_id}`)}
+                        </p>
+                        <div className="mt-1"><StatusBadge status={String(item.status ?? '')} /></div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2 text-right text-[11px] text-muted">
+                        {formatWhen(String(item.updated_at ?? ''))}
+                        <ArrowUpRight size={13} />
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2 text-right text-[11px] text-muted">
-                      {formatWhen(String(item.updated_at ?? ''))}
-                      <ArrowUpRight size={13} />
-                    </div>
-                  </div>
-                </button>
-              ))
-            )}
+                  </button>
+                ))
+              )}
+            </div>
           </div>
         </MagicCard>
 
@@ -502,7 +592,6 @@ export default function CompanyPortalDashboardPage({
           <p className="portal-eyebrow">Intelligence layer</p>
           <h2 className="mt-1 font-display text-2xl font-semibold text-foreground">Assets, evidence and composition</h2>
         </div>
-        <p className="max-w-md text-sm leading-6 text-muted">Inventory maturity, released documentation, and the shape of captured equipment.</p>
       </div>
 
       <div className="portal-insights-grid">
@@ -558,34 +647,16 @@ export default function CompanyPortalDashboardPage({
 
         <MagicCard disableEffects className="portal-luxe-card portal-card-copper portal-device-panel rounded-[1.5rem] p-6">
           <SectionHeading eyebrow="Composition" title="Device Mix" description="Captured inventory by category" icon={Monitor} />
-          <div className="portal-device-total">
-            <span>Captured devices</span>
-            <strong>{metrics?.total_devices ?? inventoryRows}</strong>
-          </div>
-          <div className="mt-3 h-52">
-            {chartData.length === 0 ? (
+          {chartData.length === 0 ? (
+            <div className="mt-4">
               <EmptyState icon={Monitor} title="Inventory awaiting capture" description="The device composition chart will populate as inventory is serialized." />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.15)" />
-                  <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-18} textAnchor="end" height={56} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip
-                    cursor={{ fill: 'color-mix(in srgb, var(--accent) 5%, transparent)' }}
-                    contentStyle={{
-                      borderRadius: 14,
-                      border: '1px solid var(--divider)',
-                      background: 'var(--bg-card)',
-                      boxShadow: '0 18px 45px var(--card-shadow)',
-                      fontSize: 12,
-                    }}
-                  />
-                  <Bar dataKey="count" fill={t.accent} radius={[8, 8, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
+            </div>
+          ) : (
+            <DeviceMixPanel
+              chartData={chartData}
+              totalDevices={metrics?.total_devices ?? chartData.reduce((sum, row) => sum + row.count, 0)}
+            />
+          )}
         </MagicCard>
       </div>
 

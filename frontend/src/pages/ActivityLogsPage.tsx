@@ -458,7 +458,7 @@ export default function ActivityLogsPage() {
                           </td>
                           <td className="px-3 sm:px-4 py-3">
                             <span className={cn(
-                              'inline-flex items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold border',
+                              'erp-ledger-label inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold',
                               getActionTone(it.action) === 'emerald' && 'bg-emerald/10 text-emerald border-emerald/20',
                               getActionTone(it.action) === 'cyan' && 'bg-cyan/10 text-cyan border-cyan/20',
                               getActionTone(it.action) === 'rose' && 'bg-rose/10 text-rose border-rose/20',
@@ -590,7 +590,7 @@ function ActivityDetailModal({
           <div className="flex items-center gap-2">
             <span className="text-muted">Action:</span>
             <span className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border',
+              'erp-ledger-label inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold',
               getActionTone(log.action) === 'emerald' && 'bg-emerald/10 text-emerald border-emerald/20',
               getActionTone(log.action) === 'cyan' && 'bg-cyan/10 text-cyan border-cyan/20',
               getActionTone(log.action) === 'rose' && 'bg-rose/10 text-rose border-rose/20',
@@ -793,7 +793,7 @@ function ActivityDetailModal({
                     <div className="flex items-center gap-3">
                       <span className="h-2 w-2 rounded-full bg-accent" />
                       <span className="font-display text-base font-semibold text-fg">{section.type}</span>
-                      <span className="inline-flex items-center justify-center h-6 min-w-6 rounded-full bg-accent px-2 text-xs font-semibold text-white">
+                      <span className="erp-compact-counter h-6 min-w-6 px-2 text-xs">
                         {section.count}
                       </span>
                     </div>

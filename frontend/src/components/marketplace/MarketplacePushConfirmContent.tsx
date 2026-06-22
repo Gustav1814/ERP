@@ -26,7 +26,7 @@ export function MarketplacePushConfirmContent({ rows }: { rows: MarketplacePushC
             </span>
             <span>{countLabel}</span>
           </div>
-          <span className="erp-marketplace-push-confirm-list__hint hidden rounded-full px-2.5 py-1 text-[11px] font-semibold text-muted sm:inline-flex">
+          <span className="erp-marketplace-push-confirm-list__hint erp-ledger-label hidden px-2.5 py-1 text-[11px] font-semibold text-muted sm:inline-flex">
             Scroll to review
           </span>
         </div>

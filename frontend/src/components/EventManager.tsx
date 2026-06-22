@@ -67,7 +67,7 @@ function Pill({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide border transition-colors ${
+      className={`erp-ledger-label inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide transition-colors ${
         active
           ? 'bg-accent/20 text-accent border-accent/30'
           : 'bg-subtle text-muted border-divider'
@@ -145,7 +145,7 @@ function Dropdown({
         <Filter size={13} />
         {label}
         {badge ? (
-          <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-white">
+          <span className="erp-compact-counter ml-0.5">
             {badge}
           </span>
         ) : null}
@@ -672,19 +672,19 @@ export function EventManager({
               {filterColors.map((v) => {
                 const c = getColor(v);
                 return (
-                  <span key={v} className="inline-flex items-center gap-1 rounded-full border border-divider bg-card px-2 py-0.5 text-[11px] font-semibold text-fg shadow-sm">
+                  <span key={v} className="erp-filter-token">
                     <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.hex }} />{c.name}
                     <button type="button" onClick={() => setFilterColors((p) => p.filter((x) => x !== v))} className="ml-0.5 text-muted hover:text-rose"><X size={10} /></button>
                   </span>
                 );
               })}
               {filterTags.map((t) => (
-                <span key={t} className="inline-flex items-center gap-1 rounded-full border border-divider bg-card px-2 py-0.5 text-[11px] font-semibold text-fg shadow-sm">
+                <span key={t} className="erp-filter-token">
                   {t}<button type="button" onClick={() => setFilterTags((p) => p.filter((x) => x !== t))} className="ml-0.5 text-muted hover:text-rose"><X size={10} /></button>
                 </span>
               ))}
               {filterCategories.map((c) => (
-                <span key={c} className="inline-flex items-center gap-1 rounded-full border border-divider bg-card px-2 py-0.5 text-[11px] font-semibold text-fg shadow-sm">
+                <span key={c} className="erp-filter-token">
                   {c}<button type="button" onClick={() => setFilterCategories((p) => p.filter((x) => x !== c))} className="ml-0.5 text-muted hover:text-rose"><X size={10} /></button>
                 </span>
               ))}
@@ -767,7 +767,7 @@ export function EventManager({
                     key={t}
                     type="button"
                     onClick={() => toggleTag(t)}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition-all hover:scale-105 ${
+                    className={`erp-ledger-label px-3 py-1 text-[11px] font-semibold transition-all ${
                       sel ? 'border-accent/30 bg-accent/20 text-accent' : 'border-divider bg-subtle text-muted hover:border-accent/30 hover:text-accent'
                     }`}
                   >
@@ -1195,7 +1195,7 @@ function DayView({
                         <div className="flex items-center gap-2">
                           <span className="text-[13px] font-bold text-fg">{ev.title}</span>
                           {ev.category && (
-                            <span className="rounded-full bg-subtle px-2 py-0.5 text-[9px] font-semibold text-muted">
+                            <span className="erp-ledger-label bg-subtle px-2 py-0.5 text-[9px] font-semibold text-muted">
                               {ev.category}
                             </span>
                           )}
