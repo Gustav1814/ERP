@@ -6213,7 +6213,6 @@ export function OrderInventoryDetailPanel({
               photos={pickupPhotos}
               onRemove={(idx) => void removePickupPhotoAt(idx)}
               onDownload={(idx) => void openPickupPhoto(idx, true)}
-              onOpenInNewTab={(idx) => void openPickupPhoto(idx, false)}
               removingIndex={removingPickupPhotoIndex}
               busy={isUploadingPickupPhotos || isSavingPickupDetails}
               allowRemove={canManagePickupPhotos}

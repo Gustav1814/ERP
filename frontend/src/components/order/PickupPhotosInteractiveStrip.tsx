@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Camera, Download, Image as ImageIcon, Mountain, Tent, Trash2 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { fetchWithFallback } from '@/src/lib/api';
+import { ImageLightbox } from '@/src/components/ui/ImageLightbox';
 
 /**
  * Pickup photos are stored on S3 (object key in `path`). When `path` is set, do not use `url` as an image
@@ -40,7 +41,6 @@ type Props = {
   photos: PickupPhotoStripItem[];
   onRemove: (index: number) => void;
   onDownload: (index: number) => void;
-  onOpenInNewTab: (index: number) => void;
   removingIndex: number | null;
   /** Disables strip clicks and action buttons (e.g. while uploading elsewhere). */
   busy?: boolean;
@@ -68,7 +68,6 @@ export function PickupPhotosInteractiveStrip({
   photos,
   onRemove,
   onDownload,
-  onOpenInNewTab,
   removingIndex,
   busy = false,
   allowRemove = true,
@@ -80,6 +79,8 @@ export function PickupPhotosInteractiveStrip({
   const [previewUrls, setPreviewUrls] = useState<Record<number, string>>({});
   const [stripInView, setStripInView] = useState(() => typeof IntersectionObserver === 'undefined');
   const [stripEntered, setStripEntered] = useState(false);
+  const [lightbox, setLightbox] = useState<{ index: number; src: string } | null>(null);
+  const [openingIndex, setOpeningIndex] = useState<number | null>(null);
   const loadingRef = useRef<Set<number>>(new Set());
 
   const photosSig = useMemo(
@@ -151,6 +152,26 @@ export function PickupPhotosInteractiveStrip({
     [orderId, photos, previewLinkPath, onError],
   );
 
+  const openLightbox = useCallback(
+    async (index: number) => {
+      const row = photos[index];
+      if (!row) return;
+
+      let url = tileImageSrc(row, index, previewUrls);
+      if (!url) {
+        setOpeningIndex(index);
+        const fetched = await fetchPreviewUrl(index);
+        setOpeningIndex(null);
+        if (!fetched) return;
+        url = fetched;
+        setPreviewUrls((prev) => (prev[index] === fetched ? prev : { ...prev, [index]: fetched }));
+      }
+
+      setLightbox({ index, src: url });
+    },
+    [photos, previewUrls, fetchPreviewUrl],
+  );
+
   /** Load every tile preview once the strip is visible (bounded concurrency). */
   useEffect(() => {
     if (!stripInView || photos.length === 0) return;
@@ -219,23 +240,17 @@ export function PickupPhotosInteractiveStrip({
               tabIndex={busy || isRemoving ? -1 : 0}
               onClick={() => {
                 if (busy || isRemoving) return;
-                if (index !== activeIndex) {
-                  setActiveIndex(index);
-                } else {
-                  onOpenInNewTab(index);
-                }
+                setActiveIndex(index);
+                void openLightbox(index);
               }}
               onKeyDown={(event) => {
                 if (busy || isRemoving || (event.key !== 'Enter' && event.key !== ' ')) return;
                 event.preventDefault();
-                if (index !== activeIndex) {
-                  setActiveIndex(index);
-                } else {
-                  onOpenInNewTab(index);
-                }
+                setActiveIndex(index);
+                void openLightbox(index);
               }}
               className={cn(
-                'pickup-strip__tile group relative flex min-h-[200px] min-w-0 cursor-pointer flex-col justify-end overflow-hidden border-divider text-left outline-none',
+                'pickup-strip__tile group relative flex min-h-[200px] min-w-0 cursor-zoom-in flex-col justify-end overflow-hidden border-divider text-left outline-none',
                 'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-subtle',
                 index < photos.length - 1 && 'border-r',
                 isActive ? 'pickup-strip__tile--active z-10' : 'z-[1]',
@@ -304,10 +319,15 @@ export function PickupPhotosInteractiveStrip({
                       <button
                         type="button"
                         className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold"
-                        disabled={busy || isRemoving || (!option.path && !String(option.url ?? '').trim())}
-                        onClick={() => onOpenInNewTab(index)}
+                        disabled={
+                          busy ||
+                          isRemoving ||
+                          openingIndex === index ||
+                          (!option.path && !String(option.url ?? '').trim())
+                        }
+                        onClick={() => void openLightbox(index)}
                       >
-                        Open
+                        {openingIndex === index ? 'Opening…' : 'Open'}
                       </button>
                       <button
                         type="button"
@@ -337,6 +357,19 @@ export function PickupPhotosInteractiveStrip({
           );
         })}
       </div>
+
+      <ImageLightbox
+        open={lightbox !== null}
+        src={lightbox?.src ?? ''}
+        alt={lightbox !== null ? photos[lightbox.index]?.name ?? 'Pickup photo' : ''}
+        title={
+          lightbox !== null
+            ? photos[lightbox.index]?.name?.trim() || `Photo ${lightbox.index + 1}`
+            : undefined
+        }
+        onClose={() => setLightbox(null)}
+        onDownload={lightbox !== null ? () => onDownload(lightbox.index) : undefined}
+      />
     </div>
   );
 }

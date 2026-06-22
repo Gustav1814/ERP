@@ -571,6 +571,7 @@ export default function OrdersPage({
 
   useEffect(() => {
     const syncFromHash = () => setSelectedOrderId(parseOrdersDetailIdFromHash(listRoute));
+    syncFromHash();
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, [listRoute]);

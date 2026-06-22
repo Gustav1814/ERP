@@ -118,6 +118,42 @@ const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true'
 /** Session backup when `window.location.hash` is empty after reload (some hosts strip it briefly). */
 const ERP_LAST_HASH_KEY = 'erp_last_app_hash';
 
+function readPersistedAppHash() {
+  if (typeof window === 'undefined') return null;
+  const fromSession = normalizeStoredHash(sessionStorage.getItem(ERP_LAST_HASH_KEY));
+  if (fromSession) return fromSession;
+  return normalizeStoredHash(localStorage.getItem(ERP_LAST_HASH_KEY));
+}
+
+function readPersistedAppRoute() {
+  const restored = readPersistedAppHash();
+  if (!restored) return null;
+  const route = restored.replace(/^#\/?/, '').trim().toLowerCase();
+  return route && route !== LOGIN_ROUTE ? route : null;
+}
+
+function persistAppHash(rawHash) {
+  if (typeof window === 'undefined') return;
+  const normalized = normalizeStoredHash(rawHash);
+  if (!normalized) return;
+  const route = normalized.replace(/^#\/?/, '').trim().toLowerCase();
+  if (!route || route === LOGIN_ROUTE) return;
+  sessionStorage.setItem(ERP_LAST_HASH_KEY, normalized);
+  localStorage.setItem(ERP_LAST_HASH_KEY, normalized);
+}
+
+/** Restore last in-app route before React paints (avoids flash to dashboard on F5). */
+function bootstrapAppHashFromStorage() {
+  if (typeof window === 'undefined') return;
+  const current = normalizeStoredHash(window.location.hash);
+  if (current) return;
+  const route = readPersistedAppRoute();
+  if (!route) return;
+  window.location.replace(`#/${route}`);
+}
+
+bootstrapAppHashFromStorage();
+
 function withMarketplaceReturnsBadges(items, returnsTodayCount) {
   const count = Math.max(0, Number(returnsTodayCount) || 0);
   if (count <= 0) return items;
@@ -291,6 +327,7 @@ function getActiveNavFromHash() {
 function navigateToRoute(route) {
   if (typeof window === 'undefined') return;
   const next = route.startsWith('#') ? route : `#/${route}`;
+  persistAppHash(next);
   if (window.location.hash !== next) {
     window.location.hash = next;
   }
@@ -558,6 +595,7 @@ export default function App() {
     return normalizeAccentId(window.localStorage.getItem(THEME_ACCENT_KEY));
   });
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [authCheckComplete, setAuthCheckComplete] = useState(false);
   const [marketplaceReturnsTodayCount, setMarketplaceReturnsTodayCount] = useState(0);
   const { guardNavigation } = useUnsavedChanges();
   const setAccentId = (next) => {
@@ -617,19 +655,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated) return undefined;
     const persistHash = () => {
       const route = getHashRoute();
       if (!route || route === LOGIN_ROUTE) return;
-      const h = window.location.hash;
-      if (h && h.length > 1) {
-        sessionStorage.setItem(ERP_LAST_HASH_KEY, h);
-      }
+      persistAppHash(window.location.hash);
     };
     persistHash();
     window.addEventListener('hashchange', persistHash);
     return () => window.removeEventListener('hashchange', persistHash);
-  }, [isAuthenticated]);
+  }, []);
 
   // Listen for mobile sidebar close event
   useEffect(() => {
@@ -651,22 +685,30 @@ export default function App() {
     }
     const route = getHashRoute();
     if (!route) {
-      const restored = normalizeStoredHash(sessionStorage.getItem(ERP_LAST_HASH_KEY));
-      if (restored) {
-        window.location.hash = restored;
+      const restoredRoute = readPersistedAppRoute();
+      if (restoredRoute) {
+        navigateToRoute(restoredRoute);
+        setHashRoute(restoredRoute);
         return;
       }
       navigateToRoute(DEFAULT_NAV);
       return;
     }
     if (route === LOGIN_ROUTE) {
-      navigateToRoute(DEFAULT_NAV);
+      const restoredRoute = readPersistedAppRoute();
+      const nextRoute = restoredRoute ?? DEFAULT_NAV;
+      navigateToRoute(nextRoute);
+      setHashRoute(nextRoute);
       return;
     }
   }, [isAuthenticated]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setAuthCheckComplete(false);
+      return;
+    }
+    setAuthCheckComplete(false);
     const hydrate = async () => {
       try {
         const json = await fetchJson('/api/v1/auth/me');
@@ -689,6 +731,8 @@ export default function App() {
         setIsAuthenticated(false);
         setUserEmail('');
         setAuthMe(null);
+      } finally {
+        setAuthCheckComplete(true);
       }
     };
     void hydrate();
@@ -807,7 +851,7 @@ export default function App() {
     }
     void registerBrowserFcmToken();
     const rawRoute = typeof window !== 'undefined' ? getHashRoute() : '';
-    let routeAfter = rawRoute && rawRoute !== LOGIN_ROUTE ? rawRoute : DEFAULT_NAV;
+    let routeAfter = rawRoute && rawRoute !== LOGIN_ROUTE ? rawRoute : (readPersistedAppRoute() ?? DEFAULT_NAV);
     const serNorm = normalizeLegacySerializationRoute(routeAfter);
     if (serNorm) routeAfter = serNorm;
     navigateToRoute(routeAfter);
@@ -832,7 +876,11 @@ export default function App() {
     }, 'logout');
   };
 
-  const userPermissions = authMe?.permissions ?? [];
+  const userPermissions = useMemo(() => {
+    const live = authMe?.permissions;
+    if (Array.isArray(live) && live.length > 0) return live;
+    return readStoredPermissions();
+  }, [authMe]);
 
   const visibleNavItems = useMemo(() => {
     const filtered = navItems.filter((i) => {
@@ -921,7 +969,7 @@ export default function App() {
   }, [isAuthenticated, userPermissions]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !authCheckComplete) return;
     const route = hashRoute;
     const fallback = defaultRouteForUser(visibleNavItems);
 
@@ -959,7 +1007,7 @@ export default function App() {
       navigateToRoute(fallback);
       setHashRoute(fallback);
     }
-  }, [isAuthenticated, hashRoute, userPermissions, visibleNavItems]);
+  }, [isAuthenticated, authCheckComplete, hashRoute, userPermissions, visibleNavItems]);
 
   useEffect(() => {
     const handler = () => {

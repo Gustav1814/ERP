@@ -280,7 +280,6 @@ export function SummaryRowPicturesModal({
             previewLinkPath={previewLinkPath}
             onRemove={removePhotoAt}
             onDownload={(index) => void openPhotoLink(index, true)}
-            onOpenInNewTab={(index) => void openPhotoLink(index, false)}
             removingIndex={removingIndex}
             busy={uploading}
             allowRemove={canEdit}
