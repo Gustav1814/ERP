@@ -1,3 +1,20 @@
+export function isSerializationTableSaveMessage(message: string): boolean {
+  const normalized = String(message ?? '').trim().toLowerCase();
+  if (!normalized) return false;
+
+  return (
+    normalized.includes('duplicate serial number') ||
+    normalized.includes('duplicate order id') ||
+    normalized.includes('each line must be unique') ||
+    normalized.startsWith('inventory number must be greater than 0') ||
+    normalized.startsWith('each summary row needs') ||
+    normalized.startsWith('count must be a whole number') ||
+    normalized.startsWith('enter a total weight') ||
+    normalized.startsWith('add at least one summary table row') ||
+    normalized.startsWith('unable to save summary table')
+  );
+}
+
 export function serialNumberDuplicateKey(serial: string): string {
   return String(serial ?? '').trim().toLowerCase();
 }

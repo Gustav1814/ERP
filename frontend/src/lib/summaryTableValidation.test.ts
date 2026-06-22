@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { duplicateSerialNumbersInSummaries } from './summaryTableValidation';
+import {
+  duplicateSerialNumbersInSummaries,
+  isSerializationTableSaveMessage,
+} from './summaryTableValidation';
 
 describe('summaryTableValidation', () => {
   it('detects duplicate serial numbers case-insensitively', () => {
@@ -18,5 +21,12 @@ describe('summaryTableValidation', () => {
       },
     ]);
     expect(duplicates).toEqual([]);
+  });
+
+  it('classifies serialization table save validation messages', () => {
+    expect(
+      isSerializationTableSaveMessage('Duplicate serial number(s), each line must be unique: 4R6CDV2'),
+    ).toBe(true);
+    expect(isSerializationTableSaveMessage('Unable to upload certificates.')).toBe(false);
   });
 });

@@ -484,6 +484,14 @@ class CompanyLookupController extends Controller
     public function update(Request $request, Company $company)
     {
         $user = $request->user();
+        $contactEditorOnly = $user
+            && ! $user->can('companies.edit')
+            && $user->can('orders.detail.contact.edit');
+
+        if ($contactEditorOnly) {
+            return $this->updateContactOnly($request, $company);
+        }
+
         $pickupAddressEditorOnly = $user
             && ! $user->can('companies.edit')
             && $user->can('orders.detail.pickup.edit');
@@ -603,6 +611,60 @@ class CompanyLookupController extends Controller
             ],
             $request,
         );
+
+        $contextOrderId = (int) ($data['activity_context_order_id'] ?? 0);
+        if ($contextOrderId > 0) {
+            $contextOrder = ErpOrder::query()
+                ->where('id', $contextOrderId)
+                ->where('company_id', $company->id)
+                ->first();
+            if ($contextOrder) {
+                OrderSectionActivityLogger::logContactFromOrderContext(
+                    $contextOrder,
+                    OrderSectionActivityLogger::contactSnapshot($before),
+                    OrderSectionActivityLogger::contactSnapshot([
+                        'primary_contact_name' => (string) ($freshCompany->primary_contact_name ?? ''),
+                        'primary_email' => (string) ($freshCompany->primary_email ?? ''),
+                        'primary_phone' => (string) ($freshCompany->primary_phone ?? ''),
+                    ]),
+                    $request,
+                    $request->user()?->id,
+                );
+            }
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $freshCompany,
+        ]);
+    }
+
+    private function updateContactOnly(Request $request, Company $company)
+    {
+        $before = [
+            'primary_contact_name' => (string) ($company->primary_contact_name ?? ''),
+            'primary_email' => (string) ($company->primary_email ?? ''),
+            'primary_phone' => (string) ($company->primary_phone ?? ''),
+        ];
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'primary_contact_name' => ['nullable', 'string', 'max:150'],
+            'primary_email' => ['nullable', 'email', 'max:150'],
+            'primary_phone' => ['nullable', 'string', 'max:50'],
+            'activity_context_order_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $company->forceFill([
+            'name' => $data['name'],
+            'primary_contact_name' => $data['primary_contact_name'] ?? null,
+            'primary_email' => $data['primary_email'] ?? null,
+            'primary_phone' => $data['primary_phone'] ?? null,
+        ])->save();
+
+        $this->syncPrimaryUser($company->fresh() ?? $company);
+
+        $freshCompany = $company->fresh(['addresses', 'orders', 'users']);
 
         $contextOrderId = (int) ($data['activity_context_order_id'] ?? 0);
         if ($contextOrderId > 0) {
