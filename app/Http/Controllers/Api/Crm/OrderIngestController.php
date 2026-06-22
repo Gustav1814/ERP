@@ -22,6 +22,7 @@ use App\Services\Crm\OrderRelationalPayloadService;
 use App\Services\Crm\OrderSummaryPhotoService;
 use App\Services\Crm\PickupBySyncService;
 use App\Services\Crm\SummarySerialNumberValidator;
+use App\Services\Notifications\NotificationSlaScanner;
 use App\Support\MarketplaceListedType;
 use App\Support\MarketplaceListingStatus;
 use App\Support\MarketplaceServiceExclusion;
@@ -64,6 +65,7 @@ class OrderIngestController extends Controller
         private readonly OrderSummaryPhotoService $summaryPhotoService,
         private readonly CompanyAccountManagerSyncService $accountManagerSync,
         private readonly ErpOrderStatusService $orderStatusService,
+        private readonly NotificationSlaScanner $notificationScanner,
     ) {}
 
     public function store(IngestOrderRequest $request)
@@ -1064,7 +1066,8 @@ class OrderIngestController extends Controller
             }
         }
         $summaryRowMergePreserved = [];
-        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockRoughSummary, $lockSummaryTable, $unlockRoughSummary, $unlockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin, &$summaryRowMergePreserved) {
+        $notifySortingComplete = false;
+        DB::transaction(function () use ($request, $order, $data, $incomingInventoryDetail, $shouldSyncAccountManager, $recordServicesSelectionUpdate, $lockServicesSelection, $existingServicesSelectionLocked, $completeSerialization, $roughCompleteSerialization, $lockRoughSummary, $lockSummaryTable, $unlockRoughSummary, $unlockSummaryTable, $actingUser, $pickupBySync, $isSuperAdmin, &$summaryRowMergePreserved, &$notifySortingComplete) {
             if ($completeSerialization) {
                 $data['current_statuses'] = array_merge(
                     is_array($data['current_statuses'] ?? null) ? (array) $data['current_statuses'] : [],
@@ -1399,6 +1402,15 @@ class OrderIngestController extends Controller
                 || json_encode($oldFlatNormalized) !== json_encode($nextStatuses)
             );
 
+            if (
+                $statusPayloadChanged
+                && $nextSerialization === ErpOrderStatus::SerializationCompleted->value
+                && $prevSerialization !== ErpOrderStatus::SerializationCompleted->value
+                && $this->orderStatusService->requiresItadSerializationWorkflow($serializationServices)
+            ) {
+                $notifySortingComplete = true;
+            }
+
             $serializationPendingAt = $order->serialization_pending_at;
             $pickedUpAt = $order->picked_up_at;
             $resolvedPickupDate = array_key_exists('pickup_date', $data)
@@ -1634,6 +1646,13 @@ class OrderIngestController extends Controller
                 }
             }
         });
+
+        if ($notifySortingComplete) {
+            $freshOrder = $order->fresh();
+            if ($freshOrder) {
+                $this->notificationScanner->notifySortingComplete($freshOrder);
+            }
+        }
 
         return response()->json([
             'status' => 'ok',

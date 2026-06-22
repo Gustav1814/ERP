@@ -8,6 +8,7 @@ use App\Models\Crm\CompanyUser;
 use App\Models\Crm\ErpOrder;
 use App\Models\Crm\ErpOrderIdempotency;
 use App\Services\Crm\OrderRelationalSyncService;
+use App\Services\Notifications\NotificationSlaScanner;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -16,6 +17,7 @@ class CrmOrderIngestService
 {
     public function __construct(
         private readonly ErpOrderStatusService $orderStatusService,
+        private readonly NotificationSlaScanner $notificationScanner,
     ) {
     }
 
@@ -31,7 +33,8 @@ class CrmOrderIngestService
         $payload = $this->enrichPayloadWithCrmAddress($payload);
         $payload = $this->stripCrmInventorySummariesFromPayload($payload);
 
-        $response = DB::transaction(function () use ($payload) {
+        $wasNewOrder = false;
+        $response = DB::transaction(function () use ($payload, &$wasNewOrder) {
             $mode = data_get($payload, 'company_binding.mode', 'new');
 
             [$company, $companyMode] = $this->resolveCompany($payload, $mode);
@@ -83,6 +86,8 @@ class CrmOrderIngestService
                 ]
             );
 
+            $wasNewOrder = $order->wasRecentlyCreated;
+
             $order->setAttribute('statuses', $ingestStatuses);
             $order->setAttribute('current_statuses', $ingestCurrentStatuses);
             $order->setAttribute('attachments_json', data_get($payload, 'order.attachments', []));
@@ -100,6 +105,13 @@ class CrmOrderIngestService
                 'duplicated' => false,
             ];
         });
+
+        if ($wasNewOrder && ! empty($response['erp_order_id'])) {
+            $createdOrder = ErpOrder::query()->find((int) $response['erp_order_id']);
+            if ($createdOrder) {
+                $this->notificationScanner->notifyNewPickup($createdOrder);
+            }
+        }
 
         if ($idempotencyKey) {
             ErpOrderIdempotency::query()->create([

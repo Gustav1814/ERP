@@ -3,12 +3,17 @@
 namespace App\Services\Crm;
 
 use App\Models\Crm\ErpOrder;
+use App\Services\Notifications\NotificationSlaScanner;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class ReturnsTrackingSyncService
 {
+    public function __construct(
+        private readonly NotificationSlaScanner $notificationScanner,
+    ) {}
+
     /**
      * Mark serialization (summary) rows as returned for an HB order id from hb_im Returns tracking.
      *
@@ -51,6 +56,10 @@ class ReturnsTrackingSyncService
                     'updated_at' => $now,
                 ]);
 
+            if ($returnedFlag > 0 && $updated > 0) {
+                $this->notificationScanner->notifyReturnAdded($orderId);
+            }
+
             return [
                 'status' => 'updated',
                 'updated_rows' => (int) $updated,
@@ -89,6 +98,10 @@ class ReturnsTrackingSyncService
             'created_at' => $now,
             'updated_at' => $now,
         ]);
+
+        if ($returnedFlag > 0) {
+            $this->notificationScanner->notifyReturnAdded($orderId);
+        }
 
         return [
             'status' => 'created',

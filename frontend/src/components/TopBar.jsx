@@ -1,5 +1,6 @@
 import { LogOut } from 'lucide-react';
 import { AnimatedThemeToggler } from './ui/animated-theme-toggler';
+import NotificationBell from './NotificationBell';
 
 export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }) {
   const profileName = userEmail?.split('@')[0]?.trim() || 'Admin';
@@ -25,6 +26,8 @@ export default function TopBar({ darkMode, setDarkMode, t, userEmail, onLogout }
           textSecondary={t.textSecondary}
         />
 
+
+        <NotificationBell t={t} />
 
         {/* Profile */}
         <div
