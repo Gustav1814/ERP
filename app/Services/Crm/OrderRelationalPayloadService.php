@@ -3,6 +3,7 @@
 namespace App\Services\Crm;
 
 use App\Models\Crm\ErpOrder;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -283,6 +284,7 @@ class OrderRelationalPayloadService
             'battery_test_result' => $row->battery_test_result ?? '',
             'webcam_test_result' => $row->webcam_test_result ?? '',
             'next_step' => $row->next_step ?? '',
+            'created_at' => self::timestampString($row->created_at ?? null),
             'pk_status' => $row->pk_status ?? '',
             'pk_date' => $row->pk_date ?? '',
             'asin' => $row->asin ?? '',
@@ -488,5 +490,18 @@ class OrderRelationalPayloadService
             ->filter()
             ->values()
             ->all();
+    }
+
+    private static function timestampString(mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return '';
+        }
+
+        try {
+            return Carbon::parse($value)->toIso8601String();
+        } catch (\Throwable) {
+            return trim((string) $value);
+        }
     }
 }

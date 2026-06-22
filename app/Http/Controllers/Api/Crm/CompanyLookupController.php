@@ -11,6 +11,7 @@ use App\Services\ActivityLogger;
 use App\Services\Crm\OrderSectionActivityLogger;
 use App\Services\Crm\CompanyAccountManagerSyncService;
 use App\Services\Crm\OrderRelationalPayloadService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -447,6 +448,7 @@ class CompanyLookupController extends Controller
             'battery_test_result' => $row->battery_test_result ?? '',
             'webcam_test_result' => $row->webcam_test_result ?? '',
             'next_step' => $row->next_step ?? '',
+            'created_at' => self::timestampString($row->created_at ?? null),
             'notes' => $row->notes ?? '',
             'marketplace_pushed_at' => $row->marketplace_pushed_at ?? '',
             'marketplace_pushed_by' => $row->marketplace_pushed_by ?? '',
@@ -936,6 +938,19 @@ class CompanyLookupController extends Controller
                 ->values()
                 ->all();
             $user->pickupAddresses()->sync($pickupIds);
+        }
+    }
+
+    private static function timestampString(mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return '';
+        }
+
+        try {
+            return Carbon::parse($value)->toIso8601String();
+        } catch (\Throwable) {
+            return trim((string) $value);
         }
     }
 }

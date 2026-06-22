@@ -76,6 +76,7 @@ import {
   normalizeInhouseStatusForSelect,
 } from '@/src/lib/inhouseServiceStatus';
 import {
+  formatSummaryCreatedAt,
   loadVisibleSummaryColumns,
   nextSummarySortStack,
   saveVisibleSummaryColumns,
@@ -1144,6 +1145,7 @@ export function OrderInventoryDetailPanel({
   const inventoryDetail = (payload.inventory_detail ?? {}) as Record<string, any>;
   const manual = (payload.manual ?? {}) as Record<string, any>;
   type SummaryFormState = {
+    created_at: string;
     order_id: string;
     location: string;
     part_number: string;
@@ -1314,6 +1316,7 @@ export function OrderInventoryDetailPanel({
   };
 
   const makeSummaryState = (summary: Record<string, any> = {}, fallbackOrderId = '', fallbackType = ''): SummaryFormState => ({
+    created_at: String(summary.created_at ?? '').trim(),
     order_id: String((summary.order_id ?? fallbackOrderId)).trim(),
     location: String(summary.location ?? '').trim(),
     part_number: String(summary.part_number ?? '').trim(),
@@ -1945,6 +1948,7 @@ export function OrderInventoryDetailPanel({
   };
 
   const csvImportRowToSummaryState = (row: SummaryCsvImportRow): SummaryFormState => ({
+    created_at: '',
     order_id: row.order_id,
     location: row.location,
     part_number: row.part_number,
@@ -7876,6 +7880,15 @@ export function OrderInventoryDetailPanel({
                     </>
                   ) : null}
                   {!isMarketplaceView && !summaryLockedForEdit ? <Th>{' '}</Th> : null}
+                  {isSummaryColumnVisible('created_at') ? (
+                    <SortableSummaryTh
+                      columnId="created_at"
+                      label="Created at"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
+                    />
+                  ) : null}
                   {isSummaryColumnVisible('type') ? (
                     <SortableSummaryTh
                       columnId="type"
@@ -8387,6 +8400,11 @@ export function OrderInventoryDetailPanel({
                           <PencilLine size={14} aria-hidden />
                         </button>
                       </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('created_at') ? (
+                        <Td className="whitespace-nowrap text-[12px]">
+                          {formatSummaryCreatedAt(s.created_at)}
+                        </Td>
                       ) : null}
                       {isSummaryColumnVisible('type') ? (
                         <Td className={isMarketplaceView ? 'erp-mkt-col-type' : undefined}>
@@ -9153,6 +9171,10 @@ export function OrderInventoryDetailPanel({
                   />
                 </>
               )}
+              <SummaryRowReadOnlyField
+                label="Created at"
+                value={formatSummaryCreatedAt(summaryRowModalDraft.created_at)}
+              />
               <SummaryRowReadOnlyField
                 label="Type"
                 value={

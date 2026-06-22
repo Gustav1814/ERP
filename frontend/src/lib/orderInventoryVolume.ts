@@ -85,8 +85,44 @@ type LooseDevice = {
   summaries?: unknown[];
 };
 
+/** Rough estimate count: leading quantity (e.g. "35", "1 box"). */
+function roughCountMultiplier(value: string): number | null {
+  const match = /^(\d{1,5})/.exec(String(value ?? '').trim());
+  if (!match) return null;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function computeVolumeLbsFromRoughSummary(
+  roughSummary: Record<string, unknown> | null | undefined,
+  weightByLowerName: Map<string, number>,
+): number {
+  if (!roughSummary || typeof roughSummary !== 'object') return 0;
+  const lines = Array.isArray(roughSummary.lines) ? roughSummary.lines : [];
+  if (lines.length === 0) return 0;
+
+  let total = 0;
+  for (const line of lines) {
+    if (!line || typeof line !== 'object') continue;
+    const rec = line as Record<string, unknown>;
+    const weightMode = String(rec.weight_mode ?? '').trim().toLowerCase();
+    if (weightMode === 'manual') {
+      const w = Number.parseFloat(String(rec.weight_lbs ?? ''));
+      if (Number.isFinite(w) && w > 0) total += w;
+      continue;
+    }
+    const c = roughCountMultiplier(String(rec.count ?? ''));
+    if (c === null || c <= 0) continue;
+    const key = String(rec.device_type ?? '').trim().toLowerCase();
+    if (!key) continue;
+    total += c * (weightByLowerName.get(key) ?? 0);
+  }
+
+  return Math.round(total * 100) / 100;
+}
+
 /**
- * Volume (lbs) from saved inventory_detail — counts × configured type weights.
+ * Volume (lbs) from saved inventory_detail — simple/rough totals, or counts × type weights.
  */
 export function computeVolumeLbsFromInventoryDetail(
   inventoryDetail: Record<string, unknown> | null | undefined,
@@ -107,6 +143,14 @@ export function computeVolumeLbsFromInventoryDetail(
       simpleTotal += w;
     }
     return Math.round(simpleTotal * 100) / 100;
+  }
+
+  const roughTotal = computeVolumeLbsFromRoughSummary(
+    (inventoryDetail as { rough_summary?: Record<string, unknown> }).rough_summary,
+    weightByLowerName,
+  );
+  if (roughTotal > 0) {
+    return roughTotal;
   }
 
   const rowVolume = (typeRaw: string, count: number) => {

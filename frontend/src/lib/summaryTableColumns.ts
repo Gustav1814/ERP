@@ -1,4 +1,5 @@
 export type SummaryColumnId =
+  | 'created_at'
   | 'type'
   | 'order_id'
   | 'location'
@@ -43,6 +44,7 @@ export type SummarySortEntry = {
 export type SummaryRowSortSource = {
   inventoryType: string;
   summary: {
+    created_at: string;
     order_id: string;
     location: string;
     part_number: string;
@@ -82,6 +84,7 @@ export const SUMMARY_TABLE_COLUMNS: {
   label: string;
   defaultVisible: boolean;
 }[] = [
+  { id: 'created_at', label: 'Created at', defaultVisible: true },
   { id: 'type', label: 'Type', defaultVisible: true },
   { id: 'order_id', label: 'Order ID', defaultVisible: true },
   { id: 'location', label: 'Location', defaultVisible: true },
@@ -184,9 +187,26 @@ export function sortSummariesBySubOrderId<T extends { order_id: string }>(summar
   return [...summaries].sort((left, right) => compareSummaryOrderIds(left.order_id, right.order_id));
 }
 
+export function formatSummaryCreatedAt(value: string): string {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return '—';
+  const normalized = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T');
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return trimmed;
+  return d.toLocaleString('en-US', {
+    month: '2-digit',
+    day: '2-digit',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export function summaryCellSortValue(row: SummaryRowSortSource, columnId: SummaryColumnId): string {
   const s = row.summary;
   switch (columnId) {
+    case 'created_at':
+      return sortableText(s.created_at);
     case 'type':
       return sortableText(row.inventoryType || s.device_type);
     case 'order_id':

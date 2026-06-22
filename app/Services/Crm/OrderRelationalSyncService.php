@@ -120,7 +120,7 @@ class OrderRelationalSyncService
      * Row-level flags updated outside the serialization editor (e.g. returns / pulled) must
      * survive the replace-for-order sync when another user saves the summary table.
      *
-     * @return array<string, array{pulled?: bool, returned?: bool, returned_date?: ?string}>
+     * @return array<string, array{pulled?: bool, returned?: bool, returned_date?: ?string, created_at?: ?string}>
      */
     private static function capturePreservedSummaryRowFields(int $erpOrderId): array
     {
@@ -128,7 +128,7 @@ class OrderRelationalSyncService
             return [];
         }
 
-        $columns = ['order_id'];
+        $columns = ['order_id', 'created_at'];
         $hasPulled = Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled');
         $hasReturned = Schema::hasColumn('erp_order_inventory_summary_rows', 'returned');
         if ($hasPulled) {
@@ -152,6 +152,10 @@ class OrderRelationalSyncService
             if ($hasReturned) {
                 $preserved['returned'] = self::bool($row->returned ?? false);
                 $preserved['returned_date'] = self::nullableString($row->returned_date ?? null);
+            }
+            $createdAt = self::nullableString($row->created_at ?? null);
+            if ($createdAt !== null) {
+                $preserved['created_at'] = $createdAt;
             }
             $out[$key] = $preserved;
         }
@@ -405,7 +409,7 @@ class OrderRelationalSyncService
                 'marketplace_listing_status' => self::nullableString($summary['marketplace_listing_status'] ?? null),
                 'marketplace_listed_type' => self::nullableString($summary['marketplace_listed_type'] ?? null),
                 'marketplace_listed_at' => self::timestamp($summary['marketplace_listed_at'] ?? null),
-                'created_at' => $now,
+                'created_at' => self::timestamp($preserved['created_at'] ?? null) ?? $now,
                 'updated_at' => $now,
             ], array_merge(
                 Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
