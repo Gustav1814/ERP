@@ -42,7 +42,7 @@ class EnableCompanyPortalUser extends Command
 
         $this->info("Portal enabled for {$user->name} <{$email}> (company #{$user->company_id}).");
         $this->line("Password: {$password}");
-        $this->line('Portal URL: /portal/login');
+        $this->line('Portal URL: /client-portal/login');
 
         return self::SUCCESS;
     }

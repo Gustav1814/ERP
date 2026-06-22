@@ -81,9 +81,25 @@ export default defineConfig(({mode}) => {
   const env = loadEnv(mode, path.resolve(__dirname, '..'), '');
   const buildBase = String(env.VITE_ERP_BUILD_BASE ?? '/build/').trim();
   const normalizedBuildBase = buildBase.endsWith('/') ? buildBase : `${buildBase}/`;
+  const portalDevPrefix = `${normalizedBuildBase.replace(/\/$/, '')}/client-portal`;
+
+  const portalDevSpaPlugin = {
+    name: 'portal-dev-spa-fallback',
+    configureServer(server: { middlewares: { use: (fn: (req: { url?: string }, res: unknown, next: () => void) => void) => void } }) {
+      server.middlewares.use((req, _res, next) => {
+        const raw = req.url?.split('?')[0] ?? '';
+        if (raw === portalDevPrefix || raw.startsWith(`${portalDevPrefix}/`)) {
+          const query = req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+          req.url = `${normalizedBuildBase}portal.html${query}`;
+        }
+        next();
+      });
+    },
+  };
+
   return {
     base: normalizedBuildBase,
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), portalDevSpaPlugin],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },

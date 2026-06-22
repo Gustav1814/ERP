@@ -202,7 +202,7 @@ export default function CompanyPortalSettingsSection() {
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             Refresh
           </button>
-          <a href="/portal/login" target="_blank" rel="noopener noreferrer" className="btn-secondary inline-flex items-center gap-2 text-sm">
+          <a href={portalUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary inline-flex items-center gap-2 text-sm">
             <ExternalLink size={14} />
             Open portal
           </a>

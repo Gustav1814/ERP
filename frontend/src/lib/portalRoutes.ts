@@ -1,13 +1,23 @@
-export const PORTAL_BASE_PATH = '/portal';
+export const PORTAL_BASE_PATH = '/client-portal';
 export const PORTAL_LOGIN_ROUTE = 'login';
+
+/** True when the browser pathname is under the standalone portal app (`/client-portal` or `…/client-portal/…`). */
+export function isPortalPathname(pathname?: string): boolean {
+  if (typeof window === 'undefined' && pathname == null) return false;
+  const current = (pathname ?? window.location.pathname).replace(/\/+$/, '') || '/';
+  const base = PORTAL_BASE_PATH.replace(/\/+$/, '') || '/client-portal';
+  const normalizedBase = base.startsWith('/') ? base : `/${base}`;
+  return current === normalizedBase || current.startsWith(`${normalizedBase}/`);
+}
 
 export function getPortalRouteFromPathname(pathname?: string): string {
   if (typeof window === 'undefined' && pathname == null) return '';
   const current = (pathname ?? window.location.pathname).replace(/\/+$/, '') || '/';
-  const base = PORTAL_BASE_PATH.replace(/\/+$/, '');
-  if (current === base) return '';
-  if (current.startsWith(`${base}/`)) {
-    return current.slice(base.length + 1).toLowerCase();
+  const base = PORTAL_BASE_PATH.replace(/\/+$/, '') || '/client-portal';
+  const normalizedBase = base.startsWith('/') ? base : `/${base}`;
+  if (current === normalizedBase) return '';
+  if (current.startsWith(`${normalizedBase}/`)) {
+    return current.slice(normalizedBase.length + 1).toLowerCase();
   }
   return '';
 }
@@ -50,6 +60,11 @@ export function legacyPortalHashToPath(hashRoute: string): string | null {
   return portalPathForRoute(segment);
 }
 
+/** ERP staff login lives at `#/login` only — never treat it as a legacy portal hash. */
+export function isErpAdminLoginHash(hashRoute: string): boolean {
+  return hashRoute === 'login' || hashRoute === 'change-password';
+}
+
 export function isPortalLoginRoute(route: string): boolean {
-  return route === PORTAL_LOGIN_ROUTE || route === 'portal/login';
+  return route === PORTAL_LOGIN_ROUTE || route === 'client-portal/login';
 }

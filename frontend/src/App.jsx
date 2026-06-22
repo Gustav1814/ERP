@@ -26,8 +26,10 @@ import {
   ChevronRight,
   Clock,
   FileCheck,
+  Layers3,
   RefreshCw,
   Shield,
+  Truck,
   Zap,
 } from 'lucide-react';
 
@@ -63,10 +65,12 @@ import DynamicReportingPage from './pages/DynamicReportingPage';
 import BarcodePrinterPage from './pages/BarcodePrinterPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 import { clearBrowserFcmToken, registerBrowserFcmToken } from './lib/firebaseMessaging';
-import { legacyPortalHashToPath } from './lib/portalRoutes';
+import { isErpAdminLoginHash } from './lib/portalRoutes';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
-import { compareOrdersNewestFirst } from '@/src/lib/sortByRecency';
-import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS } from './lib/queueNav';
+import { compareOrdersNewestFirst, sortOrdersByPickupDate, sortOrdersNewestFirst } from '@/src/lib/sortByRecency';
+import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS, serializationHashPrefixForStage } from './lib/queueNav';
+import { orderIsInScheduledQueue } from './lib/scheduledOrders';
+import { dateKeyLocal, pickupDateKey, startOfDay } from './lib/dockWorkflowMetrics';
 import {
   buildInboundAssetProcessingSidebarNav,
   firstInboundQueueNavId,
@@ -85,7 +89,7 @@ import {
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 import { useUnsavedChanges } from './context/UnsavedChangesContext';
-import { canViewPage, ERP_NAV_PERMISSIONS, MARKETPLACE_VIEW_PERMISSION, readStoredPermissions } from './lib/erpPermissions';
+import { canViewPage, ERP_NAV_PERMISSIONS, MARKETPLACE_VIEW_PERMISSION, readStoredPermissions, readStoredRoles } from './lib/erpPermissions';
 import {
   fetchMarketplaceReturnsTodayCount,
   MARKETPLACE_RETURNS_TODAY_EVENT,
@@ -505,17 +509,24 @@ function StatusBadge({ status, t }) {
   );
 }
 
-function redirectLegacyPortalHash() {
+function bootstrapMainAppNavigation() {
   if (typeof window === 'undefined') return false;
+
   const route = getHashRoute();
-  const destination = legacyPortalHashToPath(route);
-  if (!destination) return false;
-  window.location.replace(destination);
-  return true;
+  if (isErpAdminLoginHash(route)) {
+    return false;
+  }
+
+  if (route === 'portal' || route.startsWith('portal/')) {
+    window.location.hash = `#/${LOGIN_ROUTE}`;
+    return false;
+  }
+
+  return false;
 }
 
 export default function App() {
-  const [redirectingPortal] = useState(() => redirectLegacyPortalHash());
+  const [redirectingPortal] = useState(() => bootstrapMainAppNavigation());
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(THEME_KEY) === 'dark';
@@ -600,7 +611,13 @@ export default function App() {
 
   useLayoutEffect(() => {
     if (!isAuthenticated) {
-      navigateToRoute(LOGIN_ROUTE);
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem(ERP_LAST_HASH_KEY);
+      }
+      const route = getHashRoute();
+      if (!isErpAdminLoginHash(route)) {
+        navigateToRoute(LOGIN_ROUTE);
+      }
       return;
     }
     const route = getHashRoute();
@@ -929,6 +946,10 @@ export default function App() {
   }, []);
 
   const renderPage = () => {
+    const showDockDashboard = shouldShowDockDashboardForRoles(
+      Array.isArray(authMe?.roles) ? authMe.roles : readStoredRoles(),
+    );
+
     if (isInboundSidebarNavId(activeNav)) {
       return <SerializationPage />;
     }
@@ -977,7 +998,7 @@ export default function App() {
         return <SettingsPage accentId={accentId} onAccentChange={setAccentId} />;
       default:
         return userPermissions.includes('dashboard.view') ? (
-          <DashboardPage t={t} darkMode={darkMode} />
+          <DashboardPage t={t} darkMode={darkMode} showDockDashboard={showDockDashboard} />
         ) : null;
     }
   };
@@ -1109,9 +1130,387 @@ export default function App() {
   );
 }
 
-function DashboardPage({ t, darkMode }) {
+function isDockStaffRole(role) {
+  return String(role ?? '').trim().toLowerCase() === 'dock staff';
+}
+
+function shouldShowDockDashboardForRoles(roles) {
+  return Array.isArray(roles) && roles.some(isDockStaffRole);
+}
+
+function orderFlatStatuses(order) {
+  return Array.isArray(order?.statuses) ? order.statuses : order?.status ? [order.status] : [];
+}
+
+function orderMatchesSerializationStatus(order, status) {
+  if (order?.current_statuses?.serialization === status) return true;
+  return orderFlatStatuses(order).includes(status);
+}
+
+function buildCurrentWeekDayBuckets() {
+  const today = startOfDay(new Date());
+  const todayKey = dateKeyLocal(today);
+  const weekStart = new Date(today);
+  weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(weekStart);
+    date.setDate(date.getDate() + index);
+    const key = dateKeyLocal(date);
+    return {
+      key,
+      weekday: date.toLocaleDateString('en-US', { weekday: 'short' }),
+      dateLabel: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      isToday: key === todayKey,
+    };
+  });
+}
+
+function mapDockOrderRow(order) {
+  return {
+    id: order.id,
+    sourceOrderId: String(order.source_order_id || `ERP-${order.id ?? ''}`),
+    companyName: String(order.company_name ?? ''),
+    pickupDate: String(order.pickup_date ?? ''),
+  };
+}
+
+function buildDockDashboardData(orders) {
+  const weekDays = buildCurrentWeekDayBuckets();
+  const weekKeySet = new Set(weekDays.map((day) => day.key));
+
+  const scheduledRows = orders.filter((order) =>
+    orderIsInScheduledQueue(
+      orderFlatStatuses(order),
+      order?.current_statuses?.scheduled,
+      order?.current_statuses?.serialization,
+    ),
+  );
+
+  const weekPickups = sortOrdersByPickupDate(
+    scheduledRows.filter((order) => {
+      const key = pickupDateKey(String(order?.pickup_date ?? ''));
+      return key != null && weekKeySet.has(key);
+    }),
+  );
+
+  const pickupsByDay = weekDays.map((day) => ({
+    ...day,
+    orders: weekPickups
+      .filter((order) => pickupDateKey(String(order.pickup_date ?? '')) === day.key)
+      .map(mapDockOrderRow),
+  }));
+
+  const pendingRows = sortOrdersNewestFirst(
+    orders.filter((order) => orderMatchesSerializationStatus(order, 'serialization_pending')),
+  ).map(mapDockOrderRow);
+
+  const inProgressRows = sortOrdersNewestFirst(
+    orders.filter((order) => orderMatchesSerializationStatus(order, 'serialization_in_progress')),
+  ).map(mapDockOrderRow);
+
+  const busiestDay = pickupsByDay.reduce(
+    (best, day) => (day.orders.length > best.orders.length ? day : best),
+    pickupsByDay[0] ?? { weekday: '—', dateLabel: '', orders: [] },
+  );
+  const nextPickup =
+    weekPickups
+      .map(mapDockOrderRow)
+      .find((order) => {
+        const key = pickupDateKey(order.pickupDate);
+        if (!key) return false;
+        return key >= dateKeyLocal(startOfDay(new Date()));
+      }) ?? null;
+
+  return {
+    weekPickupsCount: weekPickups.length,
+    pendingCount: pendingRows.length,
+    inProgressCount: inProgressRows.length,
+    busiestDay,
+    nextPickup,
+    pickupsByDay,
+    pendingRows,
+    inProgressRows,
+  };
+}
+
+function DockOrderIdTable({ title, description, rows, routePrefix, t, onViewAll }) {
+  return (
+    <GlassPanel className="dock-queue-panel flex h-full min-h-[22rem] flex-col">
+      <div className="dock-panel-glow" aria-hidden />
+      <div className="dock-queue-header">
+        <div className="min-w-0">
+          <p className="dock-panel-eyebrow">Queue control</p>
+          <h3 className="mt-1 font-display text-xl font-bold tracking-tight" style={{ color: t.text }}>{title}</h3>
+          <p className="dock-queue-description" style={{ color: t.textSecondary }}>{description}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onViewAll}
+          className="dock-ghost-action"
+        >
+          Open queue <ArrowRight size={13} />
+        </button>
+      </div>
+
+      <div className="dock-queue-summary">
+        <div className="dock-queue-summary-copy">
+          <p className="dock-queue-count">{rows.length.toLocaleString()}</p>
+          <p className="dock-queue-count-label" style={{ color: t.textSecondary }}>active orders</p>
+        </div>
+        <div className="dock-queue-meter" aria-hidden>
+          {Array.from({ length: 8 }).map((_, index) => (
+            <span key={index} style={{ opacity: rows.length > index ? 1 : 0.24 }} />
+          ))}
+        </div>
+      </div>
+
+      <div className="relative z-10 min-h-0 flex-1 overflow-hidden">
+        {rows.length === 0 ? (
+          <div className="dock-empty-state">
+            <CheckCircle2 size={18} />
+            <div>
+              <p className="font-semibold" style={{ color: t.text }}>Queue is clear</p>
+              <p className="mt-1 text-xs" style={{ color: t.textSecondary }}>No order IDs are waiting here right now.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="dock-queue-table" role="table" aria-label={`${title} orders`}>
+            <div className="dock-queue-table-head" role="row">
+              <span role="columnheader">Rank</span>
+              <span role="columnheader">Order ID</span>
+              <span role="columnheader">Company</span>
+              <span role="columnheader">Action</span>
+            </div>
+            <div className="dock-queue-table-body">
+              {rows.map((row, index) => (
+                <button
+                  key={row.id}
+                  type="button"
+                  onClick={() => navigateToRoute(`${routePrefix}/${row.id}`)}
+                  className="dock-queue-row group"
+                  role="row"
+                >
+                  <span className="dock-queue-index" role="cell">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="dock-queue-order" role="cell">{row.sourceOrderId}</span>
+                  <span className="dock-queue-company" role="cell">{row.companyName || 'Unassigned company'}</span>
+                  <span className="dock-queue-action" role="cell">
+                    View <ChevronRight size={14} className="dock-queue-chevron" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </GlassPanel>
+  );
+}
+
+function DockDashboardView({ t, darkMode, dockData, loadError, loadDashboard }) {
+  const scheduledRoute = serializationHashPrefixForStage('scheduled');
+  const pendingRoute = serializationHashPrefixForStage('pending');
+  const inProgressRoute = serializationHashPrefixForStage('in_progress');
+  const totalActive = dockData.weekPickupsCount + dockData.pendingCount + dockData.inProgressCount;
+  const metricCards = [
+    {
+      label: 'Pickups this week',
+      value: dockData.weekPickupsCount,
+      icon: Truck,
+      color: t.chartA,
+      detail: `${dockData.busiestDay.weekday} is the busiest day`,
+    },
+    {
+      label: 'Sorting pending',
+      value: dockData.pendingCount,
+      icon: Clock,
+      color: t.amber,
+      detail: 'Waiting for dock processing',
+    },
+    {
+      label: 'Sorting in progress',
+      value: dockData.inProgressCount,
+      icon: Layers3,
+      color: t.chartC,
+      detail: 'Active inbound sorting',
+    },
+  ];
+
+  return (
+    <div className="dock-dashboard space-y-6">
+      <MagicCard
+        className="dock-command-hero"
+        glowFrom={t.accent}
+        glowTo={t.chartB}
+        gradientFrom={`${t.accent}24`}
+        gradientTo={`${t.chartB}18`}
+        glowOpacity={darkMode ? 0.45 : 0.28}
+        isDark={darkMode}
+      >
+        <div className="dock-command-grid">
+          <div className="relative z-10">
+            <div className="dock-hero-kicker">
+              <Shield size={12} />
+              Dock Staff Command
+            </div>
+            <h1 className="mt-5 font-display text-4xl font-black tracking-tight md:text-6xl" style={{ color: t.text }}>
+              Today’s inbound floor, at a glance.
+            </h1>
+            <p className="mt-4 max-w-2xl text-sm leading-6 md:text-base" style={{ color: t.textSecondary }}>
+              Current-week pickups, pending order IDs, and live sorting work for the dock team.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <button type="button" onClick={() => navigateToRoute(scheduledRoute)} className="dock-primary-action">
+                Open pickup calendar <ArrowRight size={14} />
+              </button>
+              <button type="button" onClick={() => void loadDashboard()} className="dock-secondary-action">
+                <RefreshCw size={13} /> Refresh board
+              </button>
+            </div>
+          </div>
+
+          <div className="dock-hero-pass">
+            <p className="dock-panel-eyebrow">Shift load</p>
+            <p className="dock-hero-total">{totalActive.toLocaleString()}</p>
+            <p className="text-xs leading-5" style={{ color: t.textSecondary }}>active dock commitments across pickup and sorting work</p>
+            <div className="dock-hero-divider" />
+            <div className="space-y-3">
+              <div className="dock-hero-stat">
+                <span>Next pickup</span>
+                <strong>{dockData.nextPickup?.sourceOrderId ?? 'None scheduled'}</strong>
+              </div>
+              <div className="dock-hero-stat">
+                <span>Peak day</span>
+                <strong>{dockData.busiestDay.weekday} · {dockData.busiestDay.orders.length}</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </MagicCard>
+
+      {loadError ? (
+        <div className="mb-4 rounded-xl border px-4 py-3 text-sm" style={{ borderColor: `${t.red}30`, color: t.red, backgroundColor: `${t.red}08` }}>
+          {loadError}
+        </div>
+      ) : null}
+
+      <section className="dock-control-panel">
+        <div className="dock-control-header">
+          <div>
+            <p className="dock-panel-eyebrow">Live control surface</p>
+            <h2 className="dock-control-title" style={{ color: t.text }}>Dock Staff Dashboard</h2>
+          </div>
+          <span className="dock-updated-pill" style={{ color: t.textSecondary }}>
+            {`Updated ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`}
+          </span>
+        </div>
+
+        <div className="dock-metric-grid">
+          {metricCards.map((card) => (
+            <MagicCard
+              key={card.label}
+              className="dock-metric-card"
+              glowFrom={card.color}
+              glowTo={t.chartB}
+              gradientFrom={`${card.color}18`}
+              gradientTo={`${t.bgCard}76`}
+              glowOpacity={darkMode ? 0.3 : 0.14}
+              isDark={darkMode}
+            >
+              <div className="dock-metric-content">
+                <div className="dock-metric-copy">
+                  <p className="dock-metric-label">{card.label}</p>
+                  <p className="dock-metric-value" style={{ color: t.text }}>{card.value.toLocaleString()}</p>
+                  <p className="dock-metric-detail" style={{ color: t.textSecondary }}>{card.detail}</p>
+                </div>
+                <span className="dock-metric-icon" style={{ color: card.color, backgroundColor: `${card.color}12` }}>
+                  <card.icon size={17} />
+                </span>
+              </div>
+            </MagicCard>
+          ))}
+        </div>
+      </section>
+
+      <GlassPanel className="dock-week-panel">
+        <div className="relative z-10 mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="dock-panel-eyebrow">New pickups</p>
+            <h3 className="mt-1 font-display text-2xl font-bold tracking-tight" style={{ color: t.text }}>Current week receiving board</h3>
+            <p className="mt-1 text-xs leading-5" style={{ color: t.textSecondary }}>Seven-day dock view with scheduled order IDs grouped by pickup day.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigateToRoute(scheduledRoute)}
+            className="dock-ghost-action"
+          >
+            Open calendar <ArrowRight size={13} />
+          </button>
+        </div>
+
+        <div className="dock-week-grid">
+          {dockData.pickupsByDay.map((day) => (
+            <div key={day.key} className={`dock-day-card ${day.isToday ? 'is-today' : ''}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="dock-day-name">{day.weekday}</p>
+                  <p className="dock-day-date">{day.dateLabel}</p>
+                </div>
+                <span className="dock-day-count">{day.orders.length}</span>
+              </div>
+              <div className="mt-4 space-y-2">
+                {day.orders.length === 0 ? (
+                  <p className="dock-day-empty">No pickups</p>
+                ) : (
+                  day.orders.slice(0, 4).map((order) => (
+                    <button
+                      key={order.id}
+                      type="button"
+                      onClick={() => navigateToRoute(`${scheduledRoute}/${order.id}`)}
+                      className="dock-order-chip"
+                      title={order.companyName}
+                    >
+                      <span>{order.sourceOrderId}</span>
+                    </button>
+                  ))
+                )}
+                {day.orders.length > 4 ? (
+                  <button type="button" onClick={() => navigateToRoute(scheduledRoute)} className="dock-day-more">
+                    + {day.orders.length - 4} more
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      </GlassPanel>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <DockOrderIdTable
+          title="Sorting Pending"
+          description="Orders waiting to start inbound sorting"
+          rows={dockData.pendingRows}
+          routePrefix={pendingRoute}
+          t={t}
+          onViewAll={() => navigateToRoute(pendingRoute)}
+        />
+        <DockOrderIdTable
+          title="Sorting In Progress"
+          description="Orders actively being sorted on the dock"
+          rows={dockData.inProgressRows}
+          routePrefix={inProgressRoute}
+          t={t}
+          onViewAll={() => navigateToRoute(inProgressRoute)}
+        />
+      </div>
+    </div>
+  );
+}
+
+function DashboardPage({ t, darkMode, showDockDashboard = false }) {
   const { companies, companiesLoaded, refreshCompanies } = useCompaniesSync();
-  const canViewOrders = readStoredPermissions().includes(ERP_NAV_PERMISSIONS.ordersView);
+  const userPermissions = readStoredPermissions();
+  const canViewOrders = userPermissions.includes(ERP_NAV_PERMISSIONS.ordersView);
   const { year: defaultPipelineYear, month: defaultPipelineMonth } = currentYearMonth();
   const [pipelineRange, setPipelineRange] = useState('weekly');
   const [pipelineYear, setPipelineYear] = useState(defaultPipelineYear);
@@ -1139,6 +1538,11 @@ function DashboardPage({ t, darkMode }) {
   };
 
   useEffect(() => {
+    if (showDockDashboard) {
+      setIntakeLoading(false);
+      return undefined;
+    }
+
     let cancelled = false;
     (async () => {
       setIntakeLoading(true);
@@ -1151,21 +1555,29 @@ function DashboardPage({ t, darkMode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [showDockDashboard]);
 
-  const loading = !companiesLoaded || intakeLoading;
+  const loading = !companiesLoaded || (!showDockDashboard && intakeLoading);
 
   const loadDashboard = async () => {
     setLoadError('');
-    setIntakeLoading(true);
+    if (!showDockDashboard) {
+      setIntakeLoading(true);
+    }
     try {
       await refreshCompanies({ silent: false });
-      await loadIntake();
+      if (!showDockDashboard) {
+        await loadIntake();
+      }
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Unable to load dashboard.');
-      setPendingIntakes([]);
+      if (!showDockDashboard) {
+        setPendingIntakes([]);
+      }
     } finally {
-      setIntakeLoading(false);
+      if (!showDockDashboard) {
+        setIntakeLoading(false);
+      }
     }
   };
 
@@ -1286,6 +1698,11 @@ function DashboardPage({ t, darkMode }) {
     };
   }, [companies, pendingIntakes, t.chartA, t.chartB, t.chartC, t.chartD]);
 
+  const dockDashboardData = useMemo(() => {
+    if (!showDockDashboard) return null;
+    return buildDockDashboardData(dashboardData.orders);
+  }, [showDockDashboard, dashboardData.orders]);
+
   const pipelineYearChoices = useMemo(
     () => pipelineYearOptions(dashboardData.orders),
     [dashboardData.orders],
@@ -1314,6 +1731,18 @@ function DashboardPage({ t, darkMode }) {
 
   if (loading) {
     return <PageLoader label="Loading dashboard…" layout="screen" />;
+  }
+
+  if (showDockDashboard && dockDashboardData) {
+    return (
+      <DockDashboardView
+        t={t}
+        darkMode={darkMode}
+        dockData={dockDashboardData}
+        loadError={loadError}
+        loadDashboard={loadDashboard}
+      />
+    );
   }
 
   return (

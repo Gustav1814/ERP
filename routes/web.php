@@ -23,9 +23,13 @@ Route::get('/', function () {
     return view('welcome');
 });
 
-Route::get('/portal', [PortalSpaController::class, 'show']);
+Route::get('/client-portal', [PortalSpaController::class, 'show']);
 
-Route::get('/portal/{path}', [PortalSpaController::class, 'show'])->where('path', '.*');
+Route::get('/client-portal/{path}', [PortalSpaController::class, 'show'])->where('path', '.*');
+
+Route::get('/portal', fn () => redirect('/#/login'));
+
+Route::get('/portal/{path}', fn () => redirect('/#/login'))->where('path', '.*');
 
 Route::get('/{any}', function () {
     $spa = public_path('build/index.html');
