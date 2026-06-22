@@ -20,10 +20,12 @@ use App\Services\Crm\OrderPickupPhotoService;
 use App\Services\Crm\OrderRelationalPayloadService;
 use App\Services\Crm\OrderSummaryPhotoService;
 use App\Services\Crm\PickupBySyncService;
+use App\Services\Crm\SummarySerialNumberValidator;
 use App\Support\MarketplaceListedType;
 use App\Support\MarketplaceListingStatus;
 use App\Support\MarketplaceServiceExclusion;
 use App\Support\MarketplacePkStatus;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -1233,6 +1235,19 @@ class OrderIngestController extends Controller
                 ) {
                     $normalizedSummary = $this->preserveMarketplacePkFieldsOnSummary($existingSummary, $normalizedSummary);
                     $normalizedDevices = $this->preserveMarketplacePkFieldsOnDeviceSummaries($existingDevices, $normalizedDevices);
+                }
+
+                if ($normalizedDevices !== []) {
+                    $serialError = SummarySerialNumberValidator::validateDevicesForOrder(
+                        $normalizedDevices,
+                        (int) $order->id,
+                    );
+                    if ($serialError !== null) {
+                        throw new HttpResponseException(response()->json([
+                            'status' => 'error',
+                            'message' => $serialError,
+                        ], 422));
+                    }
                 }
             }
 

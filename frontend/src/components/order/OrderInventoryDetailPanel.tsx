@@ -47,6 +47,7 @@ import {
   type SummaryCsvImportRow,
 } from '@/src/lib/summaryCsvImport';
 import { deviceEntriesToErpCsv, downloadSummaryCsv } from '@/src/lib/summaryCsvExport';
+import { duplicateSerialNumbersInSummaries } from '@/src/lib/summaryTableValidation';
 import {
   buildSimpleSummaryRowBaselines,
   buildSummaryRowBaselinesFromDevices,
@@ -919,6 +920,29 @@ function duplicateOrderIdsInSummaries(
     }
   }
   return out;
+}
+
+function duplicateSummaryIdentifierError(
+  entries: Array<{ summaries: Array<{ order_id: string; serial_number?: string }> }>,
+): string | null {
+  const dupOrderIds = duplicateOrderIdsInSummaries(entries);
+  if (dupOrderIds.length > 0) {
+    return `Duplicate Order ID(s), each line must be unique: ${dupOrderIds.join(', ')}`;
+  }
+  const dupSerials = duplicateSerialNumbersInSummaries(entries);
+  if (dupSerials.length > 0) {
+    return `Duplicate serial number(s), each line must be unique: ${dupSerials.join(', ')}`;
+  }
+  return null;
+}
+
+function assertNoDuplicateSummaryIdentifiers(
+  entries: Array<{ summaries: Array<{ order_id: string; serial_number?: string }> }>,
+): void {
+  const error = duplicateSummaryIdentifierError(entries);
+  if (error) {
+    throw new Error(error);
+  }
 }
 
 function sanitizePickupCountInput(raw: string): string {
@@ -4718,10 +4742,7 @@ export function OrderInventoryDetailPanel({
         if (normalizedEntries.length === 0) {
           throw new Error('Add at least one summary table row before locking.');
         }
-        const dupOrderIds = duplicateOrderIdsInSummaries(normalizedEntries);
-        if (dupOrderIds.length > 0) {
-          throw new Error(`Duplicate Order ID(s), each line must be unique: ${dupOrderIds.join(', ')}`);
-        }
+        assertNoDuplicateSummaryIdentifiers(normalizedEntries);
         inventoryDetailBody = {
           summary_layout: 'detailed',
           summary:
@@ -5068,12 +5089,7 @@ export function OrderInventoryDetailPanel({
               summaries,
             };
           });
-          const dupOrderIds = duplicateOrderIdsInSummaries(normalizedEntries);
-          if (dupOrderIds.length > 0) {
-            throw new Error(
-              `Duplicate Order ID(s), each line must be unique: ${dupOrderIds.join(', ')}`,
-            );
-          }
+          assertNoDuplicateSummaryIdentifiers(normalizedEntries);
           setDeviceEntries(normalizedEntries);
           const detailedSave = await patchSummaryTableOnly({
             summary_layout: 'detailed',
@@ -5364,11 +5380,9 @@ export function OrderInventoryDetailPanel({
       };
     });
 
-    const dupOrderIds = duplicateOrderIdsInSummaries(normalizedEntries);
-    if (dupOrderIds.length > 0) {
-      setInventorySaveError(
-        `Duplicate Order ID(s), each line must be unique: ${dupOrderIds.join(', ')}`,
-      );
+    const duplicateError = duplicateSummaryIdentifierError(normalizedEntries);
+    if (duplicateError) {
+      setInventorySaveError(duplicateError);
       setInventorySaveOk('');
       return;
     }
