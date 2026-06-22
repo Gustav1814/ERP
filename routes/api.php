@@ -7,6 +7,8 @@ use App\Http\Controllers\Api\AdminAuthController;
 use App\Http\Controllers\Api\AuthLogoutController;
 use App\Http\Controllers\Api\AuthMeController;
 use App\Http\Controllers\Api\AuthPasswordController;
+use App\Http\Controllers\Api\FcmTokenController;
+use App\Http\Controllers\Api\FirebaseConfigController;
 use App\Http\Controllers\Api\Crm\AccountManagerController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
 use App\Http\Controllers\Api\Crm\DeviceController;
@@ -45,10 +47,13 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 });
 
 Route::prefix('v1/auth')->group(function () {
+    Route::get('/firebase-config', [FirebaseConfigController::class, 'show']);
     Route::post('/admin/login', [AdminAuthController::class, 'login']);
     Route::middleware('auth:sanctum')->get('/me', [AuthMeController::class, 'show']);
     Route::middleware('auth:sanctum')->post('/logout', [AuthLogoutController::class, 'store']);
     Route::middleware('auth:sanctum')->post('/change-password', [AuthPasswordController::class, 'change']);
+    Route::middleware('auth:sanctum')->put('/fcm-token', [FcmTokenController::class, 'update']);
+    Route::middleware('auth:sanctum')->delete('/fcm-token', [FcmTokenController::class, 'destroy']);
 });
 Route::prefix('v1/crm')->group(function () {
     Route::post('/intake', [IntakeController::class, 'store']);

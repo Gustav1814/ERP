@@ -62,6 +62,7 @@ import ChangePasswordPage from './pages/ChangePasswordPage';
 import DynamicReportingPage from './pages/DynamicReportingPage';
 import BarcodePrinterPage from './pages/BarcodePrinterPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
+import { clearBrowserFcmToken, registerBrowserFcmToken } from './lib/firebaseMessaging';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
 import { compareOrdersNewestFirst } from '@/src/lib/sortByRecency';
 import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS } from './lib/queueNav';
@@ -617,6 +618,8 @@ export default function App() {
         if (typeof window !== 'undefined') window.localStorage.setItem(AUTH_ME_KEY, JSON.stringify(data ?? null));
         if (data?.must_change_password) {
           navigateToRoute(CHANGE_PASSWORD_ROUTE);
+        } else {
+          void registerBrowserFcmToken();
         }
       } catch {
         // Token invalid or expired.
@@ -745,6 +748,7 @@ export default function App() {
       setHashRoute(getHashRoute());
       return null;
     }
+    void registerBrowserFcmToken();
     const rawRoute = typeof window !== 'undefined' ? getHashRoute() : '';
     let routeAfter = rawRoute && rawRoute !== LOGIN_ROUTE ? rawRoute : DEFAULT_NAV;
     const serNorm = normalizeLegacySerializationRoute(routeAfter);
@@ -756,6 +760,7 @@ export default function App() {
 
   const handleLogout = () => {
     guardNavigation(() => {
+    void clearBrowserFcmToken();
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(AUTH_FLAG_KEY);
       window.localStorage.removeItem(AUTH_EMAIL_KEY);

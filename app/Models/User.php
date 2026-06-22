@@ -28,6 +28,8 @@ class User extends Authenticatable
         'email',
         'password',
         'must_change_password',
+        'fcm_token',
+        'fcm_token_updated_at',
     ];
 
     /**
@@ -43,6 +45,7 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'fcm_token',
     ];
 
     /**
@@ -54,5 +57,6 @@ class User extends Authenticatable
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'must_change_password' => 'boolean',
+        'fcm_token_updated_at' => 'datetime',
     ];
 }
