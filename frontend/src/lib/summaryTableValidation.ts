@@ -19,32 +19,62 @@ export function serialNumberDuplicateKey(serial: string): string {
   return String(serial ?? '').trim().toLowerCase();
 }
 
+/** Placeholder serials (e.g. N/A) are not subject to uniqueness checks. */
+export function isExemptSerialNumber(serial: string): boolean {
+  return serialNumberDuplicateKey(serial) === 'n/a';
+}
+
+export type DuplicateSerialSummary = {
+  serial: string;
+  orderId: string;
+};
+
+export function formatSerialConflict(serial: string, orderId = ''): string {
+  const trimmedSerial = String(serial ?? '').trim();
+  const trimmedOrderId = String(orderId ?? '').trim();
+  if (trimmedOrderId) {
+    return `${trimmedSerial} (Order ID: ${trimmedOrderId})`;
+  }
+  return trimmedSerial;
+}
+
 export function duplicateSerialNumbersInSummaries(
-  entries: Array<{ summaries: Array<{ serial_number?: string }> }>,
-): string[] {
-  const list: string[] = [];
+  entries: Array<{ summaries: Array<{ serial_number?: string; order_id?: string }> }>,
+): DuplicateSerialSummary[] {
+  const list: Array<{ serial: string; orderId: string }> = [];
   for (const entry of entries) {
     for (const summary of entry.summaries) {
       const serial = String(summary.serial_number ?? '').trim();
-      if (serial) list.push(serial);
+      if (!serial || isExemptSerialNumber(serial)) continue;
+      list.push({
+        serial,
+        orderId: String(summary.order_id ?? '').trim(),
+      });
     }
   }
 
   const counts = new Map<string, number>();
-  for (const serial of list) {
-    const key = serialNumberDuplicateKey(serial);
-    if (!key) continue;
+  const firstOrderId = new Map<string, string>();
+  for (const row of list) {
+    const key = serialNumberDuplicateKey(row.serial);
+    if (!key || isExemptSerialNumber(row.serial)) continue;
     counts.set(key, (counts.get(key) ?? 0) + 1);
+    if (!firstOrderId.has(key) && row.orderId) {
+      firstOrderId.set(key, row.orderId);
+    }
   }
 
-  const out: string[] = [];
+  const out: DuplicateSerialSummary[] = [];
   const added = new Set<string>();
-  for (const serial of list) {
-    const key = serialNumberDuplicateKey(serial);
-    if (!key) continue;
+  for (const row of list) {
+    const key = serialNumberDuplicateKey(row.serial);
+    if (!key || isExemptSerialNumber(row.serial)) continue;
     if ((counts.get(key) ?? 0) > 1 && !added.has(key)) {
       added.add(key);
-      out.push(serial);
+      out.push({
+        serial: row.serial,
+        orderId: firstOrderId.get(key) ?? row.orderId,
+      });
     }
   }
 

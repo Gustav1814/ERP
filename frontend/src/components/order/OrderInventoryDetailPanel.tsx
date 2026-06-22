@@ -50,6 +50,7 @@ import { SUMMARY_TEST_RESULT_FIELDS } from '@/src/lib/summaryTestResultFields';
 import { deviceEntriesToErpCsv, downloadSummaryCsv } from '@/src/lib/summaryCsvExport';
 import {
   duplicateSerialNumbersInSummaries,
+  formatSerialConflict,
   isSerializationTableSaveMessage,
   serialNumberDuplicateKey,
 } from '@/src/lib/summaryTableValidation';
@@ -936,7 +937,9 @@ function duplicateSummaryIdentifierError(
   }
   const dupSerials = duplicateSerialNumbersInSummaries(entries);
   if (dupSerials.length > 0) {
-    return `Duplicate serial number(s), each line must be unique: ${dupSerials.join(', ')}`;
+    return `Duplicate serial number(s), each line must be unique: ${dupSerials
+      .map((row) => formatSerialConflict(row.serial, row.orderId))
+      .join(', ')}`;
   }
   return null;
 }
@@ -3688,7 +3691,7 @@ export function OrderInventoryDetailPanel({
       return new Set<string>();
     }
     return new Set(
-      duplicateSerialNumbersInSummaries(deviceEntries).map((serial) => serialNumberDuplicateKey(serial)),
+      duplicateSerialNumbersInSummaries(deviceEntries).map((row) => serialNumberDuplicateKey(row.serial)),
     );
   }, [summaryTableSaveError, deviceEntries]);
 

@@ -36,7 +36,7 @@ class SummarySerialNumberValidator
 
     /**
      * @param  array<int, array<string, mixed>>  $devices
-     * @return array<string, string> normalized serial => display serial
+     * @return array<string, array{serial: string, order_id: string}> normalized serial => entry
      */
     public static function normalizedSerialsFromDevices(array $devices): array
     {
@@ -51,7 +51,10 @@ class SummarySerialNumberValidator
             if ($normalized === '') {
                 continue;
             }
-            $serials[$normalized] = $display;
+            $serials[$normalized] = [
+                'serial' => $display,
+                'order_id' => trim((string) ($summary['order_id'] ?? '')),
+            ];
         }
 
         return $serials;
@@ -59,20 +62,30 @@ class SummarySerialNumberValidator
 
     public static function normalizeSerial(string $serial): string
     {
-        return strtolower(trim($serial));
+        $normalized = strtolower(trim($serial));
+        if ($normalized === '' || $normalized === 'n/a') {
+            return '';
+        }
+
+        return $normalized;
+    }
+
+    public static function isExemptSerial(string $serial): bool
+    {
+        return strtolower(trim($serial)) === 'n/a';
     }
 
     /**
-     * @param  array<string, string>  $serials
+     * @param  array<string, array{serial: string, order_id: string}>  $serials
      */
     private static function firstDuplicateInPayload(array $serials): ?string
     {
         $seen = [];
-        foreach ($serials as $normalized => $display) {
+        foreach ($serials as $normalized => $entry) {
             if (isset($seen[$normalized])) {
-                return $display;
+                return self::formatSerialConflict($entry['serial'], $seen[$normalized]['order_id']);
             }
-            $seen[$normalized] = true;
+            $seen[$normalized] = $entry;
         }
 
         return null;
@@ -91,8 +104,27 @@ class SummarySerialNumberValidator
                 }
             });
 
-        $existing = trim((string) $query->value('serial_number'));
+        $row = $query->select(['serial_number', 'order_id'])->first();
+        if ($row === null) {
+            return null;
+        }
 
-        return $existing !== '' ? $existing : null;
+        $serial = trim((string) ($row->serial_number ?? ''));
+        if ($serial === '') {
+            return null;
+        }
+
+        return self::formatSerialConflict($serial, (string) ($row->order_id ?? ''));
+    }
+
+    private static function formatSerialConflict(string $serial, string $orderId = ''): string
+    {
+        $serial = trim($serial);
+        $orderId = trim($orderId);
+        if ($orderId !== '') {
+            return $serial.' (Order ID: '.$orderId.')';
+        }
+
+        return $serial;
     }
 }

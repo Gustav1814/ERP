@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   duplicateSerialNumbersInSummaries,
+  formatSerialConflict,
+  isExemptSerialNumber,
   isSerializationTableSaveMessage,
 } from './summaryTableValidation';
 
@@ -11,13 +13,38 @@ describe('summaryTableValidation', () => {
         summaries: [{ serial_number: 'SN-100' }, { serial_number: 'sn-100' }],
       },
     ]);
-    expect(duplicates).toEqual(['SN-100']);
+    expect(duplicates).toEqual([{ serial: 'SN-100', orderId: '' }]);
+  });
+
+  it('includes order id in duplicate serial summary', () => {
+    const duplicates = duplicateSerialNumbersInSummaries([
+      {
+        summaries: [
+          { serial_number: 'SN-100', order_id: 'HB068130-1' },
+          { serial_number: 'sn-100', order_id: 'HB068130-2' },
+        ],
+      },
+    ]);
+    expect(duplicates).toEqual([{ serial: 'SN-100', orderId: 'HB068130-1' }]);
+    expect(formatSerialConflict('SN-100', 'HB068130-1')).toBe('SN-100 (Order ID: HB068130-1)');
   });
 
   it('ignores blank serial numbers', () => {
     const duplicates = duplicateSerialNumbersInSummaries([
       {
         summaries: [{ serial_number: '' }, { serial_number: '   ' }, { serial_number: 'ABC' }],
+      },
+    ]);
+    expect(duplicates).toEqual([]);
+  });
+
+  it('allows multiple N/A placeholder serials in any casing', () => {
+    expect(isExemptSerialNumber('N/A')).toBe(true);
+    expect(isExemptSerialNumber('n/A')).toBe(true);
+    expect(isExemptSerialNumber('n/a')).toBe(true);
+    const duplicates = duplicateSerialNumbersInSummaries([
+      {
+        summaries: [{ serial_number: 'N/A' }, { serial_number: 'n/A' }, { serial_number: 'n/a' }],
       },
     ]);
     expect(duplicates).toEqual([]);
