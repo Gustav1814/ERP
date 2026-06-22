@@ -56,6 +56,7 @@ import IdempotencyPage from './pages/IdempotencyPage';
 import PushStatusPage from './pages/PushStatusPage';
 import FieldMappingPage from './pages/FieldMappingPage';
 import SettingsPage from './pages/SettingsPage';
+import ThemesPage from './pages/ThemesPage';
 import CalendarPage from './pages/CalendarPage';
 import LoginPage from './pages/LoginPage';
 import UserManagementPage from './pages/UserManagementPage';
@@ -90,6 +91,7 @@ import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSync
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 import { useUnsavedChanges } from './context/UnsavedChangesContext';
 import { canViewPage, ERP_NAV_PERMISSIONS, MARKETPLACE_VIEW_PERMISSION, readStoredPermissions, readStoredRoles } from './lib/erpPermissions';
+import { fetchWorkspaceTheme, saveWorkspaceTheme } from './lib/workspaceTheme';
 import {
   fetchMarketplaceReturnsTodayCount,
   MARKETPLACE_RETURNS_TODAY_EVENT,
@@ -178,6 +180,7 @@ function resolveActiveNavFromRoute(route) {
     'push',
     'mapping',
     'settings',
+    'themes',
     'calendar',
     'barcode-printer',
   ]);
@@ -564,8 +567,34 @@ export default function App() {
       window.localStorage.setItem(THEME_ACCENT_KEY, id);
     }
   };
+  const setDarkModePersisted = (next) => {
+    const resolved = typeof next === 'function' ? next(darkMode) : next;
+    setDarkMode(resolved);
+    if (isAuthenticated) {
+      void saveWorkspaceTheme({
+        accent_id: normalizeAccentId(accentId),
+        theme_mode: resolved ? 'dark' : 'light',
+      }).catch(() => {});
+    }
+  };
   const t = useMemo(() => getTheme(darkMode, accentId), [darkMode, accentId]);
   const cssVars = themeToCssVars(t, darkMode);
+
+  useEffect(() => {
+    const loadWorkspaceTheme = async () => {
+      const theme = await fetchWorkspaceTheme();
+      if (!theme) return;
+      const accent = normalizeAccentId(theme.accent_id);
+      const isDark = theme.theme_mode === 'dark';
+      setAccentIdState(accent);
+      setDarkMode(isDark);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(THEME_ACCENT_KEY, accent);
+        window.localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+      }
+    };
+    void loadWorkspaceTheme();
+  }, []);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -995,7 +1024,16 @@ export default function App() {
       case 'barcode-printer':
         return <BarcodePrinterPage />;
       case 'settings':
-        return <SettingsPage accentId={accentId} onAccentChange={setAccentId} />;
+        return <SettingsPage />;
+      case 'themes':
+        return (
+          <ThemesPage
+            accentId={accentId}
+            darkMode={darkMode}
+            onAccentChange={setAccentId}
+            onDarkModeChange={setDarkMode}
+          />
+        );
       default:
         return userPermissions.includes('dashboard.view') ? (
           <DashboardPage t={t} darkMode={darkMode} showDockDashboard={showDockDashboard} />
@@ -1096,7 +1134,7 @@ export default function App() {
             <div className="hidden shrink-0 lg:block px-6">
               <TopBar
                 darkMode={darkMode}
-                setDarkMode={setDarkMode}
+                setDarkMode={setDarkModePersisted}
                 t={t}
                 userEmail={userEmail}
                 onLogout={handleLogout}
@@ -1175,9 +1213,49 @@ function mapDockOrderRow(order) {
   };
 }
 
+const DOCK_STALE_WORK_MS = 14 * 24 * 60 * 60 * 1000;
+
+function parseDockWorkStartedMs(order) {
+  const activity = order?.crm_payload_json?.current_status_activity;
+  const activityUpdatedAt =
+    activity && typeof activity === 'object'
+      ? activity.serialization?.updated_at
+      : null;
+  const candidates = [
+    activityUpdatedAt,
+    order?.serialization_pending_at,
+    order?.picked_up_at,
+    order?.updated_at,
+    order?.created_at,
+  ];
+
+  for (const raw of candidates) {
+    const value = String(raw ?? '').trim();
+    if (!value) continue;
+    const ms = new Date(value).getTime();
+    if (Number.isFinite(ms)) return ms;
+  }
+
+  return null;
+}
+
+function mapDockAgingOrderRow(order, stage, nowMs) {
+  const startedMs = parseDockWorkStartedMs(order);
+  const ageDays = startedMs == null ? null : Math.max(0, Math.floor((nowMs - startedMs) / (24 * 60 * 60 * 1000)));
+
+  return {
+    ...mapDockOrderRow(order),
+    stage,
+    stageLabel: stage === 'pending' ? 'Pending' : 'In progress',
+    startedMs,
+    ageDays,
+  };
+}
+
 function buildDockDashboardData(orders) {
   const weekDays = buildCurrentWeekDayBuckets();
   const weekKeySet = new Set(weekDays.map((day) => day.key));
+  const nowMs = Date.now();
 
   const scheduledRows = orders.filter((order) =>
     orderIsInScheduledQueue(
@@ -1209,6 +1287,23 @@ function buildDockDashboardData(orders) {
     orders.filter((order) => orderMatchesSerializationStatus(order, 'serialization_in_progress')),
   ).map(mapDockOrderRow);
 
+  const agingRows = [
+    ...orders
+      .filter((order) => orderMatchesSerializationStatus(order, 'serialization_pending'))
+      .filter((order) => {
+        const startedMs = parseDockWorkStartedMs(order);
+        return startedMs != null && nowMs - startedMs > DOCK_STALE_WORK_MS;
+      })
+      .map((order) => mapDockAgingOrderRow(order, 'pending', nowMs)),
+    ...orders
+      .filter((order) => orderMatchesSerializationStatus(order, 'serialization_in_progress'))
+      .filter((order) => {
+        const startedMs = parseDockWorkStartedMs(order);
+        return startedMs != null && nowMs - startedMs > DOCK_STALE_WORK_MS;
+      })
+      .map((order) => mapDockAgingOrderRow(order, 'in_progress', nowMs)),
+  ].sort((a, b) => (a.startedMs ?? nowMs) - (b.startedMs ?? nowMs));
+
   const busiestDay = pickupsByDay.reduce(
     (best, day) => (day.orders.length > best.orders.length ? day : best),
     pickupsByDay[0] ?? { weekday: '—', dateLabel: '', orders: [] },
@@ -1231,12 +1326,13 @@ function buildDockDashboardData(orders) {
     pickupsByDay,
     pendingRows,
     inProgressRows,
+    agingRows,
   };
 }
 
 function DockOrderIdTable({ title, description, rows, routePrefix, t, onViewAll }) {
   return (
-    <GlassPanel className="dock-queue-panel flex h-full min-h-[22rem] flex-col">
+    <section className="dock-control-panel dock-queue-panel flex h-full min-h-[22rem] flex-col">
       <div className="dock-panel-glow" aria-hidden />
       <div className="dock-queue-header">
         <div className="min-w-0">
@@ -1303,7 +1399,77 @@ function DockOrderIdTable({ title, description, rows, routePrefix, t, onViewAll 
           </div>
         )}
       </div>
-    </GlassPanel>
+    </section>
+  );
+}
+
+function DockAgingOrdersCard({ rows, pendingRoute, inProgressRoute, t }) {
+  return (
+    <section className="dock-control-panel dock-aging-panel">
+      <div className="dock-queue-header">
+        <div className="min-w-0">
+          <p className="dock-panel-eyebrow">Aging dock work</p>
+          <h3 className="mt-1 font-display text-xl font-bold tracking-tight" style={{ color: t.text }}>
+            Pending or in progress over 2 weeks
+          </h3>
+          <p className="dock-queue-description" style={{ color: t.textSecondary }}>
+            Order IDs that have stayed in Sorting Pending or Sorting In Progress longer than 14 days.
+          </p>
+        </div>
+        <div className="dock-aging-summary">
+          <p className="dock-queue-count">{rows.length.toLocaleString()}</p>
+          <p className="dock-queue-count-label" style={{ color: t.textSecondary }}>overdue orders</p>
+        </div>
+      </div>
+
+      <div className="relative z-10">
+        {rows.length === 0 ? (
+          <div className="dock-empty-state">
+            <CheckCircle2 size={18} />
+            <div>
+              <p className="font-semibold" style={{ color: t.text }}>No aging dock work</p>
+              <p className="mt-1 text-xs" style={{ color: t.textSecondary }}>
+                Pending and in-progress orders are all under the two-week threshold.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="dock-aging-table" role="table" aria-label="Aging dock work over two weeks">
+            <div className="dock-aging-table-head" role="row">
+              <span role="columnheader">Age</span>
+              <span role="columnheader">Order ID</span>
+              <span role="columnheader">Stage</span>
+              <span role="columnheader">Company</span>
+              <span role="columnheader">Action</span>
+            </div>
+            <div className="dock-aging-table-body">
+              {rows.map((row) => {
+                const routePrefix = row.stage === 'pending' ? pendingRoute : inProgressRoute;
+                return (
+                  <button
+                    key={`${row.stage}-${row.id}`}
+                    type="button"
+                    onClick={() => navigateToRoute(`${routePrefix}/${row.id}`)}
+                    className="dock-aging-row group"
+                    role="row"
+                  >
+                    <span className="dock-aging-age" role="cell">
+                      {row.ageDays == null ? '14+ days' : `${row.ageDays}d`}
+                    </span>
+                    <span className="dock-queue-order" role="cell">{row.sourceOrderId}</span>
+                    <span className="dock-aging-stage" role="cell">{row.stageLabel}</span>
+                    <span className="dock-queue-company" role="cell">{row.companyName || 'Unassigned company'}</span>
+                    <span className="dock-queue-action" role="cell">
+                      View <ChevronRight size={14} className="dock-queue-chevron" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -1432,7 +1598,7 @@ function DockDashboardView({ t, darkMode, dockData, loadError, loadDashboard }) 
         </div>
       </section>
 
-      <GlassPanel className="dock-week-panel">
+      <section className="dock-control-panel dock-week-panel">
         <div className="relative z-10 mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="dock-panel-eyebrow">New pickups</p>
@@ -1483,7 +1649,7 @@ function DockDashboardView({ t, darkMode, dockData, loadError, loadDashboard }) 
             </div>
           ))}
         </div>
-      </GlassPanel>
+      </section>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <DockOrderIdTable
@@ -1503,6 +1669,13 @@ function DockDashboardView({ t, darkMode, dockData, loadError, loadDashboard }) 
           onViewAll={() => navigateToRoute(inProgressRoute)}
         />
       </div>
+
+      <DockAgingOrdersCard
+        rows={dockData.agingRows}
+        pendingRoute={pendingRoute}
+        inProgressRoute={inProgressRoute}
+        t={t}
+      />
     </div>
   );
 }

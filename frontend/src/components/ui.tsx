@@ -76,10 +76,9 @@ export function Pill({
 }) {
   return (
     <span
-      className={`erp-ledger-label inline-flex max-w-full items-center gap-2 ${nowrap ? 'whitespace-nowrap' : ''} ${toneStyles[tone]} ${className}`}
+      className={`erp-ledger-label inline-flex max-w-full items-center ${nowrap ? 'whitespace-nowrap' : ''} ${toneStyles[tone]} ${className}`}
     >
-      <span className={`erp-ledger-label__mark ${toneDotStyles[tone]}`} />
-      <span className="text-[12px] font-medium">{children}</span>
+      <span className="min-w-0 text-[12px] font-medium">{children}</span>
     </span>
   );
 }

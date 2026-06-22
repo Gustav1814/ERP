@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\CompanyPortal\PortalDashboardController;
 use App\Http\Controllers\Api\CompanyPortal\PortalOrdersController;
 use App\Http\Controllers\Api\FcmTokenController;
 use App\Http\Controllers\Api\FirebaseConfigController;
+use App\Http\Controllers\Api\WorkspaceThemeController;
 use App\Http\Controllers\Api\Crm\AccountManagerController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
 use App\Http\Controllers\Api\Crm\CompanyPortalSettingsController;
@@ -77,6 +78,11 @@ Route::prefix('v1/auth')->group(function () {
     Route::middleware('auth:sanctum')->post('/change-password', [AuthPasswordController::class, 'change']);
     Route::middleware('auth:sanctum')->put('/fcm-token', [FcmTokenController::class, 'update']);
     Route::middleware('auth:sanctum')->delete('/fcm-token', [FcmTokenController::class, 'destroy']);
+});
+
+Route::prefix('v1')->group(function () {
+    Route::get('/workspace/theme', [WorkspaceThemeController::class, 'show']);
+    Route::middleware('auth:sanctum')->patch('/workspace/theme', [WorkspaceThemeController::class, 'update']);
 });
 Route::prefix('v1/crm')->group(function () {
     Route::post('/intake', [IntakeController::class, 'store']);

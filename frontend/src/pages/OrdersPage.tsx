@@ -2292,7 +2292,7 @@ function OrderStatusCell({
     <div className="flex max-w-full flex-wrap items-center gap-1">
       {visibleStatuses.map((status, index) => (
         <span key={status} className={cn('min-w-0 max-w-full', index > 0 && 'hidden sm:inline-flex')}>
-          <Pill tone={erpOrderStatusTone(status)} nowrap className="max-w-full truncate">
+          <Pill tone={erpOrderStatusTone(status)} className="max-w-full whitespace-normal break-words leading-snug">
             {formatStatusLabel(status)}
           </Pill>
         </span>

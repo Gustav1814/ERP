@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isInboundSidebarNavId } from '@/src/lib/inboundNav';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, GitMerge, Key,
-  LayoutDashboard, ListOrdered, Monitor, ScrollText, Settings, Shield, Store, Users, Warehouse, Workflow, X,
+  LayoutDashboard, ListOrdered, Monitor, Palette, ScrollText, Settings, Shield, Store, Users, Warehouse, Workflow, X,
 } from 'lucide-react';
 
 const iconMap = {
@@ -22,6 +22,7 @@ const iconMap = {
   push: Workflow,
   mapping: GitMerge,
   settings: Settings,
+  themes: Palette,
   users: Users,
   activity: ScrollText,
 };

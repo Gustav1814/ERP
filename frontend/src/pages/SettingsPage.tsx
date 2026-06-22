@@ -4,7 +4,6 @@ import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { useClientPagination } from '@/src/lib/pagination';
 import { fetchWithFallback } from '../lib/api';
-import { ACCENT_OPTIONS, normalizeAccentId } from '../theme';
 import { useCrmSharedData, parseSettingsDataArray } from '@/src/context/CrmSharedDataContext';
 import CompanyPortalSettingsSection from '@/src/components/settings/CompanyPortalSettingsSection';
 
@@ -145,13 +144,7 @@ function ModalShell({
   );
 }
 
-export default function SettingsPage({
-  accentId,
-  onAccentChange,
-}: {
-  accentId: string;
-  onAccentChange: (id: string) => void;
-}) {
+export default function SettingsPage() {
   const confirmAction = useConfirmAction();
   const {
     loaded: sharedSettingsLoaded,
@@ -1061,53 +1054,8 @@ export default function SettingsPage({
       ) : (
       <>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,2.8fr)]">
-        {/* Left rail: appearance + quick summary */}
+        {/* Left rail: quick summary */}
         <div className="space-y-3">
-          <Card className="px-4 py-4">
-            <div className="flex flex-wrap items-center gap-3">
-              {ACCENT_OPTIONS.map((opt) => {
-                const selected = normalizeAccentId(accentId) === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onAccentChange(opt.id)}
-                    title={`${opt.label} — ${opt.hint}`}
-                    className={`group relative flex items-center justify-center rounded-full transition-all duration-200 ${
-                      selected
-                        ? 'scale-[1.08]'
-                        : 'hover:scale-105 opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    <span
-                      className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full"
-                      style={{
-                        background: `linear-gradient(135deg, ${opt.swatch[0]} 0%, ${opt.swatch[1]} 50%, ${opt.swatch[2]} 100%)`,
-                        boxShadow: selected
-                          ? `0 4px 14px ${opt.swatch[1]}55, inset 0 1px 0 rgba(255,255,255,0.25)`
-                          : 'inset 0 1px 0 rgba(255,255,255,0.2), 0 1px 3px rgba(0,0,0,0.1)',
-                      }}
-                    >
-                      <span
-                        className="absolute inset-0 rounded-full"
-                        style={{
-                          background: 'linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 50%)',
-                        }}
-                      />
-                    </span>
-                    {selected && (
-                      <span className="absolute inset-0 flex items-center justify-center">
-                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/90 shadow-sm">
-                          <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5.5L4 7.5L8 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ color: opt.swatch[1] }} /></svg>
-                        </span>
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </Card>
-
           <Card className="hidden md:block px-4 py-3">
             <h3 className="label-mono mb-2">CRM Settings Summary</h3>
             <div className="space-y-1 text-sm">

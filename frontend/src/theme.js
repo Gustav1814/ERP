@@ -265,10 +265,10 @@ const ACCENT_PRESETS = {
 };
 
 export const ACCENT_OPTIONS = [
-  { id: 'sapphire', label: 'Sapphire', hint: 'Cool blue & violet', swatch: ['#6B8AFF', '#8B5CF6', '#C084FC'] },
-  { id: 'indigo', label: 'Midnight', hint: 'Deep navy & slate', swatch: ['#1E3A5F', '#3B5998', '#6A82B0'] },
-  { id: 'violet', label: 'Violet', hint: 'Purple & magenta', swatch: ['#8B5CF6', '#A855F7', '#EC4899'] },
-  { id: 'cyan', label: 'Cyan', hint: 'Ocean teal', swatch: ['#06B6D4', '#0EA5E9', '#6366F1'] },
+  { id: 'sapphire', label: 'Sapphire', hint: 'Electric blue', swatch: ['#0369A1', '#2563EB', '#38BDF8'] },
+  { id: 'indigo', label: 'Midnight', hint: 'Deep navy & slate', swatch: ['#0F172A', '#334155', '#64748B'] },
+  { id: 'violet', label: 'Violet', hint: 'Purple & magenta', swatch: ['#9333EA', '#D946EF', '#F472B6'] },
+  { id: 'cyan', label: 'Cyan', hint: 'Ocean teal', swatch: ['#0D9488', '#06B6D4', '#22D3EE'] },
   { id: 'emerald', label: 'Emerald', hint: 'Fresh green', swatch: ['#059669', '#10B981', '#14B8A6'] },
   { id: 'rose', label: 'Rose', hint: 'Warm pink & fuchsia', swatch: ['#F43F5E', '#EC4899', '#D946EF'] },
   { id: 'sunset', label: 'Sunset', hint: 'Amber to coral', swatch: ['#F59E0B', '#F97316', '#EF4444'] },
