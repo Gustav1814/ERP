@@ -2,12 +2,17 @@
 
 namespace App\Permissions;
 
+use App\Models\Crm\Company;
+use Illuminate\Contracts\Auth\Authenticatable;
+
 /** Permissions that allow reading an order (GET /orders/{id}, asset links, etc.). */
 final class ErpOrderViewPermissions
 {
+    public const CONTACT_VIEW = 'orders.detail.contact.view';
+
     /** @var list<string> */
     public const DETAIL_VIEW = [
-        'orders.detail.contact.view',
+        self::CONTACT_VIEW,
         'orders.detail.pickup.view',
         'orders.detail.status.view',
         'orders.detail.inbound.view',
@@ -65,5 +70,36 @@ final class ErpOrderViewPermissions
     public static function middleware(): string
     {
         return 'permission:'.implode('|', self::all()).',sanctum';
+    }
+
+    public static function userCanViewContact(?Authenticatable $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        return $user->can(self::CONTACT_VIEW);
+    }
+
+    public static function redactCompanyContactFields(Company $company): void
+    {
+        $company->forceFill([
+            'primary_contact_name' => null,
+            'primary_email' => null,
+            'primary_phone' => null,
+            'primary_contact_user_id' => null,
+        ]);
+
+        if (! $company->relationLoaded('users')) {
+            return;
+        }
+
+        foreach ($company->users as $companyUser) {
+            $companyUser->forceFill([
+                'name' => null,
+                'email' => null,
+                'phone' => null,
+            ]);
+        }
     }
 }

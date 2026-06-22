@@ -47,7 +47,11 @@ import {
   type SummaryCsvImportRow,
 } from '@/src/lib/summaryCsvImport';
 import { deviceEntriesToErpCsv, downloadSummaryCsv } from '@/src/lib/summaryCsvExport';
-import { duplicateSerialNumbersInSummaries } from '@/src/lib/summaryTableValidation';
+import {
+  duplicateSerialNumbersInSummaries,
+  isSerializationTableSaveMessage,
+  serialNumberDuplicateKey,
+} from '@/src/lib/summaryTableValidation';
 import {
   buildSimpleSummaryRowBaselines,
   buildSummaryRowBaselinesFromDevices,
@@ -1855,6 +1859,7 @@ export function OrderInventoryDetailPanel({
   const [roughLockError, setRoughLockError] = useState('');
   const [roughTableDirty, setRoughTableDirty] = useState(false);
   const [summaryLockError, setSummaryLockError] = useState('');
+  const [summaryTableSaveError, setSummaryTableSaveError] = useState('');
 
   useEffect(() => {
     setOrderTableUnsaved({
@@ -2050,9 +2055,26 @@ export function OrderInventoryDetailPanel({
       csvImportConflict.conflictingOrderIds,
     );
   };
+  const reportSerializationTableSaveError = (message: string) => {
+    setInventorySaveOk('');
+    setInventorySaveError('');
+    setSummaryTableSaveError(message);
+  };
+
+  const reportGeneralSaveError = (message: string) => {
+    setInventorySaveOk('');
+    if (isSerializationTableSaveMessage(message)) {
+      reportSerializationTableSaveError(message);
+      return;
+    }
+    setSummaryTableSaveError('');
+    setInventorySaveError(message);
+  };
+
   const patchDeviceSummary = (deviceId: string, summaryIndex: number, patch: Partial<SummaryFormState>) => {
     if (!isMarketplaceView) {
       setSummaryTableDirty(true);
+      setSummaryTableSaveError('');
     }
     setDeviceEntries((prev) =>
       prev.map((entry) =>
@@ -3627,6 +3649,15 @@ export function OrderInventoryDetailPanel({
     [inventoryDetailSig],
   );
 
+  const highlightedDuplicateSerialKeys = useMemo(() => {
+    if (!summaryTableSaveError || !summaryTableSaveError.toLowerCase().includes('duplicate serial')) {
+      return new Set<string>();
+    }
+    return new Set(
+      duplicateSerialNumbersInSummaries(deviceEntries).map((serial) => serialNumberDuplicateKey(serial)),
+    );
+  }, [summaryTableSaveError, deviceEntries]);
+
   const roughSummaryLocked = useMemo(
     () => isRoughSummaryLocked(inventoryDetail as Record<string, unknown>),
     [inventoryDetailSig],
@@ -4781,10 +4812,17 @@ export function OrderInventoryDetailPanel({
       setSimpleRowDraft(null);
       setEditingSummaryRowKey(null);
       setSummaryLockError('');
+      setSummaryTableSaveError('');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to lock summary table.';
-      setSummaryLockError(message);
-      setInventorySaveError(message);
+      if (isSerializationTableSaveMessage(message)) {
+        setSummaryTableSaveError(message);
+        setSummaryLockError('');
+      } else {
+        setSummaryLockError(message);
+        setSummaryTableSaveError('');
+      }
+      setInventorySaveError('');
       if (options?.propagateError) {
         throw error instanceof Error ? error : new Error(message);
       }
@@ -4997,6 +5035,7 @@ export function OrderInventoryDetailPanel({
       if (!canEditSummaryTableSection) return;
       setIsSavingInventoryDetail(true);
       setInventorySaveError('');
+      setSummaryTableSaveError('');
       setInventorySaveOk('');
       try {
         let mergePreserved: string[] = [];
@@ -5124,6 +5163,7 @@ export function OrderInventoryDetailPanel({
         }
         setSummaryTableDirty(false);
         if (requestId === saveInventoryDetailRequestRef.current) {
+          setSummaryTableSaveError('');
           setInventorySaveError('');
           const mergeNote = summaryMergePreservedMessage(mergePreserved);
           setInventorySaveOk(
@@ -5132,7 +5172,7 @@ export function OrderInventoryDetailPanel({
         }
       } catch (error) {
         if (requestId === saveInventoryDetailRequestRef.current) {
-          setInventorySaveError(
+          reportSerializationTableSaveError(
             error instanceof Error ? error.message : 'Unable to save summary table.',
           );
         }
@@ -5185,20 +5225,17 @@ export function OrderInventoryDetailPanel({
       if (!summaryLockedForEdit) {
       for (const row of effectiveSimpleSummaryRows) {
         if (!String(row.device_type ?? '').trim()) {
-          setInventorySaveError('Each summary row needs a device type.');
-          setInventorySaveOk('');
+          reportSerializationTableSaveError('Each summary row needs a device type.');
           return;
         }
         const cnt = Number.parseInt(String(row.count ?? '').trim(), 10);
         if (!Number.isFinite(cnt) || cnt <= 0) {
-          setInventorySaveError('Count must be a whole number greater than 0 on each summary row.');
-          setInventorySaveOk('');
+          reportSerializationTableSaveError('Count must be a whole number greater than 0 on each summary row.');
           return;
         }
         const wt = Number.parseFloat(String(row.weight_lbs ?? '').trim());
         if (!Number.isFinite(wt) || wt <= 0) {
-          setInventorySaveError('Enter a total weight (lbs) greater than 0 for each summary row.');
-          setInventorySaveOk('');
+          reportSerializationTableSaveError('Enter a total weight (lbs) greater than 0 for each summary row.');
           return;
         }
       }
@@ -5270,12 +5307,13 @@ export function OrderInventoryDetailPanel({
       setSummaryTableDirty(false);
       publishAccountManagerChange(accountManager);
       if (requestId === saveInventoryDetailRequestRef.current) {
+        setSummaryTableSaveError('');
         setInventorySaveError('');
         setInventorySaveOk('Inventory detail changes saved.');
       }
       } catch (error) {
         if (requestId === saveInventoryDetailRequestRef.current) {
-          setInventorySaveError(
+          reportGeneralSaveError(
             error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
           );
         }
@@ -5335,7 +5373,7 @@ export function OrderInventoryDetailPanel({
         }
       } catch (error) {
         if (requestId === saveInventoryDetailRequestRef.current) {
-          setInventorySaveError(
+          reportGeneralSaveError(
             error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
           );
         }
@@ -5352,8 +5390,7 @@ export function OrderInventoryDetailPanel({
       return !Number.isFinite(parsed) || parsed <= 0;
     });
     if (invalidCountEntry) {
-      setInventorySaveError('Inventory number must be greater than 0 for all device types.');
-      setInventorySaveOk('');
+      reportSerializationTableSaveError('Inventory number must be greater than 0 for all device types.');
       return;
     }
 
@@ -5382,8 +5419,7 @@ export function OrderInventoryDetailPanel({
 
     const duplicateError = duplicateSummaryIdentifierError(normalizedEntries);
     if (duplicateError) {
-      setInventorySaveError(duplicateError);
-      setInventorySaveOk('');
+      reportSerializationTableSaveError(duplicateError);
       return;
     }
 
@@ -5448,12 +5484,13 @@ export function OrderInventoryDetailPanel({
       setSummaryTableDirty(false);
       publishAccountManagerChange(accountManager);
       if (requestId === saveInventoryDetailRequestRef.current) {
+        setSummaryTableSaveError('');
         setInventorySaveError('');
         setInventorySaveOk('Inventory detail changes saved.');
       }
     } catch (error) {
       if (requestId === saveInventoryDetailRequestRef.current) {
-        setInventorySaveError(
+        reportGeneralSaveError(
           error instanceof Error ? error.message : 'Unable to save inventory detail changes.',
         );
       }
@@ -7328,6 +7365,14 @@ export function OrderInventoryDetailPanel({
             {marketplacePkSaveError ? (
               <p className="mt-2 text-[11px] font-medium text-rose">{marketplacePkSaveError}</p>
             ) : null}
+            {summaryTableSaveError && !isMarketplaceView ? (
+              <ErpCardActivityLog
+                variant="error"
+                className="mt-3"
+                title="Could not save"
+                message={summaryTableSaveError}
+              />
+            ) : null}
             {summaryTableLocked && !isMarketplaceView ? (
               <ErpCardActivityLog
                 variant="milestone"
@@ -8394,14 +8439,26 @@ export function OrderInventoryDetailPanel({
                         <Td className={isMarketplaceView ? 'erp-mkt-col-serial' : undefined}>
                           {isEditing ? (
                             <input
-                              className="input-surface w-[140px]"
+                              className={cn(
+                                'input-surface w-[140px]',
+                                highlightedDuplicateSerialKeys.has(serialNumberDuplicateKey(s.serial_number)) &&
+                                  'border-rose ring-1 ring-rose/40',
+                              )}
                               value={s.serial_number}
                               onChange={(e) =>
                                 patchDeviceSummary(row.deviceId, row.summaryIdx, { serial_number: e.target.value })
                               }
                             />
                           ) : (
-                            <MarketplaceSummaryCellText value={s.serial_number} mono />
+                            <MarketplaceSummaryCellText
+                              value={s.serial_number}
+                              mono
+                              className={
+                                highlightedDuplicateSerialKeys.has(serialNumberDuplicateKey(s.serial_number))
+                                  ? 'font-semibold text-rose'
+                                  : undefined
+                              }
+                            />
                           )}
                         </Td>
                       ) : null}
@@ -9932,11 +9989,13 @@ function MarketplaceSummaryCellText({
   mono = false,
   clamp = false,
   unknown = false,
+  className,
 }: {
   value?: string | null;
   mono?: boolean;
   clamp?: boolean;
   unknown?: boolean;
+  className?: string;
 }) {
   const raw = String(value ?? '').trim();
   const empty = !raw || raw === '—';
@@ -9948,6 +10007,7 @@ function MarketplaceSummaryCellText({
         mono && 'erp-summary-cell-text--mono',
         clamp && 'erp-summary-cell-text--clamp',
         unknown && '!text-rose',
+        className,
       )}
       title={!empty ? raw : undefined}
     >

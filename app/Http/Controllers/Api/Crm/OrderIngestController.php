@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Crm;
 
 use App\Enums\ErpOrderStatus;
 use App\Permissions\ErpOrderDetailEditPermissions;
+use App\Permissions\ErpOrderViewPermissions;
 use App\Permissions\ErpStatusUpdatePermissions;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Crm\IngestOrderRequest;
@@ -1022,7 +1023,7 @@ class OrderIngestController extends Controller
         $completeSerialization = $roughCompleteSerialization || $lockSummaryTable;
         if ($roughCompleteSerialization || $lockRoughSummary) {
             $existingInventoryDetailForRough = (array) data_get($order->crm_payload_json, 'inventory_detail', []);
-            $existingRoughNormalized = $this->normalizeRoughSummary((array) ($existingInventoryDetailForRough['rough_summary'] ?? []));
+            $existingRoughNormalized = $this->roughSummaryWithLockFallback($order, $existingInventoryDetailForRough);
             $existingRoughLocked = trim((string) ($existingRoughNormalized['locked_at'] ?? '')) !== '';
             if (! $existingRoughLocked) {
                 $roughCandidate = array_key_exists('rough_summary', $incomingInventoryDetail)
@@ -1052,7 +1053,7 @@ class OrderIngestController extends Controller
             $requestedItad = trim((string) ($data['current_statuses'][ErpOrderStatusService::TRACK_ITAD_SERIALIZATION] ?? ''));
             if ($requestedItad === ErpOrderStatus::ItadSerializationCompleted->value && empty($data['lock_summary_table'])) {
                 $existingInventoryDetailForItad = (array) data_get($order->crm_payload_json, 'inventory_detail', []);
-                $summaryLockForItad = $this->normalizeSummaryTableLock((array) ($existingInventoryDetailForItad['summary_table_lock'] ?? []));
+                $summaryLockForItad = $this->summaryTableLockFromOrder($order, $existingInventoryDetailForItad);
                 $summaryLockedForItad = trim((string) ($summaryLockForItad['locked_at'] ?? '')) !== '';
                 if (! $summaryLockedForItad) {
                     return response()->json([
@@ -1122,7 +1123,7 @@ class OrderIngestController extends Controller
                 'pk_team_notes',
                 'marketplace_shipment_date',
             ];
-            $existingSummaryLock = $this->normalizeSummaryTableLock((array) ($existingInventoryDetail['summary_table_lock'] ?? []));
+            $existingSummaryLock = $this->summaryTableLockFromOrder($order, $existingInventoryDetail);
             $existingSummaryLocked = trim((string) ($existingSummaryLock['locked_at'] ?? '')) !== '';
 
             if (($existingSummaryLocked && ! $isSuperAdmin) || $unlockSummaryTable) {
@@ -1257,7 +1258,7 @@ class OrderIngestController extends Controller
             } elseif ($lockSummaryTable && ! $existingSummaryLocked) {
                 $summaryTableLock = $this->lockSummaryTableRecord($existingSummaryLock, $actingUser);
             }
-            $existingRoughNormalized = $this->normalizeRoughSummary((array) ($existingInventoryDetail['rough_summary'] ?? []));
+            $existingRoughNormalized = $this->roughSummaryWithLockFallback($order, $existingInventoryDetail);
             $existingRoughLocked = trim((string) ($existingRoughNormalized['locked_at'] ?? '')) !== '';
             if ($unlockRoughSummary) {
                 $normalizedRoughSummary = $this->unlockRoughSummary($existingRoughNormalized);
@@ -1529,7 +1530,7 @@ class OrderIngestController extends Controller
                 );
             }
 
-            if ($unlockSummaryTable && $existingSummaryLocked) {
+            if ($unlockSummaryTable) {
                 ActivityLogger::record(
                     'erp_order.summary_table_unlocked',
                     'erp_order',
@@ -1539,6 +1540,7 @@ class OrderIngestController extends Controller
                         'erp_order_id' => (int) $order->id,
                         'before' => $existingSummaryLock,
                         'after' => $summaryTableLock,
+                        'was_locked' => $existingSummaryLocked,
                         'unlocked_by' => $this->actingUserAuditRecord($actingUser),
                         'scope' => 'summary_table',
                     ],
@@ -1563,7 +1565,7 @@ class OrderIngestController extends Controller
                 );
             }
 
-            if ($unlockRoughSummary && $existingRoughLocked) {
+            if ($unlockRoughSummary) {
                 ActivityLogger::record(
                     'erp_order.rough_summary_unlocked',
                     'erp_order',
@@ -1579,6 +1581,7 @@ class OrderIngestController extends Controller
                             'locked_at' => null,
                             'locked_by' => null,
                         ],
+                        'was_locked' => $existingRoughLocked,
                         'unlocked_by' => $this->actingUserAuditRecord($actingUser),
                         'scope' => 'rough_weight',
                     ],
@@ -1652,7 +1655,13 @@ class OrderIngestController extends Controller
             $order->loadMissing($relations);
         }
 
-        return OrderRelationalPayloadService::hydrateOrder($order);
+        $hydrated = OrderRelationalPayloadService::hydrateOrder($order);
+        $user = request()->user();
+        if ($hydrated->relationLoaded('company') && $hydrated->company && ! ErpOrderViewPermissions::userCanViewContact($user)) {
+            ErpOrderViewPermissions::redactCompanyContactFields($hydrated->company);
+        }
+
+        return $hydrated;
     }
 
     public function uploadCertificates(Request $request, ErpOrder $order)
@@ -3138,6 +3147,80 @@ class OrderIngestController extends Controller
     {
         unset($normalized['locked_at'], $normalized['locked_by']);
         $normalized['lines'] = array_values((array) ($normalized['lines'] ?? []));
+
+        return $normalized;
+    }
+
+    /**
+     * @param  array<string, mixed>  $inventoryDetail
+     * @return array{locked_at?: string, locked_by?: array<string, mixed>|null}
+     */
+    private function summaryTableLockFromOrder(ErpOrder $order, array $inventoryDetail): array
+    {
+        $lock = $this->normalizeSummaryTableLock((array) ($inventoryDetail['summary_table_lock'] ?? []));
+        if (trim((string) ($lock['locked_at'] ?? '')) !== '') {
+            return $lock;
+        }
+
+        if (! Schema::hasTable('erp_order_inventory_details')) {
+            return [];
+        }
+
+        $row = DB::table('erp_order_inventory_details')
+            ->where('erp_order_id', $order->id)
+            ->first([
+                'summary_table_locked_at',
+                'summary_table_locked_by_id',
+                'summary_table_locked_by_name',
+                'summary_table_locked_by_email',
+            ]);
+        if (! $row?->summary_table_locked_at) {
+            return [];
+        }
+
+        return [
+            'locked_at' => (string) $row->summary_table_locked_at,
+            'locked_by' => [
+                'id' => $row->summary_table_locked_by_id,
+                'name' => trim((string) ($row->summary_table_locked_by_name ?? '')),
+                'email' => trim((string) ($row->summary_table_locked_by_email ?? '')),
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $inventoryDetail
+     * @return array{lines: array<int, array<string, string>>, locked_at?: string, locked_by?: array<string, mixed>|null}
+     */
+    private function roughSummaryWithLockFallback(ErpOrder $order, array $inventoryDetail): array
+    {
+        $normalized = $this->normalizeRoughSummary((array) ($inventoryDetail['rough_summary'] ?? []));
+        if (trim((string) ($normalized['locked_at'] ?? '')) !== '') {
+            return $normalized;
+        }
+
+        if (! Schema::hasTable('erp_order_inventory_details')) {
+            return $normalized;
+        }
+
+        $row = DB::table('erp_order_inventory_details')
+            ->where('erp_order_id', $order->id)
+            ->first([
+                'rough_summary_locked_at',
+                'rough_summary_locked_by_id',
+                'rough_summary_locked_by_name',
+                'rough_summary_locked_by_email',
+            ]);
+        if (! $row?->rough_summary_locked_at) {
+            return $normalized;
+        }
+
+        $normalized['locked_at'] = (string) $row->rough_summary_locked_at;
+        $normalized['locked_by'] = [
+            'id' => $row->rough_summary_locked_by_id,
+            'name' => trim((string) ($row->rough_summary_locked_by_name ?? '')),
+            'email' => trim((string) ($row->rough_summary_locked_by_email ?? '')),
+        ];
 
         return $normalized;
     }
