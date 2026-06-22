@@ -818,7 +818,8 @@ export default function OrdersPage({
         : rows.find((row) => orderIdsMatch(row.id, selectedOrderId)) ?? null,
     [selectedOrderId, rows],
   );
-  const selectedOrderNeedsDetail = selectedOrder?.list_summary_only === true;
+  const selectedOrderNeedsDetail =
+    selectedOrderId != null && (selectedOrder == null || selectedOrder.list_summary_only === true);
   const activeOrder = useMemo(() => {
     if (selectedOrderId == null) return null;
     if (fetchedOrder && orderIdsMatch(fetchedOrder.id, selectedOrderId)) return fetchedOrder;
@@ -827,7 +828,7 @@ export default function OrdersPage({
   }, [selectedOrderId, fetchedOrder, selectedOrderNeedsDetail, selectedOrder]);
 
   useEffect(() => {
-    if (selectedOrderId == null || !companiesLoaded) {
+    if (selectedOrderId == null) {
       orderDetailFetchRef.current = null;
       setFetchedOrder(null);
       setOrderDetailError('');
@@ -885,7 +886,7 @@ export default function OrdersPage({
     return () => {
       cancelled = true;
     };
-  }, [selectedOrderId, selectedOrderNeedsDetail, companiesLoaded, setCompanies]);
+  }, [selectedOrderId, selectedOrderNeedsDetail, selectedOrder, setCompanies]);
 
   const inhouseStatusOptions = useMemo(() => {
     if (!inhouseQueue) return [];
@@ -1146,7 +1147,7 @@ export default function OrdersPage({
     }
   };
 
-  if (!companiesLoaded) {
+  if (!companiesLoaded && selectedOrderId == null) {
     return <PageLoader label={marketplaceMode ? 'Loading marketplace…' : 'Loading orders…'} layout="screen" />;
   }
 

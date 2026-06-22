@@ -217,6 +217,7 @@ class CompanyLookupController extends Controller
                     'services' => $payload['services'] ?? null,
                     'lead' => $payload['lead'] ?? null,
                     'inventory_detail' => $compactInventoryDetail,
+                    'current_status_activity' => $payload['current_status_activity'] ?? null,
                 ], fn ($value) => $value !== null));
                 $order->setAttribute('list_summary_only', true);
             }
@@ -379,6 +380,19 @@ class CompanyLookupController extends Controller
                 ->mapWithKeys(fn ($row) => [(string) $row->track => $row->status])
                 ->filter(fn ($status) => $status !== null && $status !== '')
                 ->all();
+            $currentStatusActivity = $statusRows
+                ->mapWithKeys(fn ($row) => [
+                    (string) $row->track => [
+                        'status' => $row->status,
+                        'updated_at' => $row->updated_at_from_payload,
+                        'updated_by' => self::auditRecord(
+                            $row->updated_by_id,
+                            $row->updated_by_name,
+                            $row->updated_by_email,
+                        ),
+                    ],
+                ])
+                ->all();
 
             $order->setAttribute('crm_payload_json', [
                 'manual' => $manual,
@@ -405,6 +419,7 @@ class CompanyLookupController extends Controller
                     'summary' => ['device_type' => $firstSummary['device_type'] ?? null],
                     'devices' => $devices,
                 ],
+                'current_status_activity' => $currentStatusActivity,
             ]);
             $order->setAttribute('pickup_photos_json', []);
             $order->setAttribute('attachments_json', []);

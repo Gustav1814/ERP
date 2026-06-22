@@ -33,7 +33,15 @@ type CompaniesSyncContextValue = {
 
 const CompaniesSyncContext = createContext<CompaniesSyncContextValue | null>(null);
 
-export function CompaniesSyncProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
+export function CompaniesSyncProvider({
+  children,
+  enabled,
+  autoLoad = enabled,
+}: {
+  children: ReactNode;
+  enabled: boolean;
+  autoLoad?: boolean;
+}) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companiesLoaded, setCompaniesLoaded] = useState(false);
   const refreshRequestRef = useRef(0);
@@ -62,11 +70,11 @@ export function CompaniesSyncProvider({ children, enabled }: { children: ReactNo
   }, []);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !autoLoad) {
       return;
     }
     void refreshCompanies({ silent: false });
-  }, [enabled, refreshCompanies]);
+  }, [enabled, autoLoad, refreshCompanies]);
 
   const value = useMemo(
     () => ({

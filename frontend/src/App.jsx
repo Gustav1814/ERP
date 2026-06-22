@@ -21,10 +21,12 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  AlertTriangle,
   Building2,
   CheckCircle2,
   ChevronRight,
   Clock,
+  Database,
   FileCheck,
   Layers3,
   RefreshCw,
@@ -72,6 +74,7 @@ import { compareOrdersNewestFirst, sortOrdersByPickupDate, sortOrdersNewestFirst
 import { normalizeLegacySerializationRoute, QUEUE_NAV_IDS, serializationHashPrefixForStage } from './lib/queueNav';
 import { orderIsInScheduledQueue } from './lib/scheduledOrders';
 import { dateKeyLocal, pickupDateKey, startOfDay } from './lib/dockWorkflowMetrics';
+import { DOCK_STALLED_BUSINESS_HOURS, usBusinessHoursBetween } from './lib/dockStaffAlerts';
 import {
   buildInboundAssetProcessingSidebarNav,
   firstInboundQueueNavId,
@@ -318,6 +321,16 @@ function userCanAccessRoute(route, permissions) {
     return permissions.includes('auditlogs.view');
   }
   return true;
+}
+
+function isOrderDetailLikeRoute(route) {
+  const normalized = String(route ?? '').replace(/^#\/?/, '').trim().toLowerCase();
+  if (/^orders\/\d+$/.test(normalized)) return true;
+  if (/^marketplace\/\d+$/.test(normalized)) return true;
+  if (/^marketplace\/[^/]+\/\d+$/.test(normalized)) return true;
+  if (/^serialization\/[^/]+\/\d+$/.test(normalized)) return true;
+  if (/^inhouse\/[^/]+\/[^/]+\/\d+$/.test(normalized)) return true;
+  return false;
 }
 
 function getActiveNavFromHash() {
@@ -881,6 +894,7 @@ export default function App() {
     if (Array.isArray(live) && live.length > 0) return live;
     return readStoredPermissions();
   }, [authMe]);
+  const shouldAutoLoadCompanies = !isOrderDetailLikeRoute(hashRoute);
 
   const visibleNavItems = useMemo(() => {
     const filtered = navItems.filter((i) => {
@@ -1096,7 +1110,7 @@ export default function App() {
   return !isAuthenticated ? (
     <LoginPage darkMode={darkMode} accentId={accentId} onLogin={handleLogin} />
   ) : (
-    <CompaniesSyncProvider enabled>
+    <CompaniesSyncProvider enabled autoLoad={shouldAutoLoadCompanies}>
       <CrmSharedDataProvider enabled>
         <div
           className="relative flex h-screen w-screen overflow-hidden"
@@ -1287,6 +1301,60 @@ function parseDockWorkStartedMs(order) {
   return null;
 }
 
+function latestDockActivityMs(order) {
+  const activity = order?.crm_payload_json?.current_status_activity;
+  const candidates = [
+    activity && typeof activity === 'object' ? activity.serialization?.updated_at : null,
+    activity && typeof activity === 'object' ? activity.scheduled?.updated_at : null,
+    order?.serialization_pending_at,
+    order?.picked_up_at,
+    order?.updated_at,
+  ];
+
+  return candidates.reduce((latest, raw) => {
+    const ms = new Date(String(raw ?? '')).getTime();
+    return Number.isFinite(ms) ? Math.max(latest, ms) : latest;
+  }, 0) || null;
+}
+
+function dockInventorySummaryRows(order) {
+  const inventory = order?.crm_payload_json?.inventory_detail;
+  const devices = inventory && typeof inventory === 'object' && Array.isArray(inventory.devices)
+    ? inventory.devices
+    : [];
+  const rows = [];
+
+  devices.forEach((rawDevice) => {
+    if (!rawDevice || typeof rawDevice !== 'object' || Array.isArray(rawDevice)) return;
+    const summaries = Array.isArray(rawDevice.summaries)
+      ? rawDevice.summaries
+      : rawDevice.summary && typeof rawDevice.summary === 'object'
+        ? [rawDevice.summary]
+        : [];
+    summaries.forEach((rawSummary) => {
+      if (!rawSummary || typeof rawSummary !== 'object' || Array.isArray(rawSummary)) return;
+      rows.push({
+        ...rawSummary,
+        inventory_type: rawDevice.inventory_type ?? '',
+      });
+    });
+  });
+
+  return rows;
+}
+
+function dockDataQualityIssues(order) {
+  const rows = dockInventorySummaryRows(order);
+  const missingNextSteps = rows.filter(
+    (row) => String(row.next_step ?? '').trim() === '',
+  ).length;
+  const issues = [];
+  if (missingNextSteps > 0) {
+    issues.push(`${missingNextSteps} next ${missingNextSteps === 1 ? 'step' : 'steps'} missing`);
+  }
+  return issues;
+}
+
 function mapDockAgingOrderRow(order, stage, nowMs) {
   const startedMs = parseDockWorkStartedMs(order);
   const ageDays = startedMs == null ? null : Math.max(0, Math.floor((nowMs - startedMs) / (24 * 60 * 60 * 1000)));
@@ -1327,13 +1395,79 @@ function buildDockDashboardData(orders) {
       .map(mapDockOrderRow),
   }));
 
-  const pendingRows = sortOrdersNewestFirst(
-    orders.filter((order) => orderMatchesSerializationStatus(order, 'serialization_pending')),
-  ).map(mapDockOrderRow);
+  const dockReceivedRows = scheduledRows.map((order) => ({
+    order,
+    stage: 'dock_received',
+    stageLabel: 'Dock Received',
+  }));
+  const pendingProcessingRows = orders
+    .filter((order) => orderMatchesSerializationStatus(order, 'serialization_pending'))
+    .map((order) => ({
+      order,
+      stage: 'pending_processing',
+      stageLabel: 'Pending Processing',
+    }));
+  const pendingRows = [...dockReceivedRows, ...pendingProcessingRows]
+    .sort((left, right) => compareOrdersNewestFirst(left.order, right.order))
+    .map(({ order, stage, stageLabel }) => ({
+      ...mapDockOrderRow(order),
+      stage,
+      stageLabel,
+    }));
 
   const inProgressRows = sortOrdersNewestFirst(
     orders.filter((order) => orderMatchesSerializationStatus(order, 'serialization_in_progress')),
-  ).map(mapDockOrderRow);
+  ).map((order) => ({
+    ...mapDockOrderRow(order),
+    stage: 'in_progress',
+    stageLabel: 'In Progress',
+  }));
+  const stalledRows = [
+    ...scheduledRows
+      .filter((order) => String(order?.picked_up_at ?? '').trim() !== '')
+      .map((order) => ({ order, stage: 'dock_received', stageLabel: 'Dock Received' })),
+    ...orders
+      .filter((order) => orderMatchesSerializationStatus(order, 'serialization_pending'))
+      .map((order) => ({ order, stage: 'pending_processing', stageLabel: 'Pending Processing' })),
+    ...orders
+      .filter((order) => orderMatchesSerializationStatus(order, 'serialization_in_progress'))
+      .map((order) => ({ order, stage: 'in_progress', stageLabel: 'Sorting In Progress' })),
+  ]
+    .map(({ order, stage, stageLabel }) => {
+      const lastActivityMs = latestDockActivityMs(order);
+      const businessHours = lastActivityMs == null
+        ? 0
+        : usBusinessHoursBetween(lastActivityMs, nowMs, 240);
+      return {
+        ...mapDockOrderRow(order),
+        stage,
+        stageLabel,
+        lastActivityMs,
+        businessHours,
+      };
+    })
+    .filter((row) => row.lastActivityMs != null && row.businessHours >= DOCK_STALLED_BUSINESS_HOURS)
+    .sort((left, right) => right.businessHours - left.businessHours);
+
+  const dataQualityRows = [
+    ...orders
+      .filter((order) => orderMatchesSerializationStatus(order, 'serialization_pending'))
+      .map((order) => ({ order, stage: 'pending_processing' })),
+    ...orders
+      .filter((order) => orderMatchesSerializationStatus(order, 'serialization_in_progress'))
+      .map((order) => ({ order, stage: 'in_progress' })),
+  ]
+    .sort((left, right) => compareOrdersNewestFirst(left.order, right.order))
+    .map(({ order, stage }) => ({
+      ...mapDockOrderRow(order),
+      stage,
+      issues: dockDataQualityIssues(order),
+    }))
+    .filter((row) => row.issues.length > 0);
+  const dataQualityInProgressCount = orders.filter((order) =>
+    orderMatchesSerializationStatus(order, 'serialization_pending')
+    || orderMatchesSerializationStatus(order, 'serialization_in_progress'),
+  ).length;
 
   const agingRows = [
     ...orders
@@ -1367,6 +1501,8 @@ function buildDockDashboardData(orders) {
 
   return {
     weekPickupsCount: weekPickups.length,
+    dockReceivedCount: dockReceivedRows.length,
+    pendingProcessingCount: pendingProcessingRows.length,
     pendingCount: pendingRows.length,
     inProgressCount: inProgressRows.length,
     busiestDay,
@@ -1374,11 +1510,14 @@ function buildDockDashboardData(orders) {
     pickupsByDay,
     pendingRows,
     inProgressRows,
+    stalledRows,
+    dataQualityRows,
+    dataQualityInProgressCount,
     agingRows,
   };
 }
 
-function DockOrderIdTable({ title, description, rows, routePrefix, t, onViewAll }) {
+function DockOrderIdTable({ title, description, rows, routePrefix, routeForRow, t, onViewAll }) {
   return (
     <section className="dock-control-panel dock-queue-panel flex h-full min-h-[22rem] flex-col">
       <div className="dock-panel-glow" aria-hidden />
@@ -1423,6 +1562,7 @@ function DockOrderIdTable({ title, description, rows, routePrefix, t, onViewAll 
             <div className="dock-queue-table-head" role="row">
               <span role="columnheader">Rank</span>
               <span role="columnheader">Order ID</span>
+              <span role="columnheader">Status</span>
               <span role="columnheader">Company</span>
               <span role="columnheader">Action</span>
             </div>
@@ -1431,12 +1571,13 @@ function DockOrderIdTable({ title, description, rows, routePrefix, t, onViewAll 
                 <button
                   key={row.id}
                   type="button"
-                  onClick={() => navigateToRoute(`${routePrefix}/${row.id}`)}
+                  onClick={() => navigateToRoute(`${routeForRow?.(row) ?? routePrefix}/${row.id}`)}
                   className="dock-queue-row group"
                   role="row"
                 >
                   <span className="dock-queue-index" role="cell">{String(index + 1).padStart(2, '0')}</span>
                   <span className="dock-queue-order" role="cell">{row.sourceOrderId}</span>
+                  <span className={`dock-queue-stage is-${row.stage}`} role="cell">{row.stageLabel}</span>
                   <span className="dock-queue-company" role="cell">{row.companyName || 'Unassigned company'}</span>
                   <span className="dock-queue-action" role="cell">
                     View <ChevronRight size={14} className="dock-queue-chevron" />
@@ -1521,11 +1662,118 @@ function DockAgingOrdersCard({ rows, pendingRoute, inProgressRoute, t }) {
   );
 }
 
+function DockStalledSortingCard({ rows, scheduledRoute, pendingRoute, inProgressRoute, t }) {
+  const routeForStage = (stage) => {
+    if (stage === 'dock_received') return scheduledRoute;
+    if (stage === 'pending_processing') return pendingRoute;
+    return inProgressRoute;
+  };
+
+  return (
+    <section className="dock-control-panel dock-attention-panel">
+      <div className="dock-attention-header">
+        <span className="dock-attention-icon is-warning"><AlertTriangle size={17} /></span>
+        <div className="min-w-0">
+          <p className="dock-panel-eyebrow">Workflow watch</p>
+          <h3 className="mt-1 font-display text-xl font-bold tracking-tight" style={{ color: t.text }}>Stalled sorting</h3>
+          <p className="dock-queue-description" style={{ color: t.textSecondary }}>
+            No ERP activity for 24 U.S. business hours. Weekends and observed federal holidays are excluded.
+          </p>
+        </div>
+        <div className="dock-attention-total">
+          <strong>{rows.length.toLocaleString()}</strong>
+          <span>action required</span>
+        </div>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="dock-empty-state dock-attention-empty">
+          <CheckCircle2 size={18} />
+          <div>
+            <p className="font-semibold" style={{ color: t.text }}>No stalled orders</p>
+            <p className="mt-1 text-xs" style={{ color: t.textSecondary }}>Active dock work remains inside the business-time grace period.</p>
+          </div>
+        </div>
+      ) : (
+        <div className="dock-attention-list">
+          {rows.map((row) => (
+            <button
+              key={`${row.stage}-${row.id}`}
+              type="button"
+              className="dock-attention-row"
+              onClick={() => navigateToRoute(`${routeForStage(row.stage)}/${row.id}`)}
+            >
+              <span className="dock-attention-order">{row.sourceOrderId}</span>
+              <span className={`dock-queue-stage is-${row.stage}`}>{row.stageLabel}</span>
+              <span className="dock-attention-detail">
+                {(row.businessHours / 24).toLocaleString(undefined, { maximumFractionDigits: 1 })} business days idle
+              </span>
+              <ChevronRight size={14} />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function DockDataQualityCard({ rows, inProgressCount, pendingRoute, inProgressRoute, t }) {
+  return (
+    <section className="dock-control-panel dock-attention-panel">
+      <div className="dock-attention-header">
+        <span className="dock-attention-icon is-quality"><Database size={17} /></span>
+        <div className="min-w-0">
+          <p className="dock-panel-eyebrow">ERP record quality</p>
+          <h3 className="mt-1 font-display text-xl font-bold tracking-tight" style={{ color: t.text }}>Data quality alerts</h3>
+          <p className="dock-queue-description" style={{ color: t.textSecondary }}>
+            Active inventory rows missing a next step. Completed orders are excluded.
+          </p>
+        </div>
+        <div className="dock-attention-total">
+          <strong>{rows.length.toLocaleString()}</strong>
+          <span>active orders</span>
+        </div>
+      </div>
+
+      <div className="dock-quality-context">
+        <span>{inProgressCount.toLocaleString()} currently processing</span>
+        <span>Completed orders hidden</span>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="dock-empty-state dock-attention-empty">
+          <CheckCircle2 size={18} />
+          <div>
+            <p className="font-semibold" style={{ color: t.text }}>Active records are clean</p>
+            <p className="mt-1 text-xs" style={{ color: t.textSecondary }}>No active inventory rows are missing a next step.</p>
+          </div>
+        </div>
+      ) : (
+        <div className="dock-attention-list">
+          {rows.map((row) => (
+            <button
+              key={row.id}
+              type="button"
+              className="dock-attention-row"
+              onClick={() => navigateToRoute(`${row.stage === 'pending_processing' ? pendingRoute : inProgressRoute}/${row.id}`)}
+            >
+              <span className="dock-attention-order">{row.sourceOrderId}</span>
+              <span className="dock-attention-issues">{row.issues.join(' · ')}</span>
+              <span className="dock-attention-detail">{row.companyName || 'Unassigned company'}</span>
+              <ChevronRight size={14} />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function DockDashboardView({ t, darkMode, dockData, loadError, loadDashboard }) {
   const scheduledRoute = serializationHashPrefixForStage('scheduled');
   const pendingRoute = serializationHashPrefixForStage('pending');
   const inProgressRoute = serializationHashPrefixForStage('in_progress');
-  const totalActive = dockData.weekPickupsCount + dockData.pendingCount + dockData.inProgressCount;
+  const totalActive = dockData.pendingCount + dockData.inProgressCount;
   const metricCards = [
     {
       label: 'Pickups this week',
@@ -1535,11 +1783,11 @@ function DockDashboardView({ t, darkMode, dockData, loadError, loadDashboard }) 
       detail: `${dockData.busiestDay.weekday} is the busiest day`,
     },
     {
-      label: 'Sorting pending',
+      label: 'Dock received + pending',
       value: dockData.pendingCount,
       icon: Clock,
       color: t.amber,
-      detail: 'Waiting for dock processing',
+      detail: `${dockData.dockReceivedCount} received · ${dockData.pendingProcessingCount} pending`,
     },
     {
       label: 'Sorting in progress',
@@ -1701,10 +1949,11 @@ function DockDashboardView({ t, darkMode, dockData, loadError, loadDashboard }) 
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <DockOrderIdTable
-          title="Sorting Pending"
-          description="Orders waiting to start inbound sorting"
+          title="Dock Received & Pending"
+          description="Orders received at the dock or waiting to start inbound sorting"
           rows={dockData.pendingRows}
           routePrefix={pendingRoute}
+          routeForRow={(row) => (row.stage === 'dock_received' ? scheduledRoute : pendingRoute)}
           t={t}
           onViewAll={() => navigateToRoute(pendingRoute)}
         />
@@ -1715,6 +1964,23 @@ function DockDashboardView({ t, darkMode, dockData, loadError, loadDashboard }) 
           routePrefix={inProgressRoute}
           t={t}
           onViewAll={() => navigateToRoute(inProgressRoute)}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <DockStalledSortingCard
+          rows={dockData.stalledRows}
+          scheduledRoute={scheduledRoute}
+          pendingRoute={pendingRoute}
+          inProgressRoute={inProgressRoute}
+          t={t}
+        />
+        <DockDataQualityCard
+          rows={dockData.dataQualityRows}
+          inProgressCount={dockData.dataQualityInProgressCount}
+          pendingRoute={pendingRoute}
+          inProgressRoute={inProgressRoute}
+          t={t}
         />
       </div>
 
