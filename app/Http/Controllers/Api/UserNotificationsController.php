@@ -96,6 +96,22 @@ class UserNotificationsController extends Controller
         ]);
     }
 
+    public function destroy(Request $request, UserNotification $userNotification): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || (int) $userNotification->user_id !== (int) $user->id) {
+            return response()->json(['status' => 'error', 'message' => 'Notification not found.'], 404);
+        }
+
+        $wasUnread = $userNotification->read_at === null;
+        $userNotification->delete();
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => ['deleted' => true, 'was_unread' => $wasUnread],
+        ]);
+    }
+
     /** @return array<string, mixed> */
     private function payload(UserNotification $row): array
     {

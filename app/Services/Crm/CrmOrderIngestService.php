@@ -109,7 +109,7 @@ class CrmOrderIngestService
         if ($wasNewOrder && ! empty($response['erp_order_id'])) {
             $createdOrder = ErpOrder::query()->find((int) $response['erp_order_id']);
             if ($createdOrder) {
-                $this->notificationScanner->notifyNewPickup($createdOrder);
+                $this->notificationScanner->notifyNewErpOrder($createdOrder);
             }
         }
 

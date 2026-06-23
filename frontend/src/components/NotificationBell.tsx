@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCheck, Inbox } from 'lucide-react';
+import { Bell, CheckCheck, Inbox, Trash2 } from 'lucide-react';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
-import { navigateNotificationLink, resolveNotificationLink } from '@/src/lib/notificationLink';
+import {
+  isActionableNotificationLink,
+  navigateNotificationLink,
+  notificationLinkLabel,
+  resolveNotificationLink,
+} from '@/src/lib/notificationLink';
 import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
 
 type NotificationRow = {
@@ -121,9 +126,25 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
     }
 
     const link = resolveNotificationLink(row.link_url, row.metadata);
-    if (link) {
+    if (link && isActionableNotificationLink(row.link_url, row.metadata)) {
       setOpen(false);
       navigateNotificationLink(link);
+    }
+  };
+
+  const deleteNotification = async (id: number, wasUnread: boolean) => {
+    try {
+      const res = await fetchWithFallback(`/api/v1/auth/notifications/${id}`, {
+        method: 'DELETE',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return;
+      setNotifications((prev) => prev.filter((row) => row.id !== id));
+      if (wasUnread) {
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      }
+    } catch {
+      // Ignore.
     }
   };
 
@@ -283,14 +304,12 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
             ) : (
               <ul className="space-y-2">
                 {notifications.map((row) => {
-                  const hasLink = Boolean(resolveNotificationLink(row.link_url, row.metadata));
+                  const hasLink = isActionableNotificationLink(row.link_url, row.metadata);
 
                   return (
                   <li key={row.id}>
-                    <button
-                      type="button"
-                      onClick={() => handleNotificationClick(row)}
-                      className="group w-full rounded-xl border px-3.5 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/35 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                    <div
+                      className="group relative rounded-xl border transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/35 hover:shadow-lg"
                       style={{
                         borderColor: row.is_read
                           ? `color-mix(in srgb, ${t.glassBorder} 70%, transparent)`
@@ -303,49 +322,72 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
                           : `0 10px 28px color-mix(in srgb, ${t.accent ?? '#3b82f6'} 12%, transparent), inset 0 1px 0 ${t.cardShine}`,
                       }}
                     >
-                      <div className="flex items-start gap-3">
-                        {!row.is_read ? (
-                          <span
-                            className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_12px_currentColor]"
-                            style={{ background: t.accent ?? '#3b82f6', color: t.accent ?? '#3b82f6' }}
-                            aria-hidden
-                          />
-                        ) : (
-                          <span
-                            className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border"
-                            style={{ borderColor: `color-mix(in srgb, ${t.textSecondary} 35%, transparent)` }}
-                            aria-hidden
-                          />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <p
-                              className="min-w-0 text-[13px] font-semibold leading-snug tracking-tight"
-                              style={{ color: t.text }}
-                            >
-                              {row.title}
-                            </p>
+                      <button
+                        type="button"
+                        onClick={() => handleNotificationClick(row)}
+                        className="w-full rounded-xl px-3.5 py-3 pr-10 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                      >
+                        <div className="flex items-start gap-3">
+                          {!row.is_read ? (
                             <span
-                              className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
-                              style={{
-                                color: t.textSecondary,
-                                background: `color-mix(in srgb, ${t.inputBg} 55%, transparent)`,
-                              }}
-                            >
-                              {formatRelativeTime(row.created_at)}
-                            </span>
-                          </div>
-                          <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed" style={{ color: t.textSecondary }}>
-                            {row.body}
-                          </p>
-                          {hasLink ? (
-                            <p className="mt-2 text-[11px] font-semibold text-accent group-hover:underline">
-                              Open order
+                              className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_12px_currentColor]"
+                              style={{ background: t.accent ?? '#3b82f6', color: t.accent ?? '#3b82f6' }}
+                              aria-hidden
+                            />
+                          ) : (
+                            <span
+                              className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border"
+                              style={{ borderColor: `color-mix(in srgb, ${t.textSecondary} 35%, transparent)` }}
+                              aria-hidden
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <p
+                                className="min-w-0 text-[13px] font-semibold leading-snug tracking-tight"
+                                style={{ color: t.text }}
+                              >
+                                {row.title}
+                              </p>
+                              <span
+                                className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                                style={{
+                                  color: t.textSecondary,
+                                  background: `color-mix(in srgb, ${t.inputBg} 55%, transparent)`,
+                                }}
+                              >
+                                {formatRelativeTime(row.created_at)}
+                              </span>
+                            </div>
+                            <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed" style={{ color: t.textSecondary }}>
+                              {row.body}
                             </p>
-                          ) : null}
+                            {hasLink ? (
+                              <p className="mt-2 text-[11px] font-semibold text-accent group-hover:underline">
+                                {notificationLinkLabel(row.link_url, row.metadata)}
+                              </p>
+                            ) : null}
+                          </div>
                         </div>
-                      </div>
-                    </button>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void deleteNotification(row.id, !row.is_read);
+                        }}
+                        className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-lg border opacity-0 transition-all duration-200 hover:border-red-400/40 hover:bg-red-500/10 hover:text-red-500 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 group-hover:opacity-100"
+                        style={{
+                          borderColor: t.glassBorder,
+                          color: t.textSecondary,
+                          background: `color-mix(in srgb, ${t.inputBg} 80%, transparent)`,
+                        }}
+                        aria-label={`Delete notification: ${row.title}`}
+                        title="Delete"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </li>
                   );
                 })}

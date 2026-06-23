@@ -169,10 +169,15 @@ class NotificationSlaScanner
 
     public function notifyNewPickup(ErpOrder $order): void
     {
-        $this->dispatcher->dispatch(NotificationScenarioSlugs::NEW_PICKUP_ADDED, [
+        $this->notifyNewErpOrder($order);
+    }
+
+    public function notifyNewErpOrder(ErpOrder $order): void
+    {
+        $this->dispatcher->dispatch(NotificationScenarioSlugs::NEW_ERP_ORDER_ADDED, [
             'source_order_id' => (string) ($order->source_order_id ?? $order->id),
             'erp_order_id' => (int) $order->id,
-        ], sprintf('event:new_pickup:order:%d', (int) $order->id));
+        ], sprintf('event:new_erp_order:order:%d', (int) $order->id));
     }
 
     public function notifyReturnAdded(string $orderId): void

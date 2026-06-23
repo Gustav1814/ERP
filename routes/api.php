@@ -84,6 +84,7 @@ Route::prefix('v1/auth')->group(function () {
     Route::middleware('auth:sanctum')->get('/notifications/unread-count', [UserNotificationsController::class, 'unreadCount']);
     Route::middleware('auth:sanctum')->post('/notifications/mark-all-read', [UserNotificationsController::class, 'markAllRead']);
     Route::middleware('auth:sanctum')->patch('/notifications/{userNotification}/read', [UserNotificationsController::class, 'markRead']);
+    Route::middleware('auth:sanctum')->delete('/notifications/{userNotification}', [UserNotificationsController::class, 'destroy']);
 });
 
 Route::prefix('v1')->group(function () {

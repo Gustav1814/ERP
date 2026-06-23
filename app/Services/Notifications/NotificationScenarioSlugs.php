@@ -8,6 +8,8 @@ final class NotificationScenarioSlugs
 
     public const NEW_PICKUP_ADDED = 'new_pickup_added';
 
+    public const NEW_ERP_ORDER_ADDED = 'new_erp_order_added';
+
     public const SORTING_COMPLETE_SERIALIZATION = 'sorting_complete_serialization';
 
     public const DOCK_SORTING_PENDING_SLA = 'dock_sorting_pending_sla';

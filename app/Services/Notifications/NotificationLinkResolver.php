@@ -3,6 +3,8 @@
 namespace App\Services\Notifications;
 
 use App\Models\Crm\ErpOrder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class NotificationLinkResolver
 {
@@ -11,6 +13,10 @@ class NotificationLinkResolver
      */
     public function resolve(string $slug, array $context): ?string
     {
+        if ($slug === NotificationScenarioSlugs::NEW_ERP_ORDER_ADDED) {
+            return 'serialization/scheduled';
+        }
+
         $erpOrderId = (int) ($context['erp_order_id'] ?? 0);
         if ($erpOrderId > 0) {
             $path = 'orders/'.$erpOrderId;
@@ -26,7 +32,7 @@ class NotificationLinkResolver
             return $this->resolveReturnOrderLink($context);
         }
 
-        return 'orders';
+        return null;
     }
 
     public function absoluteUrl(string $hashPath): string
@@ -40,11 +46,11 @@ class NotificationLinkResolver
     /**
      * @param  array<string, scalar|null>  $context
      */
-    private function resolveReturnOrderLink(array $context): string
+    private function resolveReturnOrderLink(array $context): ?string
     {
         $orderId = trim((string) ($context['order_id'] ?? $context['source_order_id'] ?? ''));
         if ($orderId === '') {
-            return 'orders';
+            return null;
         }
 
         $erpId = ErpOrder::query()
@@ -55,6 +61,22 @@ class NotificationLinkResolver
             return 'orders/'.(int) $erpId;
         }
 
-        return 'orders';
+        if (Schema::hasTable('erp_order_inventory_summary_rows')) {
+            $summaryRow = DB::table('erp_order_inventory_summary_rows')
+                ->where('order_id', $orderId)
+                ->select(['erp_order_id', 'id'])
+                ->first();
+
+            if ($summaryRow && (int) ($summaryRow->erp_order_id ?? 0) > 0) {
+                $path = 'orders/'.(int) $summaryRow->erp_order_id;
+                if ((int) ($summaryRow->id ?? 0) > 0) {
+                    $path .= '?summary_row_id='.(int) $summaryRow->id;
+                }
+
+                return $path;
+            }
+        }
+
+        return null;
     }
 }

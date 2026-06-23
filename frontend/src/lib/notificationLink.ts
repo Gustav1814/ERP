@@ -24,12 +24,53 @@ export function navigateNotificationLink(linkUrl?: string | null): void {
   }
 }
 
+function normalizeNotificationPath(linkUrl: string): string {
+  return linkUrl.trim().replace(/^#\/?/, '').split('?')[0]?.toLowerCase() ?? '';
+}
+
+function isSupportedNotificationPath(path: string): boolean {
+  return /^orders\/\d+/.test(path) || /^serialization\//.test(path);
+}
+
+/** True when the notification has a navigable in-app link. */
+export function isActionableNotificationLink(
+  linkUrl?: string | null,
+  metadata?: Record<string, unknown>,
+): boolean {
+  const link = resolveNotificationLink(linkUrl, metadata);
+  if (!link) {
+    return false;
+  }
+
+  return isSupportedNotificationPath(normalizeNotificationPath(link));
+}
+
+export function notificationLinkLabel(
+  linkUrl?: string | null,
+  metadata?: Record<string, unknown>,
+): string {
+  const link = resolveNotificationLink(linkUrl, metadata);
+  if (!link) {
+    return '';
+  }
+
+  const path = normalizeNotificationPath(link);
+  if (/^serialization\//.test(path)) {
+    return 'View scheduled queue';
+  }
+
+  return 'Open order';
+}
+
 export function resolveNotificationLink(
   linkUrl?: string | null,
   metadata?: Record<string, unknown>,
 ): string | null {
   const direct = String(linkUrl ?? '').trim();
   if (direct) {
+    if (!isSupportedNotificationPath(normalizeNotificationPath(direct))) {
+      return null;
+    }
     return direct;
   }
 
