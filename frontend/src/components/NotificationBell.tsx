@@ -7,6 +7,7 @@ import {
   notificationLinkLabel,
   resolveNotificationLink,
 } from '@/src/lib/notificationLink';
+import { dispatchNotificationAlert, NOTIFICATION_BELL_PULSE_EVENT } from '@/src/lib/notificationAlert';
 import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
 
 type NotificationRow = {
@@ -51,26 +52,66 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [isPulsing, setIsPulsing] = useState(false);
   const anchorRef = useRef<HTMLButtonElement | null>(null);
+  const previousUnreadRef = useRef<number | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+
+  const alertForNewNotifications = useCallback(async (nextCount: number) => {
+    const previous = previousUnreadRef.current;
+    previousUnreadRef.current = nextCount;
+    if (previous === null || nextCount <= previous) {
+      return;
+    }
+
+    try {
+      const json = await fetchJson('/api/v1/auth/notifications?limit=1');
+      const rows = Array.isArray(json?.data?.notifications) ? json.data.notifications : [];
+      const latest = rows[0] as NotificationRow | undefined;
+      if (!latest) {
+        dispatchNotificationAlert({
+          title: 'New notification',
+          body: 'You have a new workflow update.',
+        });
+        return;
+      }
+
+      dispatchNotificationAlert({
+        id: String(latest.id),
+        title: latest.title,
+        body: latest.body,
+        link: resolveNotificationLink(latest.link_url, latest.metadata),
+      });
+    } catch {
+      dispatchNotificationAlert({
+        title: 'New notification',
+        body: 'You have a new workflow update.',
+      });
+    }
+  }, []);
 
   const loadUnreadCount = useCallback(async () => {
     try {
       const json = await fetchJson('/api/v1/auth/notifications/unread-count');
       const count = Number(json?.data?.unread_count ?? 0);
-      setUnreadCount(Number.isFinite(count) ? count : 0);
+      const nextCount = Number.isFinite(count) ? Math.max(0, count) : 0;
+      setUnreadCount(nextCount);
+      await alertForNewNotifications(nextCount);
     } catch {
       // Ignore polling errors.
     }
-  }, []);
+  }, [alertForNewNotifications]);
 
   const loadNotifications = useCallback(async () => {
     setLoading(true);
     try {
       const json = await fetchJson('/api/v1/auth/notifications?limit=30');
       const rows = Array.isArray(json?.data?.notifications) ? json.data.notifications : [];
-      setNotifications(rows);
       const count = Number(json?.data?.unread_count ?? 0);
-      setUnreadCount(Number.isFinite(count) ? count : 0);
+      const nextCount = Number.isFinite(count) ? Math.max(0, count) : 0;
+      setNotifications(rows);
+      setUnreadCount(nextCount);
+      previousUnreadRef.current = nextCount;
     } catch {
       setNotifications([]);
     } finally {
@@ -89,10 +130,24 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
         void loadNotifications();
       }
     };
+    const onBellPulse = () => {
+      setIsPulsing(true);
+      if (pulseTimerRef.current != null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+      pulseTimerRef.current = window.setTimeout(() => {
+        setIsPulsing(false);
+      }, 1200);
+    };
     window.addEventListener('erp:notifications-changed', onNotificationsChanged);
+    window.addEventListener(NOTIFICATION_BELL_PULSE_EVENT, onBellPulse);
     return () => {
       window.clearInterval(interval);
+      if (pulseTimerRef.current != null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
       window.removeEventListener('erp:notifications-changed', onNotificationsChanged);
+      window.removeEventListener(NOTIFICATION_BELL_PULSE_EVENT, onBellPulse);
     };
   }, [loadUnreadCount, open, loadNotifications]);
 
@@ -101,6 +156,16 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
       void loadNotifications();
     }
   }, [open, loadNotifications]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadUnreadCount();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [loadUnreadCount]);
 
   const markRead = async (id: number) => {
     try {
@@ -172,7 +237,7 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
         ref={anchorRef}
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+        className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${isPulsing ? 'erp-notification-bell-pulse' : ''}`}
         style={{
           borderColor: t.glassBorder,
           color: open ? t.text : t.textSecondary,

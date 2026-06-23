@@ -1,5 +1,6 @@
 import { fetchWithFallback } from '@/src/lib/api';
 import { navigateNotificationLink } from '@/src/lib/notificationLink';
+import { dispatchNotificationAlert } from '@/src/lib/notificationAlert';
 
 type FirebaseWebConfig = {
   apiKey: string;
@@ -131,6 +132,9 @@ export function setupForegroundFcmMessaging(): () => void {
       const title = payload.notification?.title || 'HB ERP';
       const body = payload.notification?.body || '';
       const data = payload.data || {};
+      const link = String(data.link || data.link_url || '').trim() || null;
+
+      dispatchNotificationAlert({ title, body, link });
 
       if (Notification.permission === 'granted') {
         const notification = new Notification(title, {

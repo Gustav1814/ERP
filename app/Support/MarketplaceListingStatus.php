@@ -76,4 +76,9 @@ final class MarketplaceListingStatus
     {
         return self::normalize($value) === self::SOLD;
     }
+
+    public static function isActiveListing(?string $value): bool
+    {
+        return self::normalize($value) === self::ACTIVE_LISTING;
+    }
 }

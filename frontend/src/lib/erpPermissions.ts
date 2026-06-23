@@ -499,3 +499,24 @@ export function groupPermissionsForEditor(permissions: string[]): PermissionEdit
     permissions: (buckets.get(id) ?? []).sort(sortPermissions),
   }));
 }
+
+export function isItadRole(role: unknown): boolean {
+  return String(role ?? '').trim().toLowerCase() === 'itad';
+}
+
+export function shouldShowItadDashboardForRoles(roles: unknown): boolean {
+  return Array.isArray(roles) && roles.some(isItadRole);
+}
+
+export function isMarketplaceRole(role: unknown): boolean {
+  return String(role ?? '').trim().toLowerCase() === 'marketplace';
+}
+
+export function shouldShowMarketplaceDashboardForRoles(roles: unknown): boolean {
+  return Array.isArray(roles) && roles.some(isMarketplaceRole);
+}
+
+export function isDashboardHashRoute(route: string): boolean {
+  const normalized = String(route ?? '').replace(/^#\/?/, '').split('?')[0].trim().toLowerCase();
+  return normalized === '' || normalized === 'dashboard';
+}

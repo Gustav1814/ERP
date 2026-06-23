@@ -191,7 +191,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
         type="button"
         onClick={() => setActiveNav(item.id)}
         title={collapsed ? item.label : undefined}
-        className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
+        className={`erp-sidebar-nav-row ${active ? 'is-active' : ''} ${isChild ? 'is-child' : ''} group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
           collapsed ? 'justify-center px-0 py-2.5' : `gap-2.5 py-2 ${isChild ? `${pl} pr-3` : 'px-3'}`
         } ${
           active
@@ -209,7 +209,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
       >
         {!isChild && (
           <div
-            className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
+            className={`erp-sidebar-nav-icon relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
               active ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
             }`}
             style={{ backgroundColor: active ? `${t.accent}20` : undefined }}
@@ -273,7 +273,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
               toggleGroup(item.id);
             }}
             title={collapsed ? item.label : undefined}
-            className={`group flex w-full items-center rounded-xl text-left font-medium transition-all duration-200 ${
+            className={`erp-sidebar-nav-row ${showFullHighlight ? 'is-active' : ''} ${hasActiveDescendant ? 'has-active-descendant' : ''} ${isServiceSubgroup ? 'is-service-subgroup' : ''} group flex w-full items-center rounded-xl text-left font-medium transition-all duration-200 ${
               isServiceSubgroup ? 'py-1.5 text-[12px]' : 'py-2 text-[13px]'
             } ${collapsed ? 'justify-center px-0' : `${isServiceSubgroup ? 'pl-7 pr-3' : 'gap-2.5 px-3'}`} ${
               showFullHighlight
@@ -294,7 +294,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
           >
             {!isServiceSubgroup && (
               <div
-                className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
+                className={`erp-sidebar-nav-icon relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
                   showFullHighlight ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
                 }`}
                 style={{ backgroundColor: showFullHighlight ? `${t.accent}20` : undefined }}
@@ -328,6 +328,30 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
     return renderNavButton(item, { depth });
   };
 
+  const lightSidebar = String(t.bgSidebar ?? '').trim().toLowerCase().startsWith('#f');
+  const sidebarBackground = lightSidebar
+    ? [
+        `linear-gradient(180deg, color-mix(in srgb, ${t.bgSidebar} 72%, ${t.bgCard} 28%) 0%, ${t.bgSidebar} 58%, color-mix(in srgb, ${t.bgSidebar} 94%, ${t.text} 6%) 100%)`,
+      ].join(', ')
+    : [
+        `radial-gradient(ellipse 120% 60% at 0% -8%, color-mix(in srgb, ${t.accent} 10%, transparent), transparent 58%)`,
+        `linear-gradient(180deg, color-mix(in srgb, ${t.bgSidebar} 94%, ${t.accent} 6%) 0%, ${t.bgSidebar} 48%, color-mix(in srgb, ${t.bgSidebar} 96%, #000 4%) 100%)`,
+      ].join(', ');
+  const sidebarHover = lightSidebar
+    ? `color-mix(in srgb, ${t.accent} 5%, rgba(15, 23, 42, 0.028))`
+    : `color-mix(in srgb, ${t.accent} 11%, transparent)`;
+  const sidebarHoverIcon = lightSidebar
+    ? `color-mix(in srgb, ${t.accent} 8%, rgba(15, 23, 42, 0.035))`
+    : `color-mix(in srgb, ${t.accent} 17%, transparent)`;
+  const sidebarBorder = lightSidebar ? t.border : t.glassBorder;
+  const sidebarShadow = lightSidebar
+    ? `12px 0 30px color-mix(in srgb, ${t.cardShadow} 92%, transparent)`
+    : `10px 0 34px color-mix(in srgb, ${t.cardShadow} 86%, transparent)`;
+  const brandBackground = `linear-gradient(135deg, ${t.avatarGradientA}, ${t.avatarGradientB})`;
+  const brandShadow = lightSidebar
+    ? `0 10px 22px color-mix(in srgb, ${t.glow} 72%, transparent)`
+    : `0 4px 12px ${t.glow}`;
+
   return (
     <aside
       className="erp-sidebar relative z-20 flex h-full shrink-0 flex-col overflow-hidden transform-gpu antialiased"
@@ -338,24 +362,26 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
         minWidth: collapsed ? '72px' : '240px',
         transition:
           'width 480ms cubic-bezier(0.22, 1, 0.36, 1), min-width 480ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 480ms cubic-bezier(0.22, 1, 0.36, 1)',
-        background: `linear-gradient(180deg, ${t.bgSidebar} 0%, color-mix(in srgb, ${t.bgSidebar} 96%, ${t.accent} 4%) 100%)`,
-        borderRight: `1px solid ${t.glassBorder}`,
-        boxShadow: `4px 0 24px ${t.cardShadow}`,
+        background: sidebarBackground,
+        borderRight: `1px solid ${sidebarBorder}`,
+        boxShadow: sidebarShadow,
         '--sb-text': t.sidebarText,
         '--sb-muted': t.sidebarMuted,
-        '--sb-hover': `color-mix(in srgb, ${t.accent} 11%, transparent)`,
-        '--sb-hover-icon': `color-mix(in srgb, ${t.accent} 17%, transparent)`,
+        '--sb-hover': sidebarHover,
+        '--sb-hover-icon': sidebarHoverIcon,
+        '--sb-active': t.bgSidebarActive,
+        '--sb-accent': t.accent,
       }}
     >
       {/* Brand */}
       <div className={`px-4 py-6 ${collapsed ? 'flex justify-center' : 'flex items-center justify-between'}`}>
         <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3'}`}>
           <div
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold"
+            className="erp-sidebar-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold"
             style={{
-              background: `linear-gradient(135deg, ${t.avatarGradientA}, ${t.avatarGradientB})`,
+              background: brandBackground,
               color: '#fff',
-              boxShadow: `0 4px 12px ${t.glow}`,
+              boxShadow: brandShadow,
             }}
           >
             HB
@@ -405,7 +431,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
             aria-pressed={lockedOpen}
             aria-label={lockedOpen ? 'Unpin sidebar' : 'Pin sidebar open'}
             title={lockedOpen ? 'Unpin — sidebar follows hover' : 'Pin — keep sidebar open'}
-            className={`group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
+            className={`erp-sidebar-nav-row erp-sidebar-pin-row ${lockedOpen ? 'is-active' : ''} group flex w-full items-center rounded-xl text-left text-[13px] font-medium transition-all duration-200 ${
               collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
             } ${
               lockedOpen
@@ -422,7 +448,7 @@ export default function Sidebar({ navItems, activeNav, setActiveNav, t, layout =
             }
           >
             <div
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
+              className={`erp-sidebar-nav-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
                 lockedOpen ? '' : 'group-hover:bg-[color:var(--sb-hover-icon)]'
               }`}
               style={{ backgroundColor: lockedOpen ? `${t.accent}20` : undefined }}

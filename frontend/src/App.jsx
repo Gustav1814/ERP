@@ -38,6 +38,7 @@ import {
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
 import NotificationBell from './components/NotificationBell';
+import NotificationAlertOverlay from './components/NotificationAlertOverlay';
 import { PageLoader, ThemedSelect } from './components/ui';
 import { DiaTextReveal } from './components/ui/dia-text-reveal';
 import {
@@ -67,6 +68,8 @@ import ActivityLogsPage from './pages/ActivityLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import DynamicReportingPage from './pages/DynamicReportingPage';
 import BarcodePrinterPage from './pages/BarcodePrinterPage';
+import ItadDashboardPage from './pages/ItadDashboardPage';
+import MarketplaceDashboardPage from './pages/MarketplaceDashboardPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
 import { clearBrowserFcmToken, registerBrowserFcmToken, setupForegroundFcmMessaging } from './lib/firebaseMessaging';
 import { isErpAdminLoginHash } from './lib/portalRoutes';
@@ -84,6 +87,16 @@ import {
   isInboundSidebarNavId,
 } from './lib/inboundNav';
 import {
+  canViewPage,
+  ERP_NAV_PERMISSIONS,
+  isDashboardHashRoute,
+  MARKETPLACE_VIEW_PERMISSION,
+  readStoredPermissions,
+  readStoredRoles,
+  shouldShowItadDashboardForRoles,
+  shouldShowMarketplaceDashboardForRoles,
+} from './lib/erpPermissions';
+import {
   buildItadProcessingCenterSidebarNav,
   defaultItadHashRoute,
   inhouseHashPrefix,
@@ -94,7 +107,6 @@ import {
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 import { useUnsavedChanges } from './context/UnsavedChangesContext';
-import { canViewPage, ERP_NAV_PERMISSIONS, MARKETPLACE_VIEW_PERMISSION, readStoredPermissions, readStoredRoles } from './lib/erpPermissions';
 import { fetchWorkspaceTheme, saveWorkspaceTheme } from './lib/workspaceTheme';
 import {
   fetchMarketplaceReturnsTodayCount,
@@ -920,7 +932,22 @@ export default function App() {
     if (Array.isArray(live) && live.length > 0) return live;
     return readStoredPermissions();
   }, [authMe]);
-  const shouldAutoLoadCompanies = !isOrderDetailLikeRoute(hashRoute);
+  const userRoles = useMemo(() => {
+    if (Array.isArray(authMe?.roles) && authMe.roles.length > 0) return authMe.roles;
+    return readStoredRoles();
+  }, [authMe]);
+  const showItadDashboardForLoad =
+    shouldShowItadDashboardForRoles(userRoles) && !shouldShowDockDashboardForRoles(userRoles);
+  const showMarketplaceDashboardForLoad =
+    shouldShowMarketplaceDashboardForRoles(userRoles) &&
+    !shouldShowDockDashboardForRoles(userRoles) &&
+    !shouldShowItadDashboardForRoles(userRoles);
+  const shouldAutoLoadCompanies =
+    !isOrderDetailLikeRoute(hashRoute) &&
+    !(
+      (showItadDashboardForLoad || showMarketplaceDashboardForLoad) &&
+      isDashboardHashRoute(hashRoute)
+    );
 
   const visibleNavItems = useMemo(() => {
     const filtered = navItems.filter((i) => {
@@ -1063,9 +1090,11 @@ export default function App() {
   }, []);
 
   const renderPage = () => {
-    const showDockDashboard = shouldShowDockDashboardForRoles(
-      Array.isArray(authMe?.roles) ? authMe.roles : readStoredRoles(),
-    );
+    const roles = userRoles;
+    const showDockDashboard = shouldShowDockDashboardForRoles(roles);
+    const showItadDashboard = !showDockDashboard && shouldShowItadDashboardForRoles(roles);
+    const showMarketplaceDashboard =
+      !showDockDashboard && !showItadDashboard && shouldShowMarketplaceDashboardForRoles(roles);
 
     if (isInboundSidebarNavId(activeNav)) {
       return <SerializationPage />;
@@ -1123,6 +1152,16 @@ export default function App() {
           />
         );
       default:
+        if (showItadDashboard && userPermissions.includes('dashboard.view')) {
+          return <ItadDashboardPage t={t} darkMode={darkMode} />;
+        }
+        if (
+          showMarketplaceDashboard &&
+          userPermissions.includes('dashboard.view') &&
+          userPermissions.includes(MARKETPLACE_VIEW_PERMISSION)
+        ) {
+          return <MarketplaceDashboardPage t={t} darkMode={darkMode} />;
+        }
         return userPermissions.includes('dashboard.view') ? (
           <DashboardPage t={t} darkMode={darkMode} showDockDashboard={showDockDashboard} />
         ) : null;
@@ -1153,9 +1192,9 @@ export default function App() {
                     `radial-gradient(ellipse 560px 440px at 48% 40%, color-mix(in srgb, ${t.chartA} 5%, transparent), transparent 52%)`,
                   ].join(', ')
                 : [
-                    `radial-gradient(ellipse 1100px 820px at 62% -8%, color-mix(in srgb, ${t.accent} 18%, transparent), transparent 52%)`,
-                    `radial-gradient(ellipse 900px 640px at 10% 90%, color-mix(in srgb, ${t.accent} 10%, transparent), transparent 56%)`,
-                    `radial-gradient(ellipse 720px 520px at 92% 18%, color-mix(in srgb, ${t.accent} 7%, transparent), transparent 50%)`,
+                    `radial-gradient(ellipse 1200px 860px at 62% -12%, ${t.meshAccent}, transparent 64%)`,
+                    `radial-gradient(ellipse 980px 680px at 8% 96%, ${t.meshSecondary}, transparent 68%)`,
+                    `radial-gradient(ellipse 720px 520px at 94% 20%, color-mix(in srgb, ${t.accent} 3%, transparent), transparent 62%)`,
                   ].join(', '),
             }}
           />
@@ -1192,6 +1231,7 @@ export default function App() {
           ) : null}
 
           <main className="relative z-10 flex min-w-0 flex-1 flex-col overflow-auto">
+            <NotificationAlertOverlay t={t} />
             <div className="flex shrink-0 items-center justify-between gap-4 px-4 py-3 lg:px-6 lg:hidden">
               <button
                 type="button"

@@ -23,7 +23,9 @@ use App\Http\Controllers\Api\Crm\DeviceController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
 use App\Http\Controllers\Api\Crm\IndustryTypeController;
 use App\Http\Controllers\Api\Crm\IntakeController;
+use App\Http\Controllers\Api\Crm\ItadDashboardController;
 use App\Http\Controllers\Api\Crm\InventoryTypeController;
+use App\Http\Controllers\Api\Crm\MarketplaceDashboardController;
 use App\Http\Controllers\Api\Crm\MarketplaceListedTypeOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceListingStatusOptionController;
 use App\Http\Controllers\Api\Crm\MarketplacePkStatusOptionController;
@@ -112,6 +114,12 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/intake/pending/{id}', [IntakeController::class, 'show']);
         Route::post('/intake/pending/{id}/discard', [IntakeController::class, 'discard']);
         Route::post('/import/commit', [ImportCommitController::class, 'store']);
+        Route::middleware('permission:'.implode('|', ErpOrderViewPermissions::ITAD_VIEW).',sanctum')->group(function () {
+            Route::get('/dashboard/itad', [ItadDashboardController::class, 'show']);
+        });
+        Route::middleware('permission:marketplace.view,sanctum')->group(function () {
+            Route::get('/dashboard/marketplace', [MarketplaceDashboardController::class, 'show']);
+        });
     });
 
     // Devices (flat summary view)

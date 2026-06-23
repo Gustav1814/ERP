@@ -50,7 +50,9 @@ export function MagicCard({
   const orbVisible = useSpring(0, { stiffness: 300, damping: 35 });
   const glowOpacityRef = useRef(glowOpacity);
 
-  useEffect(() => { glowOpacityRef.current = glowOpacity; }, [glowOpacity]);
+  useEffect(() => {
+    glowOpacityRef.current = isDark ? glowOpacity : glowOpacity * 0.45;
+  }, [glowOpacity, isDark]);
 
   const reset = useCallback(
     (reason: 'enter' | 'leave' | 'global' | 'init' = 'leave') => {
@@ -127,7 +129,7 @@ export function MagicCard({
               filter: `blur(${glowBlur}px)`,
               opacity: orbVisible,
               background: `linear-gradient(${glowAngle}deg, ${glowFrom}, ${glowTo})`,
-              mixBlendMode: isDark ? 'screen' : 'multiply',
+              mixBlendMode: isDark ? 'screen' : 'soft-light',
               willChange: 'transform, opacity',
             }}
           />
