@@ -50,6 +50,22 @@ describe('summaryTableValidation', () => {
     expect(duplicates).toEqual([]);
   });
 
+  it('allows multiple missing placeholder serials in any casing', () => {
+    expect(isExemptSerialNumber('missing')).toBe(true);
+    expect(isExemptSerialNumber('Missing')).toBe(true);
+    expect(isExemptSerialNumber('MISSING')).toBe(true);
+    const duplicates = duplicateSerialNumbersInSummaries([
+      {
+        summaries: [
+          { serial_number: 'missing' },
+          { serial_number: 'Missing' },
+          { serial_number: 'MISSING' },
+        ],
+      },
+    ]);
+    expect(duplicates).toEqual([]);
+  });
+
   it('classifies serialization table save validation messages', () => {
     expect(
       isSerializationTableSaveMessage('Duplicate serial number(s), each line must be unique: 4R6CDV2'),

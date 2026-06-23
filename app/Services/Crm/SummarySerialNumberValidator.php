@@ -7,6 +7,9 @@ use Illuminate\Support\Facades\Schema;
 
 class SummarySerialNumberValidator
 {
+    /** @var list<string> */
+    private const EXEMPT_SERIALS = ['n/a', 'missing'];
+
     /**
      * @param  array<int, array<string, mixed>>  $devices
      */
@@ -63,7 +66,7 @@ class SummarySerialNumberValidator
     public static function normalizeSerial(string $serial): string
     {
         $normalized = strtolower(trim($serial));
-        if ($normalized === '' || $normalized === 'n/a') {
+        if ($normalized === '' || self::isExemptSerial($serial)) {
             return '';
         }
 
@@ -72,7 +75,7 @@ class SummarySerialNumberValidator
 
     public static function isExemptSerial(string $serial): bool
     {
-        return strtolower(trim($serial)) === 'n/a';
+        return in_array(strtolower(trim($serial)), self::EXEMPT_SERIALS, true);
     }
 
     /**

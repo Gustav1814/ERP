@@ -19,9 +19,11 @@ export function serialNumberDuplicateKey(serial: string): string {
   return String(serial ?? '').trim().toLowerCase();
 }
 
-/** Placeholder serials (e.g. N/A) are not subject to uniqueness checks. */
+const EXEMPT_SERIAL_NUMBERS = new Set(['n/a', 'missing']);
+
+/** Placeholder serials (e.g. N/A, missing) are not subject to uniqueness checks. */
 export function isExemptSerialNumber(serial: string): boolean {
-  return serialNumberDuplicateKey(serial) === 'n/a';
+  return EXEMPT_SERIAL_NUMBERS.has(serialNumberDuplicateKey(serial));
 }
 
 export type DuplicateSerialSummary = {
