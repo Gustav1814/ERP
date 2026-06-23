@@ -104,6 +104,7 @@ import {
 } from '@/src/lib/marketplaceProcessedRows';
 import { MarketplaceProcessedRowsTable } from '@/src/components/marketplace/MarketplaceProcessedRowsTable';
 import { fetchMarketplaceReturnsRows, dispatchMarketplaceReturnsTodayCount } from '@/src/lib/marketplaceReturnsRowsApi';
+import { fetchMarketplacePendingOrders, type MarketplacePendingOrder } from '@/src/lib/marketplacePendingOrdersApi';
 import {
   marketplaceListedTypeOptions,
   marketplaceListedTypeTabCounts as countMarketplaceListedTypeTabs,
@@ -529,6 +530,11 @@ export default function OrdersPage({
   const [returnsRowsTotal, setReturnsRowsTotal] = useState(0);
   const [returnsReturnedToday, setReturnsReturnedToday] = useState(0);
   const [returnsUniqueOrders, setReturnsUniqueOrders] = useState(0);
+  const [pendingOrders, setPendingOrders] = useState<MarketplacePendingOrder[]>([]);
+  const [pendingOrdersLoading, setPendingOrdersLoading] = useState(false);
+  const [pendingOrdersPage, setPendingOrdersPage] = useState(1);
+  const [pendingOrdersPageSize, setPendingOrdersPageSize] = useState(50);
+  const [pendingOrdersTotal, setPendingOrdersTotal] = useState(0);
   const showMarketplaceRowTable =
     marketplaceMode &&
     (marketplaceStage === 'processed' ||
@@ -674,6 +680,34 @@ export default function OrdersPage({
     };
   }, [marketplaceStage, showMarketplaceRowTable, returnsRowsPage, returnsRowsPageSize, search]);
 
+  const usePendingOrdersApi = marketplaceMode && marketplaceStage === 'pending-processing' && selectedOrderId == null;
+
+  useEffect(() => {
+    if (!usePendingOrdersApi) return;
+    let cancelled = false;
+    setPendingOrdersLoading(true);
+    void fetchMarketplacePendingOrders({
+      page: pendingOrdersPage,
+      perPage: pendingOrdersPageSize,
+      search,
+    })
+      .then(({ orders: nextOrders, meta }) => {
+        if (cancelled) return;
+        setPendingOrders(nextOrders);
+        setPendingOrdersTotal(meta.total);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPendingOrders([]);
+          setPendingOrdersTotal(0);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPendingOrdersLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [usePendingOrdersApi, pendingOrdersPage, pendingOrdersPageSize, search]);
+
   const marketplaceStageRows = useMemo(() => {
     if (!showMarketplaceRowTable || marketplaceStage === 'returns') return [];
     return marketplaceRowsForStage(rows, marketplaceStage as MarketplaceStageRowFilter);
@@ -739,13 +773,44 @@ export default function OrdersPage({
   const totalsScopeRows = marketplaceMode || queueStatusFilter ? queueRows : rows;
 
   const {
-    page: ordersPage,
-    setPage: setOrdersPage,
-    pageSize: ordersPageSize,
-    setPageSize: setOrdersPageSize,
-    totalItems: ordersTotal,
-    pagedItems: pagedOrders,
+    page: ordersPageLocal,
+    setPage: setOrdersPageLocal,
+    pageSize: ordersPageSizeLocal,
+    setPageSize: setOrdersPageSizeLocal,
+    totalItems: ordersTotalLocal,
+    pagedItems: pagedOrdersLocal,
   } = useClientPagination(filtered, [search, queueStatusFilter, ordersListFilters]);
+
+  const pendingOrderRows = useMemo(() => {
+    if (!usePendingOrdersApi) return [];
+    return pendingOrders.map((po) => ({
+      id: po.id,
+      source_order_id: po.source_order_id,
+      company_id: po.company_id,
+      company_name: po.company_name,
+      marketplace_pushed_at: po.order_pushed_at,
+      created_at: po.created_at,
+      crm_payload_json: null,
+      statuses: [],
+      status: '',
+      quantity: po.total_rows,
+      type_of_equipment: '',
+      summary_rows: [],
+      _pendingApiMetrics: {
+        totalRows: po.total_rows,
+        pushedRows: po.pushed_rows,
+        pendingRows: po.pending_rows,
+        pushedTodayRows: po.today_pushed_rows,
+      },
+    })) as any[];
+  }, [usePendingOrdersApi, pendingOrders]);
+
+  const pagedOrders = usePendingOrdersApi ? pendingOrderRows : pagedOrdersLocal;
+  const ordersPage = usePendingOrdersApi ? pendingOrdersPage : ordersPageLocal;
+  const setOrdersPage = usePendingOrdersApi ? setPendingOrdersPage : setOrdersPageLocal;
+  const ordersPageSize = usePendingOrdersApi ? pendingOrdersPageSize : ordersPageSizeLocal;
+  const setOrdersPageSize = usePendingOrdersApi ? setPendingOrdersPageSize : setOrdersPageSizeLocal;
+  const ordersTotal = usePendingOrdersApi ? pendingOrdersTotal : ordersTotalLocal;
 
   const {
     page: processedRowsPage,
@@ -807,10 +872,7 @@ export default function OrdersPage({
   const pagedActiveMarketplaceStageRows =
     marketplaceStage === 'returns' ? returnsRows : pagedMarketplaceStageRows;
 
-  useEffect(() => {
-    if (!showMarketplaceRowTable || !companiesLoaded || marketplaceStage === 'returns') return;
-    void refreshCompanies({ silent: true });
-  }, [showMarketplaceRowTable, companiesLoaded, refreshCompanies, marketplaceStage]);
+  // Removed: silent refreshCompanies on marketplace row table mount was causing double-fetch
 
   const selectedOrder = useMemo(
     () =>
@@ -1148,7 +1210,10 @@ export default function OrdersPage({
     }
   };
 
-  if (!companiesLoaded && selectedOrderId == null) {
+  if (usePendingOrdersApi && pendingOrdersLoading && pendingOrders.length === 0) {
+    return <PageLoader label="Loading marketplace…" layout="screen" />;
+  }
+  if (!usePendingOrdersApi && !companiesLoaded && selectedOrderId == null) {
     return <PageLoader label={marketplaceMode ? 'Loading marketplace…' : 'Loading orders…'} layout="screen" />;
   }
 
@@ -1858,7 +1923,7 @@ export default function OrdersPage({
               const tableDeviceCount = orderInventoryTableDeviceCount(r);
               const marketplacePushMetrics =
                 marketplaceMode && marketplaceStage === 'pending-processing'
-                  ? marketplaceOrderPushMetrics(r)
+                  ? ((r as any)._pendingApiMetrics ?? marketplaceOrderPushMetrics(r))
                   : null;
               const marketplaceTotalItems =
                 marketplacePushMetrics && marketplacePushMetrics.totalRows > 0

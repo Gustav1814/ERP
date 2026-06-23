@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\WorkspaceThemeController;
 use App\Http\Controllers\Api\Crm\AccountManagerController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
 use App\Http\Controllers\Api\Crm\CompanyPortalSettingsController;
+use App\Http\Controllers\Api\Crm\DashboardSummaryController;
 use App\Http\Controllers\Api\Crm\DeviceController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
 use App\Http\Controllers\Api\Crm\IndustryTypeController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\Api\Crm\MarketplaceDashboardController;
 use App\Http\Controllers\Api\Crm\MarketplaceListedTypeOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceListingStatusOptionController;
 use App\Http\Controllers\Api\Crm\MarketplacePkStatusOptionController;
+use App\Http\Controllers\Api\Crm\MarketplacePendingOrdersController;
 use App\Http\Controllers\Api\Crm\MarketplaceReturnsRowsController;
 use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
@@ -110,6 +112,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
 
     // Dashboard / intake
     Route::middleware('permission:dashboard.view,sanctum')->group(function () {
+        Route::get('/dashboard/summary', [DashboardSummaryController::class, 'show']);
         Route::get('/intake/pending', [IntakeController::class, 'pending']);
         Route::get('/intake/pending/{id}', [IntakeController::class, 'show']);
         Route::post('/intake/pending/{id}/discard', [IntakeController::class, 'discard']);
@@ -129,6 +132,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
 
     Route::middleware('permission:marketplace.view,sanctum')->group(function () {
         Route::get('/marketplace/returns-rows', [MarketplaceReturnsRowsController::class, 'index']);
+        Route::get('/marketplace/pending-orders', [MarketplacePendingOrdersController::class, 'index']);
     });
 
     // Companies

@@ -346,6 +346,11 @@ function isOrderDetailLikeRoute(route) {
   return false;
 }
 
+function isMarketplacePendingRoute(route) {
+  const normalized = String(route ?? '').replace(/^#\/?/, '').trim().toLowerCase();
+  return /^marketplace(\/pending-processing)?$/.test(normalized);
+}
+
 function getActiveNavFromHash() {
   return resolveActiveNavFromRoute(getHashRoute());
 }
@@ -944,6 +949,8 @@ export default function App() {
     !shouldShowItadDashboardForRoles(userRoles);
   const shouldAutoLoadCompanies =
     !isOrderDetailLikeRoute(hashRoute) &&
+    !isMarketplacePendingRoute(hashRoute) &&
+    !isDashboardHashRoute(hashRoute) &&
     !(
       (showItadDashboardForLoad || showMarketplaceDashboardForLoad) &&
       isDashboardHashRoute(hashRoute)
@@ -1026,7 +1033,7 @@ export default function App() {
     };
 
     window.addEventListener(MARKETPLACE_RETURNS_TODAY_EVENT, onReturnsTodayUpdated);
-    const intervalId = window.setInterval(loadReturnsTodayCount, 120_000);
+    const intervalId = window.setInterval(loadReturnsTodayCount, 300_000);
 
     return () => {
       cancelled = true;
@@ -2072,6 +2079,8 @@ function DashboardPage({ t, darkMode, showDockDashboard = false }) {
   const [pendingIntakes, setPendingIntakes] = useState([]);
   const [intakeLoading, setIntakeLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [summaryData, setSummaryData] = useState(null);
+  const [summaryLoaded, setSummaryLoaded] = useState(false);
 
   const loadIntake = async () => {
     try {
@@ -2091,6 +2100,17 @@ function DashboardPage({ t, darkMode, showDockDashboard = false }) {
     }
   };
 
+  const loadSummary = async () => {
+    try {
+      const res = await fetchJson('/api/v1/crm/dashboard/summary');
+      if (res?.data) setSummaryData(res.data);
+    } catch (_) {
+      // fall back to companies-based data
+    } finally {
+      setSummaryLoaded(true);
+    }
+  };
+
   useEffect(() => {
     if (showDockDashboard) {
       setIntakeLoading(false);
@@ -2101,7 +2121,7 @@ function DashboardPage({ t, darkMode, showDockDashboard = false }) {
     (async () => {
       setIntakeLoading(true);
       try {
-        await loadIntake();
+        await Promise.all([loadIntake(), loadSummary()]);
       } finally {
         if (!cancelled) setIntakeLoading(false);
       }
@@ -2111,7 +2131,7 @@ function DashboardPage({ t, darkMode, showDockDashboard = false }) {
     };
   }, [showDockDashboard]);
 
-  const loading = !companiesLoaded || (!showDockDashboard && intakeLoading);
+  const loading = (!summaryLoaded && !companiesLoaded) || (!showDockDashboard && intakeLoading);
 
   const loadDashboard = async () => {
     setLoadError('');
@@ -2119,10 +2139,10 @@ function DashboardPage({ t, darkMode, showDockDashboard = false }) {
       setIntakeLoading(true);
     }
     try {
-      await refreshCompanies({ silent: false });
-      if (!showDockDashboard) {
-        await loadIntake();
-      }
+      await Promise.all([
+        showDockDashboard ? refreshCompanies({ silent: false }) : loadSummary(),
+        !showDockDashboard ? loadIntake() : Promise.resolve(),
+      ]);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Unable to load dashboard.');
       if (!showDockDashboard) {
@@ -2136,6 +2156,79 @@ function DashboardPage({ t, darkMode, showDockDashboard = false }) {
   };
 
   const dashboardData = useMemo(() => {
+    if (summaryData && !showDockDashboard) {
+      const palette = [t.chartA, t.chartB, t.chartC, t.chartD, t.accent, t.green, t.amber];
+      const last7Days = (summaryData.last_7_days ?? []).map((d) => ({
+        key: d.date,
+        day: d.day,
+        orders: d.orders ?? 0,
+      }));
+
+      const recentOrders = (summaryData.recent_orders ?? []).map((order) => ({
+        id: order.source_order_id || `ERP-${order.id ?? ''}`,
+        orderId: order.id ?? null,
+        companyId: order.company_id ?? null,
+        company: order.company_name ?? 'Unknown company',
+        industryType: String(order.customer_type || ''),
+        time: relativeTimeFromIso(String(order.created_at ?? '')),
+      }));
+
+      const rawIndustry = summaryData.industry_data ?? [];
+      const top = rawIndustry.slice(0, 6);
+      const rest = rawIndustry.slice(6);
+      const otherValue = rest.reduce((sum, i) => sum + (i.value ?? 0), 0);
+      const industryData = [...top, ...(otherValue > 0 ? [{ name: 'Other', value: otherValue }] : [])].map((i, idx) => ({
+        ...i,
+        color: palette[idx % palette.length],
+      }));
+
+      const kpiCardsLive = [
+        {
+          label: 'Companies',
+          value: summaryData.companies_count ?? 0,
+          delta: 0,
+          icon: Building2,
+          color: t.chartA,
+          points: last7Days.map((d) => ({ y: d.orders })),
+        },
+        {
+          label: 'Orders',
+          value: summaryData.orders_count ?? 0,
+          delta: 0,
+          icon: FileCheck,
+          color: t.chartB,
+          points: last7Days.map((d) => ({ y: d.orders })),
+        },
+        {
+          label: 'Completed',
+          value: summaryData.completed ?? 0,
+          delta: 0,
+          icon: CheckCircle2,
+          color: t.chartC,
+          points: last7Days.map((d) => ({ y: d.orders })),
+        },
+        {
+          label: 'New (24h)',
+          value: summaryData.new_from_crm_24h ?? 0,
+          delta: 0,
+          icon: Clock,
+          color: t.chartD,
+          points: last7Days.map((d) => ({ y: d.orders })),
+        },
+      ];
+
+      return {
+        orders: [],
+        inProgress: summaryData.in_progress ?? 0,
+        completed: summaryData.completed ?? 0,
+        newCompanies: summaryData.new_companies ?? 0,
+        newFromCrm24h: summaryData.new_from_crm_24h ?? 0,
+        recentOrders,
+        industryData,
+        kpiCardsLive,
+      };
+    }
+
     const orders = companies.flatMap((company) =>
       (Array.isArray(company?.orders) ? company.orders : []).map((order) => ({
         ...order,
@@ -2250,7 +2343,7 @@ function DashboardPage({ t, darkMode, showDockDashboard = false }) {
       industryData,
       kpiCardsLive,
     };
-  }, [companies, pendingIntakes, t.chartA, t.chartB, t.chartC, t.chartD]);
+  }, [companies, summaryData, showDockDashboard, pendingIntakes, t.chartA, t.chartB, t.chartC, t.chartD]);
 
   const dockDashboardData = useMemo(() => {
     if (!showDockDashboard) return null;

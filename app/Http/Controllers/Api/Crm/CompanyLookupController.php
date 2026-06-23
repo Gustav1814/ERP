@@ -67,7 +67,7 @@ class CompanyLookupController extends Controller
     {
         $summaryOnly = $request->boolean('summary');
         $relations = $summaryOnly
-            ? ['addresses', 'orders', 'users.pickupAddresses']
+            ? ['addresses', 'orders', 'users']
             : ['addresses', 'orders.detailRows', 'users.pickupAddresses'];
         $query = Company::query()
             ->with($relations)
@@ -258,6 +258,19 @@ class CompanyLookupController extends Controller
         $summaryRowsByOrder = DB::table('erp_order_inventory_summary_rows')
             ->whereIn('erp_order_id', $orderIds)
             ->whereIn('source_kind', ['summary_table', 'legacy_summary'])
+            ->select([
+                'id', 'erp_order_id', 'row_index', 'source_kind',
+                'device_type', 'order_id', 'serial_number', 'inventory_type', 'inventory_number',
+                'location', 'part_number', 'model_type', 'processor', 'gpu', 'ram', 'storage',
+                'os', 'display', 'touch', 'cosmetic_condition_grade',
+                'data_wipe_enabled', 'data_wipe_calendar',
+                'next_step', 'notes',
+                'marketplace_pushed_at', 'marketplace_pushed_by',
+                'marketplace_processed_at', 'marketplace_shipment_id', 'marketplace_shipment_date',
+                'marketplace_listing_status', 'marketplace_listed_type', 'marketplace_listed_at',
+                'pulled', 'returned', 'returned_date',
+                'pk_status', 'pk_date', 'asin', 'pk_team_notes',
+            ])
             ->orderBy('row_index')
             ->get()
             ->groupBy('erp_order_id');

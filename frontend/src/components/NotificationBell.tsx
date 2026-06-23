@@ -123,7 +123,7 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
     void loadUnreadCount();
     const interval = window.setInterval(() => {
       void loadUnreadCount();
-    }, 60000);
+    }, 120000);
     const onNotificationsChanged = () => {
       void loadUnreadCount();
       if (open) {
