@@ -1238,7 +1238,6 @@ export default function App() {
           ) : null}
 
           <main className="relative z-10 flex min-w-0 flex-1 flex-col overflow-auto">
-            <NotificationAlertOverlay t={t} />
             <div className="flex shrink-0 items-center justify-between gap-4 px-4 py-3 lg:px-6 lg:hidden">
               <button
                 type="button"
@@ -1298,6 +1297,7 @@ export default function App() {
               )}
             </div>
           </main>
+          <NotificationAlertOverlay t={t} darkMode={darkMode} />
         </div>
       </CrmSharedDataProvider>
     </CompaniesSyncProvider>
