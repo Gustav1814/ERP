@@ -120,7 +120,7 @@ class OrderRelationalSyncService
      * Row-level flags updated outside the serialization editor (e.g. returns / pulled) must
      * survive the replace-for-order sync when another user saves the summary table.
      *
-     * @return array<string, array{pulled?: bool, returned?: bool, returned_date?: ?string, created_at?: ?string}>
+     * @return array<string, array<string, mixed>>
      */
     private static function capturePreservedSummaryRowFields(int $erpOrderId): array
     {
@@ -128,7 +128,7 @@ class OrderRelationalSyncService
             return [];
         }
 
-        $columns = ['order_id', 'created_at'];
+        $columns = ['id', 'order_id', 'created_at'];
         $hasPulled = Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled');
         $hasReturned = Schema::hasColumn('erp_order_inventory_summary_rows', 'returned');
         if ($hasPulled) {
@@ -137,6 +137,23 @@ class OrderRelationalSyncService
         if ($hasReturned) {
             $columns[] = 'returned';
             $columns[] = 'returned_date';
+        }
+
+        $marketplaceColumns = [
+            'marketplace_pushed_at',
+            'marketplace_pushed_by',
+            'marketplace_processed_at',
+            'marketplace_processed_by',
+            'marketplace_shipment_id',
+            'marketplace_shipment_date',
+            'marketplace_listing_status',
+            'marketplace_listed_type',
+            'marketplace_listed_at',
+        ];
+        foreach ($marketplaceColumns as $column) {
+            if (Schema::hasColumn('erp_order_inventory_summary_rows', $column)) {
+                $columns[] = $column;
+            }
         }
 
         $out = [];
@@ -156,6 +173,31 @@ class OrderRelationalSyncService
             $createdAt = self::nullableString($row->created_at ?? null);
             if ($createdAt !== null) {
                 $preserved['created_at'] = $createdAt;
+            }
+            foreach ($marketplaceColumns as $column) {
+                if (! in_array($column, $columns, true)) {
+                    continue;
+                }
+                $value = $row->{$column} ?? null;
+                if ($value === null || (is_string($value) && trim($value) === '')) {
+                    continue;
+                }
+                $preserved[$column] = is_string($value) ? $value : (string) $value;
+            }
+            if (Schema::hasTable('erp_order_summary_row_marketplace_adjustments')) {
+                $adjustments = DB::table('erp_order_summary_row_marketplace_adjustments')
+                    ->where('summary_row_id', (int) $row->id)
+                    ->orderBy('position')
+                    ->get(['adjustment_id', 'label', 'value', 'enabled', 'custom', 'position']);
+                if ($adjustments->isNotEmpty()) {
+                    $preserved['marketplace_adjustments'] = $adjustments->map(static fn ($adjustment) => [
+                        'id' => $adjustment->adjustment_id,
+                        'label' => $adjustment->label,
+                        'value' => $adjustment->value,
+                        'enabled' => (bool) $adjustment->enabled,
+                        'custom' => (bool) $adjustment->custom,
+                    ])->all();
+                }
             }
             $out[$key] = $preserved;
         }
@@ -400,15 +442,15 @@ class OrderRelationalSyncService
                 'pk_date' => self::date($summary['pk_date'] ?? null),
                 'asin' => self::nullableString($summary['asin'] ?? null),
                 'pk_team_notes' => self::nullableString($summary['pk_team_notes'] ?? null),
-                'marketplace_pushed_at' => self::timestamp($summary['marketplace_pushed_at'] ?? null),
-                'marketplace_pushed_by' => self::nullableString($summary['marketplace_pushed_by'] ?? null),
-                'marketplace_processed_at' => self::timestamp($summary['marketplace_processed_at'] ?? null),
-                'marketplace_processed_by' => self::nullableString($summary['marketplace_processed_by'] ?? null),
-                'marketplace_shipment_id' => self::nullableString($summary['marketplace_shipment_id'] ?? null),
-                'marketplace_shipment_date' => self::date($summary['marketplace_shipment_date'] ?? null),
-                'marketplace_listing_status' => self::nullableString($summary['marketplace_listing_status'] ?? null),
-                'marketplace_listed_type' => self::nullableString($summary['marketplace_listed_type'] ?? null),
-                'marketplace_listed_at' => self::timestamp($summary['marketplace_listed_at'] ?? null),
+                'marketplace_pushed_at' => self::summaryTimestampOrPreserved($summary, $preserved, 'marketplace_pushed_at'),
+                'marketplace_pushed_by' => self::summaryStringOrPreserved($summary, $preserved, 'marketplace_pushed_by'),
+                'marketplace_processed_at' => self::summaryTimestampOrPreserved($summary, $preserved, 'marketplace_processed_at'),
+                'marketplace_processed_by' => self::summaryStringOrPreserved($summary, $preserved, 'marketplace_processed_by'),
+                'marketplace_shipment_id' => self::summaryStringOrPreserved($summary, $preserved, 'marketplace_shipment_id'),
+                'marketplace_shipment_date' => self::summaryDateOrPreserved($summary, $preserved, 'marketplace_shipment_date'),
+                'marketplace_listing_status' => self::summaryStringOrPreserved($summary, $preserved, 'marketplace_listing_status'),
+                'marketplace_listed_type' => self::summaryStringOrPreserved($summary, $preserved, 'marketplace_listed_type'),
+                'marketplace_listed_at' => self::summaryTimestampOrPreserved($summary, $preserved, 'marketplace_listed_at'),
                 'created_at' => self::timestamp($preserved['created_at'] ?? null) ?? $now,
                 'updated_at' => $now,
             ], array_merge(
@@ -431,7 +473,11 @@ class OrderRelationalSyncService
                     : [],
             )));
 
-            self::insertMarketplaceAdjustments($summaryRowId, (array) ($summary['marketplace_adjustments'] ?? []), $now);
+            self::insertMarketplaceAdjustments(
+                $summaryRowId,
+                self::summaryAdjustmentsOrPreserved($summary, $preserved),
+                $now,
+            );
             self::insertSummaryRowMedia($summaryRowId, (array) ($summary['pictures'] ?? []), $now);
         }
     }
@@ -715,6 +761,65 @@ class OrderRelationalSyncService
             'name' => self::nullableString($record['name'] ?? null),
             'email' => self::nullableString($record['email'] ?? null),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $preserved
+     */
+    private static function summaryStringOrPreserved(array $summary, ?array $preserved, string $key): ?string
+    {
+        $fromSummary = self::nullableString($summary[$key] ?? null);
+        if ($fromSummary !== null) {
+            return $fromSummary;
+        }
+
+        return self::nullableString($preserved[$key] ?? null);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $preserved
+     */
+    private static function summaryTimestampOrPreserved(array $summary, ?array $preserved, string $key): ?string
+    {
+        $fromSummary = self::timestamp($summary[$key] ?? null);
+        if ($fromSummary !== null) {
+            return $fromSummary;
+        }
+
+        return self::timestamp($preserved[$key] ?? null);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $preserved
+     */
+    private static function summaryDateOrPreserved(array $summary, ?array $preserved, string $key): ?string
+    {
+        $fromSummary = self::date($summary[$key] ?? null);
+        if ($fromSummary !== null) {
+            return $fromSummary;
+        }
+
+        return self::date($preserved[$key] ?? null);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $preserved
+     * @return array<int, array<string, mixed>>
+     */
+    private static function summaryAdjustmentsOrPreserved(array $summary, ?array $preserved): array
+    {
+        $adjustments = array_values(array_filter(
+            (array) ($summary['marketplace_adjustments'] ?? []),
+            static fn ($item) => is_array($item),
+        ));
+        if ($adjustments !== []) {
+            return $adjustments;
+        }
+
+        return array_values(array_filter(
+            (array) ($preserved['marketplace_adjustments'] ?? []),
+            static fn ($item) => is_array($item),
+        ));
     }
 
     private static function nullableString(mixed $value): ?string

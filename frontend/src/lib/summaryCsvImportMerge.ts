@@ -71,6 +71,48 @@ export function collectCsvImportConflicts(
   return conflicts;
 }
 
+/** Keep marketplace workflow + PK fields when CSV overwrites an existing summary row. */
+export function preserveSummaryWorkflowOnCsvReplace<
+  T extends {
+    order_id: string;
+    notes: string;
+    created_at?: string;
+    pk_status?: string;
+    pk_date?: string;
+    asin?: string;
+    pk_team_notes?: string;
+    pictures?: unknown;
+    marketplace_pushed_at?: string;
+    marketplace_pushed_by?: string;
+    marketplace_processed_at?: string;
+    marketplace_processed_by?: string;
+    marketplace_shipment_id?: string;
+    marketplace_shipment_date?: string;
+    marketplace_listing_status?: string;
+    marketplace_listed_at?: string;
+    marketplace_adjustments?: unknown;
+  },
+>(existing: T, imported: T): T {
+  return {
+    ...imported,
+    created_at: existing.created_at ?? imported.created_at,
+    pk_status: existing.pk_status,
+    pk_date: existing.pk_date,
+    asin: existing.asin,
+    pk_team_notes: existing.pk_team_notes,
+    pictures: existing.pictures,
+    marketplace_pushed_at: existing.marketplace_pushed_at,
+    marketplace_pushed_by: existing.marketplace_pushed_by,
+    marketplace_processed_at: existing.marketplace_processed_at,
+    marketplace_processed_by: existing.marketplace_processed_by,
+    marketplace_shipment_id: existing.marketplace_shipment_id,
+    marketplace_shipment_date: existing.marketplace_shipment_date,
+    marketplace_listing_status: existing.marketplace_listing_status,
+    marketplace_listed_at: existing.marketplace_listed_at,
+    marketplace_adjustments: existing.marketplace_adjustments,
+  };
+}
+
 export function defaultMergeNotes(existing: string, imported: string): string {
   const a = existing.trim();
   const b = imported.trim();

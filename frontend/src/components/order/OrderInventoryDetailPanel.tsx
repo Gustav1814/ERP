@@ -64,6 +64,7 @@ import {
 import {
   collectCsvImportConflicts,
   mergeCsvImportIntoDeviceEntries,
+  preserveSummaryWorkflowOnCsvReplace,
   summarizeCsvImportApply,
   type CsvImportConflictStrategy,
 } from '@/src/lib/summaryCsvImportMerge';
@@ -1997,14 +1998,8 @@ export function OrderInventoryDetailPanel({
     return ids;
   };
 
-  const csvImportOnReplace = (existing: SummaryFormState, imported: SummaryFormState): SummaryFormState => ({
-    ...imported,
-    pk_status: existing.pk_status,
-    pk_date: existing.pk_date,
-    asin: existing.asin,
-    pk_team_notes: existing.pk_team_notes,
-    pictures: existing.pictures,
-  });
+  const csvImportOnReplace = (existing: SummaryFormState, imported: SummaryFormState): SummaryFormState =>
+    preserveSummaryWorkflowOnCsvReplace(existing, imported);
 
   const normalizeDeviceEntriesAfterCsvImport = (entries: InventoryDeviceEntry[]): InventoryDeviceEntry[] =>
     entries.map((entry) => ({

@@ -5,6 +5,7 @@ import {
   fillEmptySummaryFields,
   mergeCsvImportIntoDeviceEntries,
   normalizeSummaryOrderIdKey,
+  preserveSummaryWorkflowOnCsvReplace,
 } from './summaryCsvImportMerge';
 import { resolveImportOrderId, type SummaryCsvImportRow } from './summaryCsvImport';
 import { emptySummaryTestResultFields } from './summaryTestResultFields';
@@ -214,5 +215,37 @@ describe('mergeCsvImportIntoDeviceEntries', () => {
     );
 
     expect(afterSecond[0]?.summaries.find((s) => s.order_id === 'HB057819-3')?.notes).toBe('HELL, HELL');
+  });
+
+  it('preserves marketplace push status when CSV replaces an existing row', () => {
+    const existing = {
+      order_id: 'HB068157-22',
+      notes: '',
+      serial_number: 'OLD',
+      marketplace_pushed_at: '2026-06-23T01:15:00.000Z',
+      marketplace_pushed_by: 'Dock User',
+      marketplace_processed_at: '',
+    };
+    const importRow = row('HB068157-22');
+    importRow.serial_number = 'NEW-SERIAL';
+
+    const result = mergeCsvImportIntoDeviceEntries(
+      [{ id: 'd1', inventory_type: 'Laptop', inventory_number: '1', summaries: [existing] }],
+      [importRow],
+      'replace',
+      (r) => ({
+        order_id: r.order_id,
+        notes: r.notes,
+        serial_number: r.serial_number,
+      }),
+      {
+        onReplace: preserveSummaryWorkflowOnCsvReplace,
+      },
+    );
+
+    const updated = result[0]?.summaries[0];
+    expect(updated?.serial_number).toBe('NEW-SERIAL');
+    expect(updated?.marketplace_pushed_at).toBe('2026-06-23T01:15:00.000Z');
+    expect(updated?.marketplace_pushed_by).toBe('Dock User');
   });
 });
