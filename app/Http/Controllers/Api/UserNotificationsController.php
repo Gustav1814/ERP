@@ -103,6 +103,7 @@ class UserNotificationsController extends Controller
             'id' => $row->id,
             'title' => $row->title,
             'body' => $row->body,
+            'link_url' => $row->link_url,
             'scenario_slug' => $row->scenario_slug,
             'metadata' => $row->metadata ?? [],
             'read_at' => $row->read_at?->toIso8601String(),

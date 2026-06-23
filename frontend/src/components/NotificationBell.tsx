@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCheck } from 'lucide-react';
+import { Bell, CheckCheck, Inbox } from 'lucide-react';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
+import { navigateNotificationLink, resolveNotificationLink } from '@/src/lib/notificationLink';
 import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
 
 type NotificationRow = {
   id: number;
   title: string;
   body: string;
+  link_url?: string | null;
   scenario_slug?: string | null;
   metadata?: Record<string, unknown>;
   read_at?: string | null;
@@ -76,8 +78,18 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
     const interval = window.setInterval(() => {
       void loadUnreadCount();
     }, 60000);
-    return () => window.clearInterval(interval);
-  }, [loadUnreadCount]);
+    const onNotificationsChanged = () => {
+      void loadUnreadCount();
+      if (open) {
+        void loadNotifications();
+      }
+    };
+    window.addEventListener('erp:notifications-changed', onNotificationsChanged);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('erp:notifications-changed', onNotificationsChanged);
+    };
+  }, [loadUnreadCount, open, loadNotifications]);
 
   useEffect(() => {
     if (open) {
@@ -100,6 +112,18 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
       setUnreadCount((prev) => Math.max(0, prev - 1));
     } catch {
       // Ignore.
+    }
+  };
+
+  const handleNotificationClick = (row: NotificationRow) => {
+    if (!row.is_read) {
+      void markRead(row.id);
+    }
+
+    const link = resolveNotificationLink(row.link_url, row.metadata);
+    if (link) {
+      setOpen(false);
+      navigateNotificationLink(link);
     }
   };
 
@@ -127,12 +151,16 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
         ref={anchorRef}
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all"
+        className="relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
         style={{
           borderColor: t.glassBorder,
           color: open ? t.text : t.textSecondary,
-          background: t.inputBg,
-          boxShadow: open ? `inset 0 1px 0 ${t.cardShine}` : undefined,
+          background: open
+            ? `linear-gradient(135deg, color-mix(in srgb, ${t.accent ?? '#3b82f6'} 16%, ${t.inputBg}), ${t.inputBg})`
+            : t.inputBg,
+          boxShadow: open
+            ? `0 10px 24px ${t.cardShadow}, inset 0 1px 0 ${t.cardShine}`
+            : `inset 0 1px 0 ${t.cardShine}`,
         }}
         aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : 'Notifications'}
         aria-expanded={open}
@@ -140,8 +168,12 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
         <Bell size={17} />
         {unreadCount > 0 ? (
           <span
-            className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white"
-            style={{ background: t.accent ?? '#3b82f6' }}
+            className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border px-1 text-[10px] font-bold leading-none text-white shadow-lg"
+            style={{
+              background: `linear-gradient(135deg, ${t.accent ?? '#3b82f6'}, color-mix(in srgb, ${t.accent ?? '#3b82f6'} 70%, #0f172a))`,
+              borderColor: t.cardShine,
+              boxShadow: `0 0 0 2px ${t.inputBg}, 0 8px 18px color-mix(in srgb, ${t.accent ?? '#3b82f6'} 45%, transparent)`,
+            }}
           >
             {badgeLabel}
           </span>
@@ -151,106 +183,172 @@ export default function NotificationBell({ t }: { t: ThemeTokens }) {
       <FloatingPortalMenu
         open={open}
         anchor={anchorRef.current}
-        estimatedHeight={420}
-        minWidth={320}
-        maxWidth={380}
+        estimatedHeight={460}
+        minWidth={340}
+        maxWidth={410}
         onClose={() => setOpen(false)}
         aria-label="Notifications"
         role="dialog"
       >
         <div
-          className="overflow-hidden rounded-xl border shadow-2xl"
+          className="overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-xl"
           style={{
             borderColor: t.glassBorder,
-            background: t.inputBg,
-            boxShadow: `0 12px 40px ${t.cardShadow}`,
+            background: `linear-gradient(145deg, color-mix(in srgb, ${t.inputBg} 92%, white), color-mix(in srgb, ${t.inputBg} 84%, ${t.accent ?? '#3b82f6'} 6%))`,
+            boxShadow: `0 24px 70px ${t.cardShadow}, inset 0 1px 0 ${t.cardShine}`,
           }}
         >
           <div
-            className="flex items-center justify-between gap-2 border-b px-4 py-3"
+            className="relative overflow-hidden border-b px-4 py-4"
             style={{ borderColor: t.glassBorder }}
           >
-            <div>
-              <div className="text-sm font-semibold" style={{ color: t.text }}>
-                Notifications
+            <div
+              className="pointer-events-none absolute -right-12 -top-16 h-36 w-36 rounded-full blur-3xl"
+              style={{ background: `color-mix(in srgb, ${t.accent ?? '#3b82f6'} 22%, transparent)` }}
+              aria-hidden
+            />
+            <div className="relative flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border"
+                  style={{
+                    borderColor: t.glassBorder,
+                    background: `color-mix(in srgb, ${t.accent ?? '#3b82f6'} 12%, transparent)`,
+                    color: t.accent ?? t.text,
+                    boxShadow: `inset 0 1px 0 ${t.cardShine}`,
+                  }}
+                  aria-hidden
+                >
+                  <Bell size={18} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold tracking-tight" style={{ color: t.text }}>
+                    Notifications
+                  </div>
+                  <div className="mt-0.5 text-[11px]" style={{ color: t.textSecondary }}>
+                    {unreadCount > 0 ? `${unreadCount} unread update${unreadCount === 1 ? '' : 's'}` : 'You are all caught up'}
+                  </div>
+                </div>
               </div>
               {unreadCount > 0 ? (
-                <div className="text-[11px]" style={{ color: t.textSecondary }}>
-                  {unreadCount} unread
-                </div>
+                <button
+                  type="button"
+                  onClick={() => void markAllRead()}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/35 hover:bg-accent/10 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                  style={{
+                    borderColor: t.glassBorder,
+                    color: t.textSecondary,
+                    background: `color-mix(in srgb, ${t.inputBg} 75%, transparent)`,
+                  }}
+                  title="Mark all as read"
+                >
+                  <CheckCheck size={13} />
+                  Mark read
+                </button>
               ) : null}
             </div>
-            {unreadCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => void markAllRead()}
-                className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors"
-                style={{ color: t.textSecondary }}
-                title="Mark all as read"
-              >
-                <CheckCheck size={13} />
-                Mark all read
-              </button>
-            ) : null}
           </div>
 
-          <div className="max-h-[360px] overflow-y-auto">
+          <div className="max-h-[380px] overflow-y-auto p-2">
             {loading ? (
-              <div className="px-4 py-8 text-center text-sm" style={{ color: t.textSecondary }}>
-                Loading…
+              <div className="flex flex-col items-center justify-center rounded-xl px-4 py-10 text-center text-sm" style={{ color: t.textSecondary }}>
+                <span
+                  className="mb-3 h-8 w-8 animate-pulse rounded-full border"
+                  style={{
+                    borderColor: t.glassBorder,
+                    background: `color-mix(in srgb, ${t.accent ?? '#3b82f6'} 14%, transparent)`,
+                  }}
+                  aria-hidden
+                />
+                Loading notifications…
               </div>
             ) : notifications.length === 0 ? (
-              <div className="px-4 py-8 text-center text-sm" style={{ color: t.textSecondary }}>
-                No notifications yet
+              <div className="flex flex-col items-center justify-center rounded-xl px-5 py-10 text-center text-sm" style={{ color: t.textSecondary }}>
+                <span
+                  className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border"
+                  style={{
+                    borderColor: t.glassBorder,
+                    background: `color-mix(in srgb, ${t.inputBg} 70%, transparent)`,
+                    color: t.textSecondary,
+                  }}
+                  aria-hidden
+                >
+                  <Inbox size={20} />
+                </span>
+                <span className="font-semibold" style={{ color: t.text }}>
+                  No notifications yet
+                </span>
+                <span className="mt-1 text-[12px]">New workflow updates will appear here.</span>
               </div>
             ) : (
-              <ul className="divide-y" style={{ borderColor: t.glassBorder }}>
-                {notifications.map((row) => (
+              <ul className="space-y-2">
+                {notifications.map((row) => {
+                  const hasLink = Boolean(resolveNotificationLink(row.link_url, row.metadata));
+
+                  return (
                   <li key={row.id}>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!row.is_read) {
-                          void markRead(row.id);
-                        }
-                      }}
-                      className="w-full px-4 py-3 text-left transition-colors"
+                      onClick={() => handleNotificationClick(row)}
+                      className="group w-full rounded-xl border px-3.5 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/35 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
                       style={{
+                        borderColor: row.is_read
+                          ? `color-mix(in srgb, ${t.glassBorder} 70%, transparent)`
+                          : `color-mix(in srgb, ${t.accent ?? '#3b82f6'} 35%, ${t.glassBorder})`,
                         background: row.is_read
-                          ? 'transparent'
-                          : `color-mix(in srgb, ${t.accent ?? '#3b82f6'} 8%, transparent)`,
+                          ? `color-mix(in srgb, ${t.inputBg} 54%, transparent)`
+                          : `linear-gradient(135deg, color-mix(in srgb, ${t.accent ?? '#3b82f6'} 13%, transparent), color-mix(in srgb, ${t.inputBg} 68%, transparent))`,
+                        boxShadow: row.is_read
+                          ? 'none'
+                          : `0 10px 28px color-mix(in srgb, ${t.accent ?? '#3b82f6'} 12%, transparent), inset 0 1px 0 ${t.cardShine}`,
                       }}
                     >
-                      <div className="flex items-start gap-2">
+                      <div className="flex items-start gap-3">
                         {!row.is_read ? (
                           <span
-                            className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                            style={{ background: t.accent ?? '#3b82f6' }}
+                            className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_12px_currentColor]"
+                            style={{ background: t.accent ?? '#3b82f6', color: t.accent ?? '#3b82f6' }}
                             aria-hidden
                           />
                         ) : (
-                          <span className="mt-1.5 h-2 w-2 shrink-0" aria-hidden />
+                          <span
+                            className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border"
+                            style={{ borderColor: `color-mix(in srgb, ${t.textSecondary} 35%, transparent)` }}
+                            aria-hidden
+                          />
                         )}
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">
                             <p
-                              className="text-[13px] font-semibold leading-snug"
+                              className="min-w-0 text-[13px] font-semibold leading-snug tracking-tight"
                               style={{ color: t.text }}
                             >
                               {row.title}
                             </p>
-                            <span className="shrink-0 text-[10px]" style={{ color: t.textSecondary }}>
+                            <span
+                              className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                              style={{
+                                color: t.textSecondary,
+                                background: `color-mix(in srgb, ${t.inputBg} 55%, transparent)`,
+                              }}
+                            >
                               {formatRelativeTime(row.created_at)}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: t.textSecondary }}>
+                          <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed" style={{ color: t.textSecondary }}>
                             {row.body}
                           </p>
+                          {hasLink ? (
+                            <p className="mt-2 text-[11px] font-semibold text-accent group-hover:underline">
+                              Open order
+                            </p>
+                          ) : null}
                         </div>
                       </div>
                     </button>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </div>

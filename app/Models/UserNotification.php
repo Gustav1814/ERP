@@ -15,6 +15,7 @@ class UserNotification extends Model
         'scenario_slug',
         'title',
         'body',
+        'link_url',
         'metadata',
         'read_at',
         'created_at',

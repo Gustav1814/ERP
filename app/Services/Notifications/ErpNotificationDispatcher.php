@@ -15,6 +15,7 @@ class ErpNotificationDispatcher
 {
     public function __construct(
         private readonly FirebaseMessagingService $firebaseMessaging,
+        private readonly NotificationLinkResolver $linkResolver,
     ) {}
 
     /**
@@ -39,12 +40,16 @@ class ErpNotificationDispatcher
         $title = $this->renderTemplate($scenario->title_template, $context);
         $body = $this->renderTemplate($scenario->body_template, $context);
         $users = $this->resolveRecipientUsers($scenario);
+        $linkPath = $this->linkResolver->resolve($scenario->slug, $context);
+        $linkUrl = $linkPath !== null ? $this->linkResolver->absoluteUrl($linkPath) : null;
         $data = $this->stringifyContext($context + [
             'scenario_slug' => $scenario->slug,
             'notification_title' => $title,
+            'link_url' => $linkPath ?? '',
+            'link' => $linkUrl ?? '',
         ]);
 
-        $sent = $this->deliverToUsers($users, $scenario, $title, $body, $data, $context);
+        $sent = $this->deliverToUsers($users, $scenario, $title, $body, $data, $context, $linkPath, $linkUrl);
 
         if ($dedupeKey !== null) {
             NotificationDispatch::query()->create([
@@ -90,12 +95,16 @@ class ErpNotificationDispatcher
 
         $scenario->loadMissing('roles');
         $users = $this->resolveRecipientUsers($scenario);
+        $linkPath = $this->linkResolver->resolve($scenario->slug, $context);
+        $linkUrl = $linkPath !== null ? $this->linkResolver->absoluteUrl($linkPath) : null;
         $data = $this->stringifyContext($context + [
             'scenario_slug' => $scenario->slug,
             'notification_title' => $title,
+            'link_url' => $linkPath ?? '',
+            'link' => $linkUrl ?? '',
         ]);
 
-        $sent = $this->deliverToUsers($users, $scenario, $title, $body, $data, $context);
+        $sent = $this->deliverToUsers($users, $scenario, $title, $body, $data, $context, $linkPath, $linkUrl);
 
         Log::info('erp.notification.manual_dispatched', [
             'slug' => $scenario->slug,
@@ -152,6 +161,8 @@ class ErpNotificationDispatcher
         string $body,
         array $data,
         array $context,
+        ?string $linkPath,
+        ?string $linkUrl,
     ): int {
         $sent = 0;
         $now = now();
@@ -163,6 +174,7 @@ class ErpNotificationDispatcher
                 'scenario_slug' => $scenario->slug,
                 'title' => $title,
                 'body' => $body,
+                'link_url' => $linkPath,
                 'metadata' => $context,
                 'created_at' => $now,
             ]);
@@ -171,7 +183,7 @@ class ErpNotificationDispatcher
                 continue;
             }
 
-            $result = $this->firebaseMessaging->sendToUser($user, $title, $body, $data);
+            $result = $this->firebaseMessaging->sendToUser($user, $title, $body, $data, $linkUrl);
             if ($result['ok'] ?? false) {
                 $sent++;
             }

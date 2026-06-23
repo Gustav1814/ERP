@@ -68,7 +68,7 @@ import ChangePasswordPage from './pages/ChangePasswordPage';
 import DynamicReportingPage from './pages/DynamicReportingPage';
 import BarcodePrinterPage from './pages/BarcodePrinterPage';
 import { fetchJson, fetchWithFallback } from './lib/api';
-import { clearBrowserFcmToken, registerBrowserFcmToken } from './lib/firebaseMessaging';
+import { clearBrowserFcmToken, registerBrowserFcmToken, setupForegroundFcmMessaging } from './lib/firebaseMessaging';
 import { isErpAdminLoginHash } from './lib/portalRoutes';
 import { orderHasCompletedStatus, orderHasInProgressStatus } from './lib/erpOrderStatus';
 import { compareOrdersNewestFirst, sortOrdersByPickupDate, sortOrdersNewestFirst } from '@/src/lib/sortByRecency';
@@ -750,6 +750,31 @@ export default function App() {
       }
     };
     void hydrate();
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated || typeof window === 'undefined') return undefined;
+    const disposeFcm = setupForegroundFcmMessaging();
+    const onSwMessage = (event) => {
+      const href = event.data?.href;
+      if (event.data?.type !== 'erp:notification-navigate' || typeof href !== 'string' || !href) {
+        return;
+      }
+      const url = new URL(href, window.location.origin);
+      if (url.origin === window.location.origin) {
+        const nextHash = url.hash || '#/';
+        if (window.location.hash !== nextHash) {
+          window.location.hash = nextHash;
+        }
+      } else {
+        window.location.href = href;
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+    return () => {
+      disposeFcm();
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
+    };
   }, [isAuthenticated]);
 
   useEffect(() => {

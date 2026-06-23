@@ -1,4 +1,5 @@
 import { fetchWithFallback } from '@/src/lib/api';
+import { navigateNotificationLink } from '@/src/lib/notificationLink';
 
 type FirebaseWebConfig = {
   apiKey: string;
@@ -101,4 +102,58 @@ export async function clearBrowserFcmToken(): Promise<void> {
     method: 'DELETE',
     headers: { Accept: 'application/json' },
   }).catch(() => undefined);
+}
+
+export function setupForegroundFcmMessaging(): () => void {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return () => undefined;
+  }
+
+  let disposed = false;
+  let unsubscribe: (() => void) | null = null;
+
+  void (async () => {
+    const config = await loadFirebaseConfig();
+    if (!config?.configured || !config.web?.apiKey || disposed) {
+      return;
+    }
+
+    const { initializeApp, getApps } = await import('firebase/app');
+    const { getMessaging, isSupported, onMessage } = await import('firebase/messaging');
+    if (!(await isSupported()) || disposed) {
+      return;
+    }
+
+    const app = getApps().length > 0 ? getApps()[0] : initializeApp(config.web);
+    const messaging = getMessaging(app);
+
+    unsubscribe = onMessage(messaging, (payload) => {
+      const title = payload.notification?.title || 'HB ERP';
+      const body = payload.notification?.body || '';
+      const data = payload.data || {};
+
+      if (Notification.permission === 'granted') {
+        const notification = new Notification(title, {
+          body,
+          icon: '/favicon.ico',
+          data,
+        });
+        notification.onclick = () => {
+          window.focus();
+          notification.close();
+          const target = String(data.link || data.link_url || '').trim();
+          if (target) {
+            navigateNotificationLink(target);
+          }
+        };
+      }
+
+      window.dispatchEvent(new CustomEvent('erp:notifications-changed'));
+    });
+  })();
+
+  return () => {
+    disposed = true;
+    unsubscribe?.();
+  };
 }

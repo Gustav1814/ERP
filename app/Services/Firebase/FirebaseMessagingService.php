@@ -26,7 +26,7 @@ class FirebaseMessagingService
      * @param  array<string, string>  $data
      * @return array{ok: bool, message_id?: string, error?: string}
      */
-    public function sendToToken(string $token, string $title, string $body, array $data = []): array
+    public function sendToToken(string $token, string $title, string $body, array $data = [], ?string $link = null): array
     {
         $token = trim($token);
         if ($token === '') {
@@ -45,6 +45,15 @@ class FirebaseMessagingService
             $message['data'] = array_map(static fn ($value) => (string) $value, $data);
         }
 
+        $link = trim((string) ($link ?? ''));
+        if ($link !== '') {
+            $message['webpush'] = [
+                'fcm_options' => [
+                    'link' => $link,
+                ],
+            ];
+        }
+
         return $this->sendMessage($message);
     }
 
@@ -52,14 +61,14 @@ class FirebaseMessagingService
      * @param  array<string, string>  $data
      * @return array{ok: bool, message_id?: string, error?: string}
      */
-    public function sendToUser(User $user, string $title, string $body, array $data = []): array
+    public function sendToUser(User $user, string $title, string $body, array $data = [], ?string $link = null): array
     {
         $token = trim((string) ($user->fcm_token ?? ''));
         if ($token === '') {
             return ['ok' => false, 'error' => 'User has no FCM token.'];
         }
 
-        return $this->sendToToken($token, $title, $body, $data);
+        return $this->sendToToken($token, $title, $body, $data, $link);
     }
 
     /**

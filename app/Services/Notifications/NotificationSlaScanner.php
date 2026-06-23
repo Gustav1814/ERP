@@ -31,6 +31,73 @@ class NotificationSlaScanner
             $sent += $this->scanScenario($scenario);
         }
 
+        $sent += $this->scanPendingInspectionNoNextStep();
+
+        return $sent;
+    }
+
+    private function scanPendingInspectionNoNextStep(): int
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return 0;
+        }
+
+        $scenario = DB::table('notification_scenarios')
+            ->where('slug', NotificationScenarioSlugs::DATA_BEARING_PENDING_INSPECTION)
+            ->where('is_enabled', true)
+            ->first();
+
+        if (! $scenario) {
+            return 0;
+        }
+
+        $threshold = (int) ($scenario->sla_business_days ?? 0);
+        if ($threshold <= 0) {
+            return 0;
+        }
+
+        $rows = DB::table('erp_order_inventory_summary_rows as rows')
+            ->join('erp_orders as orders', 'orders.id', '=', 'rows.erp_order_id')
+            ->whereNull('orders.deleted_at')
+            ->where('rows.data_classification', 'data_bearing')
+            ->where(function ($query): void {
+                $query->whereNull('rows.next_step')
+                    ->orWhereRaw("TRIM(rows.next_step) = ''");
+            })
+            ->whereIn('rows.source_kind', ['summary_table', 'legacy_summary'])
+            ->select([
+                'rows.id as summary_row_id',
+                'rows.order_id',
+                'rows.created_at',
+                'orders.id as erp_order_id',
+                'orders.source_order_id',
+            ])
+            ->get();
+
+        $sent = 0;
+        $now = now();
+        $slug = NotificationScenarioSlugs::DATA_BEARING_PENDING_INSPECTION;
+
+        foreach ($rows as $row) {
+            $startedAt = Carbon::parse($row->created_at ?? $now);
+            if (! $this->businessDays->hasReachedBusinessDays($startedAt, $threshold, $now)) {
+                continue;
+            }
+
+            $days = $this->businessDays->businessDaysBetween($startedAt, $now);
+            $lineOrderId = trim((string) ($row->order_id ?? ''));
+            $sourceOrderId = trim((string) ($row->source_order_id ?? ''));
+            $dedupeKey = sprintf('sla:%s:row:%d', $slug, (int) $row->summary_row_id);
+
+            $sent += $this->dispatcher->dispatch($slug, [
+                'source_order_id' => $sourceOrderId !== '' ? $sourceOrderId : ('#'.$row->erp_order_id),
+                'erp_order_id' => (int) $row->erp_order_id,
+                'order_id' => $lineOrderId !== '' ? $lineOrderId : ('row-'.$row->summary_row_id),
+                'summary_row_id' => (int) $row->summary_row_id,
+                'days' => $days,
+            ], $dedupeKey);
+        }
+
         return $sent;
     }
 

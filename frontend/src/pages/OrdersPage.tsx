@@ -398,13 +398,14 @@ function isQueueWorkflowNav(navId: string | undefined): boolean {
 function parseOrdersDetailIdFromHash(listRoute = 'orders'): number | null {
   if (typeof window === 'undefined') return null;
   const normalized = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
-  const detailMatch = new RegExp(`^${listRoute}/(\\d+)$`).exec(normalized);
+  const pathOnly = normalized.split('?')[0]?.split('#')[0] ?? normalized;
+  const detailMatch = new RegExp(`^${listRoute}/(\\d+)$`).exec(pathOnly);
   if (detailMatch) {
     const id = Number.parseInt(detailMatch[1], 10);
     return Number.isFinite(id) && id > 0 ? id : null;
   }
   if (listRoute !== 'orders') return null;
-  const ordersMatch = /^orders\/(\d+)$/.exec(normalized);
+  const ordersMatch = /^orders\/(\d+)$/.exec(pathOnly);
   if (!ordersMatch) return null;
   const id = Number.parseInt(ordersMatch[1], 10);
   return Number.isFinite(id) && id > 0 ? id : null;

@@ -39,6 +39,9 @@ const EMPTY_DRAFT: ScenarioDraft = {
 };
 
 function triggerLabel(scenario: NotificationScenario): string {
+  if (scenario.trigger_type === 'summary_next_step_sla') {
+    return `SLA · no Next Step · ${scenario.sla_business_days ?? '—'} business days`;
+  }
   if (scenario.trigger_type === 'sla') {
     return `SLA · ${scenario.sla_business_days ?? '—'} business days`;
   }

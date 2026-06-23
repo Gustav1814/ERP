@@ -19,10 +19,39 @@ const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage((payload) => {
   const title = payload?.notification?.title || 'HB ERP';
+  const data = payload?.data || {};
   const options = {
     body: payload?.notification?.body || '',
     icon: '/favicon.ico',
-    data: payload?.data || {},
+    data,
   };
   self.registration.showNotification(title, options);
+});
+
+function resolveNotificationTargetUrl(data) {
+  const raw = String(data?.link || data?.link_url || '').trim();
+  if (!raw) return null;
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return raw;
+  }
+  const path = raw.replace(/^#\/?/, '');
+  return `${self.location.origin}/#/${path}`;
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = resolveNotificationTargetUrl(event.notification?.data || {});
+  if (!targetUrl) return;
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          client.postMessage({ type: 'erp:notification-navigate', href: targetUrl });
+          return client.focus();
+        }
+      }
+      return clients.openWindow(targetUrl);
+    }),
+  );
 });
