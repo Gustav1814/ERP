@@ -346,9 +346,9 @@ function isOrderDetailLikeRoute(route) {
   return false;
 }
 
-function isMarketplacePendingRoute(route) {
+function isMarketplaceListRoute(route) {
   const normalized = String(route ?? '').replace(/^#\/?/, '').trim().toLowerCase();
-  return /^marketplace(\/pending-processing)?$/.test(normalized);
+  return /^marketplace(\/[a-z-]+)?$/.test(normalized) && !/^marketplace\/\d+/.test(normalized);
 }
 
 function getActiveNavFromHash() {
@@ -949,12 +949,8 @@ export default function App() {
     !shouldShowItadDashboardForRoles(userRoles);
   const shouldAutoLoadCompanies =
     !isOrderDetailLikeRoute(hashRoute) &&
-    !isMarketplacePendingRoute(hashRoute) &&
-    !isDashboardHashRoute(hashRoute) &&
-    !(
-      (showItadDashboardForLoad || showMarketplaceDashboardForLoad) &&
-      isDashboardHashRoute(hashRoute)
-    );
+    !isMarketplaceListRoute(hashRoute) &&
+    !isDashboardHashRoute(hashRoute);
 
   const visibleNavItems = useMemo(() => {
     const filtered = navItems.filter((i) => {

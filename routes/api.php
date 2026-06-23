@@ -31,6 +31,7 @@ use App\Http\Controllers\Api\Crm\MarketplaceListedTypeOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceListingStatusOptionController;
 use App\Http\Controllers\Api\Crm\MarketplacePkStatusOptionController;
 use App\Http\Controllers\Api\Crm\MarketplacePendingOrdersController;
+use App\Http\Controllers\Api\Crm\MarketplaceProcessedRowsController;
 use App\Http\Controllers\Api\Crm\MarketplaceReturnsRowsController;
 use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
@@ -133,6 +134,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     Route::middleware('permission:marketplace.view,sanctum')->group(function () {
         Route::get('/marketplace/returns-rows', [MarketplaceReturnsRowsController::class, 'index']);
         Route::get('/marketplace/pending-orders', [MarketplacePendingOrdersController::class, 'index']);
+        Route::get('/marketplace/processed-rows', [MarketplaceProcessedRowsController::class, 'index']);
     });
 
     // Companies

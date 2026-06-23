@@ -105,6 +105,7 @@ import {
 import { MarketplaceProcessedRowsTable } from '@/src/components/marketplace/MarketplaceProcessedRowsTable';
 import { fetchMarketplaceReturnsRows, dispatchMarketplaceReturnsTodayCount } from '@/src/lib/marketplaceReturnsRowsApi';
 import { fetchMarketplacePendingOrders, type MarketplacePendingOrder } from '@/src/lib/marketplacePendingOrdersApi';
+import { fetchMarketplaceProcessedRows } from '@/src/lib/marketplaceProcessedRowsApi';
 import {
   marketplaceListedTypeOptions,
   marketplaceListedTypeTabCounts as countMarketplaceListedTypeTabs,
@@ -535,6 +536,11 @@ export default function OrdersPage({
   const [pendingOrdersPage, setPendingOrdersPage] = useState(1);
   const [pendingOrdersPageSize, setPendingOrdersPageSize] = useState(50);
   const [pendingOrdersTotal, setPendingOrdersTotal] = useState(0);
+  const [serverProcessedRows, setServerProcessedRows] = useState<MarketplaceInventoryRow[]>([]);
+  const [serverProcessedLoading, setServerProcessedLoading] = useState(false);
+  const [serverProcessedPage, setServerProcessedPage] = useState(1);
+  const [serverProcessedPageSize, setServerProcessedPageSize] = useState(50);
+  const [serverProcessedTotal, setServerProcessedTotal] = useState(0);
   const showMarketplaceRowTable =
     marketplaceMode &&
     (marketplaceStage === 'processed' ||
@@ -708,10 +714,47 @@ export default function OrdersPage({
     return () => { cancelled = true; };
   }, [usePendingOrdersApi, pendingOrdersPage, pendingOrdersPageSize, search]);
 
+  const useServerProcessedApi =
+    showMarketplaceRowTable &&
+    (marketplaceStage === 'processed' || marketplaceStage === 'listed' || marketplaceStage === 'sold');
+
+  useEffect(() => {
+    if (!useServerProcessedApi) return;
+    let cancelled = false;
+    setServerProcessedLoading(true);
+    void fetchMarketplaceProcessedRows({
+      stage: marketplaceStage as 'processed' | 'listed' | 'sold',
+      page: serverProcessedPage,
+      perPage: serverProcessedPageSize,
+      search,
+      listedType: marketplaceListedTypeTab !== 'all' ? marketplaceListedTypeTab : undefined,
+    })
+      .then(({ rows: nextRows, meta }) => {
+        if (cancelled) return;
+        setServerProcessedRows(nextRows);
+        setServerProcessedTotal(meta.total);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setServerProcessedRows([]);
+          setServerProcessedTotal(0);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setServerProcessedLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [useServerProcessedApi, marketplaceStage, serverProcessedPage, serverProcessedPageSize, search, marketplaceListedTypeTab]);
+
+  useEffect(() => {
+    setServerProcessedPage(1);
+  }, [marketplaceStage, search, marketplaceListedTypeTab]);
+
   const marketplaceStageRows = useMemo(() => {
     if (!showMarketplaceRowTable || marketplaceStage === 'returns') return [];
+    if (useServerProcessedApi) return [];
     return marketplaceRowsForStage(rows, marketplaceStage as MarketplaceStageRowFilter);
-  }, [rows, showMarketplaceRowTable, marketplaceStage]);
+  }, [rows, showMarketplaceRowTable, marketplaceStage, useServerProcessedApi]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -859,18 +902,33 @@ export default function OrdersPage({
   };
 
   const activeMarketplaceStageRows =
-    marketplaceStage === 'returns' ? returnsRows : filteredMarketplaceStageRows;
+    marketplaceStage === 'returns' ? returnsRows
+    : useServerProcessedApi ? serverProcessedRows
+    : filteredMarketplaceStageRows;
   const activeMarketplaceRowsTotal =
-    marketplaceStage === 'returns' ? returnsRowsTotal : processedRowsTotal;
-  const activeMarketplaceRowsPage = marketplaceStage === 'returns' ? returnsRowsPage : processedRowsPage;
+    marketplaceStage === 'returns' ? returnsRowsTotal
+    : useServerProcessedApi ? serverProcessedTotal
+    : processedRowsTotal;
+  const activeMarketplaceRowsPage =
+    marketplaceStage === 'returns' ? returnsRowsPage
+    : useServerProcessedApi ? serverProcessedPage
+    : processedRowsPage;
   const setActiveMarketplaceRowsPage =
-    marketplaceStage === 'returns' ? setReturnsRowsPage : setProcessedRowsPage;
+    marketplaceStage === 'returns' ? setReturnsRowsPage
+    : useServerProcessedApi ? setServerProcessedPage
+    : setProcessedRowsPage;
   const activeMarketplaceRowsPageSize =
-    marketplaceStage === 'returns' ? returnsRowsPageSize : processedRowsPageSize;
+    marketplaceStage === 'returns' ? returnsRowsPageSize
+    : useServerProcessedApi ? serverProcessedPageSize
+    : processedRowsPageSize;
   const setActiveMarketplaceRowsPageSize =
-    marketplaceStage === 'returns' ? setReturnsRowsPageSize : setProcessedRowsPageSize;
+    marketplaceStage === 'returns' ? setReturnsRowsPageSize
+    : useServerProcessedApi ? setServerProcessedPageSize
+    : setProcessedRowsPageSize;
   const pagedActiveMarketplaceStageRows =
-    marketplaceStage === 'returns' ? returnsRows : pagedMarketplaceStageRows;
+    marketplaceStage === 'returns' ? returnsRows
+    : useServerProcessedApi ? serverProcessedRows
+    : pagedMarketplaceStageRows;
 
   // Removed: silent refreshCompanies on marketplace row table mount was causing double-fetch
 
@@ -1800,8 +1858,9 @@ export default function OrdersPage({
           </div>
         ) : showMarketplaceRowTable ? (
           <>
-            {returnsRowsLoading && marketplaceStage === 'returns' ? (
-              <PageLoader label="Loading returns…" />
+            {(returnsRowsLoading && marketplaceStage === 'returns') ||
+             (serverProcessedLoading && useServerProcessedApi && serverProcessedRows.length === 0) ? (
+              <PageLoader label={marketplaceStage === 'returns' ? 'Loading returns…' : `Loading ${marketplaceStage}…`} />
             ) : activeMarketplaceStageRows.length ? (
               <MarketplaceProcessedRowsTable
                 rows={pagedActiveMarketplaceStageRows}
