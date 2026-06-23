@@ -37,6 +37,7 @@ import {
 
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
+import NotificationBell from './components/NotificationBell';
 import { PageLoader, ThemedSelect } from './components/ui';
 import { DiaTextReveal } from './components/ui/dia-text-reveal';
 import {
@@ -1181,6 +1182,7 @@ export default function App() {
                 <Menu size={18} />
               </button>
               <div className="flex items-center gap-2">
+                <NotificationBell t={t} />
                 <div
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold"
                   style={{

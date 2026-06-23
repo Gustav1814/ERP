@@ -6,10 +6,14 @@ import { useClientPagination } from '@/src/lib/pagination';
 import { fetchWithFallback } from '../lib/api';
 import { useCrmSharedData, parseSettingsDataArray } from '@/src/context/CrmSharedDataContext';
 import CompanyPortalSettingsSection from '@/src/components/settings/CompanyPortalSettingsSection';
+import NotificationSettingsSection, {
+  canManageNotificationSettings,
+  canViewNotificationSettings,
+} from '@/src/components/settings/NotificationSettingsSection';
 
 const CRM_OPTIONAL_MODE = String(import.meta.env.VITE_ERP_CRM_OPTIONAL ?? 'true').toLowerCase() === 'true';
 
-type SettingsTab = 'workspace' | 'companyPortal';
+type SettingsTab = 'workspace' | 'companyPortal' | 'notifications';
 
 function getSettingsHashRoute(): string {
   if (typeof window === 'undefined') return '';
@@ -17,12 +21,19 @@ function getSettingsHashRoute(): string {
 }
 
 function parseSettingsTab(route = getSettingsHashRoute()): SettingsTab {
-  return route === 'settings/company-portal' ? 'companyPortal' : 'workspace';
+  if (route === 'settings/company-portal') return 'companyPortal';
+  if (route === 'settings/notifications') return 'notifications';
+  return 'workspace';
 }
 
 function navigateSettingsTab(tab: SettingsTab) {
   if (typeof window === 'undefined') return;
-  const next = tab === 'companyPortal' ? '#/settings/company-portal' : '#/settings';
+  const next =
+    tab === 'companyPortal'
+      ? '#/settings/company-portal'
+      : tab === 'notifications'
+        ? '#/settings/notifications'
+        : '#/settings';
   if (window.location.hash !== next) {
     window.location.hash = next;
   }
@@ -206,6 +217,8 @@ export default function SettingsPage() {
   const [accountManagerName, setAccountManagerName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving] = useState(false);
+  const showNotificationsTab = canViewNotificationSettings();
+  const canManageNotifications = canManageNotificationSettings();
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(() => parseSettingsTab());
   const [activeSection, setActiveSection] = useState<
     'services' | 'inventory' | 'pickupBy' | 'nextSteps' | 'marketplacePkStatuses' | 'marketplaceListingStatuses' | 'marketplaceListedTypes' | 'industry' | 'accountManagers'
@@ -1047,10 +1060,29 @@ export default function SettingsPage() {
             <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-accent" />
           ) : null}
         </button>
+        {showNotificationsTab ? (
+          <button
+            type="button"
+            onClick={() => {
+              navigateSettingsTab('notifications');
+              setSettingsTab('notifications');
+            }}
+            className={`relative px-5 py-2.5 text-[13px] font-semibold transition-colors ${
+              settingsTab === 'notifications' ? 'text-accent' : 'text-muted hover:text-fg'
+            }`}
+          >
+            Notifications
+            {settingsTab === 'notifications' ? (
+              <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-accent" />
+            ) : null}
+          </button>
+        ) : null}
       </div>
 
       {settingsTab === 'companyPortal' ? (
         <CompanyPortalSettingsSection />
+      ) : settingsTab === 'notifications' ? (
+        <NotificationSettingsSection canManage={canManageNotifications} />
       ) : (
       <>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,2.8fr)]">

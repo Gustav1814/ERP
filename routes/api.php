@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\NotificationScenariosController;
 use App\Http\Controllers\Api\Admin\ActivityLogsController as AdminActivityLogsController;
 use App\Http\Controllers\Api\Admin\RolesController as AdminRolesController;
 use App\Http\Controllers\Api\Admin\UsersController as AdminUsersController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\Api\CompanyPortal\PortalCompanyController;
 use App\Http\Controllers\Api\CompanyPortal\PortalDashboardController;
 use App\Http\Controllers\Api\CompanyPortal\PortalOrdersController;
 use App\Http\Controllers\Api\FcmTokenController;
+use App\Http\Controllers\Api\UserNotificationsController;
 use App\Http\Controllers\Api\FirebaseConfigController;
 use App\Http\Controllers\Api\WorkspaceThemeController;
 use App\Http\Controllers\Api\Crm\AccountManagerController;
@@ -78,6 +80,10 @@ Route::prefix('v1/auth')->group(function () {
     Route::middleware('auth:sanctum')->post('/change-password', [AuthPasswordController::class, 'change']);
     Route::middleware('auth:sanctum')->put('/fcm-token', [FcmTokenController::class, 'update']);
     Route::middleware('auth:sanctum')->delete('/fcm-token', [FcmTokenController::class, 'destroy']);
+    Route::middleware('auth:sanctum')->get('/notifications', [UserNotificationsController::class, 'index']);
+    Route::middleware('auth:sanctum')->get('/notifications/unread-count', [UserNotificationsController::class, 'unreadCount']);
+    Route::middleware('auth:sanctum')->post('/notifications/mark-all-read', [UserNotificationsController::class, 'markAllRead']);
+    Route::middleware('auth:sanctum')->patch('/notifications/{userNotification}/read', [UserNotificationsController::class, 'markRead']);
 });
 
 Route::prefix('v1')->group(function () {
@@ -191,6 +197,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     });
     Route::middleware('permission:settings.view|settings.manage,sanctum')->group(function () {
         Route::get('/settings/company-portal-users', [CompanyPortalSettingsController::class, 'index']);
+        Route::get('/settings/notification-scenarios', [NotificationScenariosController::class, 'index']);
     });
     Route::middleware('permission:settings.manage,sanctum')->group(function () {
         Route::patch('/settings/company-portal-users/{companyUser}', [CompanyPortalSettingsController::class, 'update']);
@@ -230,6 +237,11 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::post('/settings/account-managers', [AccountManagerController::class, 'store']);
         Route::patch('/settings/account-managers/{accountManager}', [AccountManagerController::class, 'update']);
         Route::delete('/settings/account-managers/{accountManager}', [AccountManagerController::class, 'destroy']);
+
+        Route::post('/settings/notification-scenarios', [NotificationScenariosController::class, 'store']);
+        Route::patch('/settings/notification-scenarios/{notificationScenario}', [NotificationScenariosController::class, 'update']);
+        Route::delete('/settings/notification-scenarios/{notificationScenario}', [NotificationScenariosController::class, 'destroy']);
+        Route::post('/settings/notification-scenarios/{notificationScenario}/send', [NotificationScenariosController::class, 'send']);
     });
 });
 
