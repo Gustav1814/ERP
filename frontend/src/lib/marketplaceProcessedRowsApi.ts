@@ -6,6 +6,9 @@ export type MarketplaceProcessedRowsMeta = {
   per_page: number;
   total: number;
   last_page: number;
+  stage_total?: number;
+  unique_orders?: number;
+  tab_counts?: { all: number; by_type: Record<string, number> };
 };
 
 export async function fetchMarketplaceProcessedRows(params: {

@@ -541,6 +541,12 @@ export default function OrdersPage({
   const [serverProcessedPage, setServerProcessedPage] = useState(1);
   const [serverProcessedPageSize, setServerProcessedPageSize] = useState(50);
   const [serverProcessedTotal, setServerProcessedTotal] = useState(0);
+  const [serverProcessedStageTotal, setServerProcessedStageTotal] = useState(0);
+  const [serverProcessedUniqueOrders, setServerProcessedUniqueOrders] = useState(0);
+  const [serverProcessedTabCounts, setServerProcessedTabCounts] = useState<{
+    all: number;
+    byType: Record<string, number>;
+  }>({ all: 0, byType: {} });
   const showMarketplaceRowTable =
     marketplaceMode &&
     (marketplaceStage === 'processed' ||
@@ -733,11 +739,21 @@ export default function OrdersPage({
         if (cancelled) return;
         setServerProcessedRows(nextRows);
         setServerProcessedTotal(meta.total);
+        setServerProcessedStageTotal(meta.stage_total ?? meta.total);
+        setServerProcessedUniqueOrders(meta.unique_orders ?? 0);
+        const byType = meta.tab_counts?.by_type ?? {};
+        setServerProcessedTabCounts({
+          all: meta.tab_counts?.all ?? meta.stage_total ?? meta.total,
+          byType,
+        });
       })
       .catch(() => {
         if (!cancelled) {
           setServerProcessedRows([]);
           setServerProcessedTotal(0);
+          setServerProcessedStageTotal(0);
+          setServerProcessedUniqueOrders(0);
+          setServerProcessedTabCounts({ all: 0, byType: {} });
         }
       })
       .finally(() => {
@@ -780,8 +796,21 @@ export default function OrdersPage({
     if (marketplaceStage !== 'listed' && marketplaceStage !== 'sold') {
       return { all: 0, byType: {} as Record<string, number> };
     }
+    if (useServerProcessedApi) {
+      const byType: Record<string, number> = {};
+      for (const option of marketplaceListedTypeOptions(marketplaceListedTypeNames)) {
+        byType[option] = serverProcessedTabCounts.byType[option] ?? 0;
+      }
+      return { all: serverProcessedTabCounts.all, byType };
+    }
     return countMarketplaceListedTypeTabs(searchedMarketplaceStageRows, marketplaceListedTypeNames);
-  }, [marketplaceStage, marketplaceListedTypeNames, searchedMarketplaceStageRows]);
+  }, [
+    marketplaceStage,
+    marketplaceListedTypeNames,
+    searchedMarketplaceStageRows,
+    useServerProcessedApi,
+    serverProcessedTabCounts,
+  ]);
 
   const filteredMarketplaceStageRows = useMemo(() => {
     if (marketplaceStage !== 'listed' && marketplaceStage !== 'sold') {
@@ -1464,6 +1493,27 @@ export default function OrdersPage({
           <KpiTile
             label="Orders with returns"
             value={String(returnsUniqueOrders)}
+            tone="amber"
+            icon={<Zap size={18} />}
+          />
+        </div>
+      ) : useServerProcessedApi && showMarketplaceRowTable ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <KpiTile
+            label="Total rows"
+            value={String(serverProcessedStageTotal)}
+            tone="accent"
+            icon={<Package size={18} />}
+          />
+          <KpiTile
+            label="Orders"
+            value={String(serverProcessedUniqueOrders)}
+            tone="emerald"
+            icon={<CheckCircle2 size={18} />}
+          />
+          <KpiTile
+            label={marketplaceListedTypeTab === 'all' ? 'Showing' : marketplaceListedTypeTab}
+            value={String(serverProcessedTotal)}
             tone="amber"
             icon={<Zap size={18} />}
           />
