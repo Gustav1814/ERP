@@ -39,7 +39,7 @@ export default function ThemesPage({
         accent_id: normalizeAccentId(nextAccentId),
         theme_mode: nextDarkMode ? 'dark' : 'light',
       });
-      setNotice('Workspace theme updated for all users.');
+      setNotice('Workspace default theme updated.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save workspace theme.');
     } finally {
@@ -61,7 +61,7 @@ export default function ThemesPage({
     <div className="space-y-6">
       <PageHeader
         title="Themes"
-        description="Choose the accent palette and light/dark mode for everyone in this workspace."
+        description="Set the workspace default accent and color mode. Users who pick their own theme in the top bar keep their personal choice."
       />
 
       {error ? (
@@ -84,7 +84,7 @@ export default function ThemesPage({
             <div>
               <h2 className="font-display text-lg font-semibold text-fg">Appearance</h2>
               <p className="mt-1 text-sm text-muted">
-                Changes apply to every signed-in user on the next page load or refresh.
+                Applies as the default for new sessions until a user chooses their own appearance in the top bar.
               </p>
             </div>
           </div>
