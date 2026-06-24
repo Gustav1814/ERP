@@ -541,6 +541,7 @@ export default function OrdersPage({
   const [serverProcessedPage, setServerProcessedPage] = useState(1);
   const [serverProcessedPageSize, setServerProcessedPageSize] = useState(50);
   const [serverProcessedTotal, setServerProcessedTotal] = useState(0);
+  const [serverProcessedRefreshTick, setServerProcessedRefreshTick] = useState(0);
   const [serverProcessedStageTotal, setServerProcessedStageTotal] = useState(0);
   const [serverProcessedUniqueOrders, setServerProcessedUniqueOrders] = useState(0);
   const [serverProcessedTabCounts, setServerProcessedTabCounts] = useState<{
@@ -760,7 +761,15 @@ export default function OrdersPage({
         if (!cancelled) setServerProcessedLoading(false);
       });
     return () => { cancelled = true; };
-  }, [useServerProcessedApi, marketplaceStage, serverProcessedPage, serverProcessedPageSize, search, marketplaceListedTypeTab]);
+  }, [
+    useServerProcessedApi,
+    marketplaceStage,
+    serverProcessedPage,
+    serverProcessedPageSize,
+    search,
+    marketplaceListedTypeTab,
+    serverProcessedRefreshTick,
+  ]);
 
   useEffect(() => {
     setServerProcessedPage(1);
@@ -902,6 +911,10 @@ export default function OrdersPage({
     patch: OrderSavedPatch,
     apiData?: Record<string, unknown>,
   ) => {
+    if (useServerProcessedApi) {
+      // Server-backed rows are not derived from companies cache; refresh after row updates.
+      setServerProcessedRefreshTick((prev) => prev + 1);
+    }
     setFetchedOrder((prev) => (prev ? applyOrderSavedPatch(prev, orderId, patch) : prev));
     setCompanies((prev) => {
       const company = prev.find((c) => c.orders.some((order) => orderIdsMatch(order.id, orderId)));
