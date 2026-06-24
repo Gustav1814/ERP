@@ -526,18 +526,20 @@ export default function OrdersPage({
   const [marketplaceListedTypeTab, setMarketplaceListedTypeTab] = useState<string>('all');
   const [returnsRows, setReturnsRows] = useState<MarketplaceInventoryRow[]>([]);
   const [returnsRowsLoading, setReturnsRowsLoading] = useState(false);
+  const [returnsRowsHydrated, setReturnsRowsHydrated] = useState(false);
   const [returnsRowsPage, setReturnsRowsPage] = useState(1);
   const [returnsRowsPageSize, setReturnsRowsPageSize] = useState(25);
   const [returnsRowsTotal, setReturnsRowsTotal] = useState(0);
   const [returnsReturnedToday, setReturnsReturnedToday] = useState(0);
   const [returnsUniqueOrders, setReturnsUniqueOrders] = useState(0);
   const [pendingOrders, setPendingOrders] = useState<MarketplacePendingOrder[]>([]);
-  const [pendingOrdersLoading, setPendingOrdersLoading] = useState(false);
+  const [pendingOrdersHydrated, setPendingOrdersHydrated] = useState(false);
   const [pendingOrdersPage, setPendingOrdersPage] = useState(1);
   const [pendingOrdersPageSize, setPendingOrdersPageSize] = useState(50);
   const [pendingOrdersTotal, setPendingOrdersTotal] = useState(0);
   const [serverProcessedRows, setServerProcessedRows] = useState<MarketplaceInventoryRow[]>([]);
   const [serverProcessedLoading, setServerProcessedLoading] = useState(false);
+  const [serverProcessedHydrated, setServerProcessedHydrated] = useState(false);
   const [serverProcessedPage, setServerProcessedPage] = useState(1);
   const [serverProcessedPageSize, setServerProcessedPageSize] = useState(50);
   const [serverProcessedTotal, setServerProcessedTotal] = useState(0);
@@ -654,6 +656,7 @@ export default function OrdersPage({
 
   useEffect(() => {
     if (marketplaceStage !== 'returns' || !showMarketplaceRowTable) {
+      setReturnsRowsHydrated(false);
       return;
     }
 
@@ -685,6 +688,7 @@ export default function OrdersPage({
       .finally(() => {
         if (!cancelled) {
           setReturnsRowsLoading(false);
+          setReturnsRowsHydrated(true);
         }
       });
 
@@ -696,9 +700,11 @@ export default function OrdersPage({
   const usePendingOrdersApi = marketplaceMode && marketplaceStage === 'pending-processing' && selectedOrderId == null;
 
   useEffect(() => {
-    if (!usePendingOrdersApi) return;
+    if (!usePendingOrdersApi) {
+      setPendingOrdersHydrated(false);
+      return;
+    }
     let cancelled = false;
-    setPendingOrdersLoading(true);
     void fetchMarketplacePendingOrders({
       page: pendingOrdersPage,
       perPage: pendingOrdersPageSize,
@@ -716,7 +722,9 @@ export default function OrdersPage({
         }
       })
       .finally(() => {
-        if (!cancelled) setPendingOrdersLoading(false);
+        if (!cancelled) {
+          setPendingOrdersHydrated(true);
+        }
       });
     return () => { cancelled = true; };
   }, [usePendingOrdersApi, pendingOrdersPage, pendingOrdersPageSize, search]);
@@ -726,7 +734,10 @@ export default function OrdersPage({
     (marketplaceStage === 'processed' || marketplaceStage === 'listed' || marketplaceStage === 'sold');
 
   useEffect(() => {
-    if (!useServerProcessedApi) return;
+    if (!useServerProcessedApi) {
+      setServerProcessedHydrated(false);
+      return;
+    }
     let cancelled = false;
     setServerProcessedLoading(true);
     void fetchMarketplaceProcessedRows({
@@ -758,7 +769,10 @@ export default function OrdersPage({
         }
       })
       .finally(() => {
-        if (!cancelled) setServerProcessedLoading(false);
+        if (!cancelled) {
+          setServerProcessedLoading(false);
+          setServerProcessedHydrated(true);
+        }
       });
     return () => { cancelled = true; };
   }, [
@@ -770,6 +784,10 @@ export default function OrdersPage({
     marketplaceListedTypeTab,
     serverProcessedRefreshTick,
   ]);
+
+  useEffect(() => {
+    setPendingOrdersPage(1);
+  }, [search, usePendingOrdersApi]);
 
   useEffect(() => {
     setServerProcessedPage(1);
@@ -1310,7 +1328,7 @@ export default function OrdersPage({
     }
   };
 
-  if (usePendingOrdersApi && pendingOrdersLoading && pendingOrders.length === 0) {
+  if (usePendingOrdersApi && !pendingOrdersHydrated) {
     return <PageLoader label="Loading marketplace…" layout="screen" />;
   }
   if (!usePendingOrdersApi && !companiesLoaded && selectedOrderId == null) {
@@ -1921,8 +1939,8 @@ export default function OrdersPage({
           </div>
         ) : showMarketplaceRowTable ? (
           <>
-            {(returnsRowsLoading && marketplaceStage === 'returns') ||
-             (serverProcessedLoading && useServerProcessedApi && serverProcessedRows.length === 0) ? (
+            {(returnsRowsLoading && marketplaceStage === 'returns' && !returnsRowsHydrated) ||
+             (serverProcessedLoading && useServerProcessedApi && !serverProcessedHydrated) ? (
               <PageLoader label={marketplaceStage === 'returns' ? 'Loading returns…' : `Loading ${marketplaceStage}…`} />
             ) : activeMarketplaceStageRows.length ? (
               <MarketplaceProcessedRowsTable
@@ -2279,7 +2297,7 @@ export default function OrdersPage({
               </tr>
             );
             })}
-            {!filtered.length ? (
+            {!pagedOrders.length ? (
               <tr>
                 <td colSpan={8} className="px-4 py-12 text-center text-sm text-muted">
                   No orders match your current filters.
