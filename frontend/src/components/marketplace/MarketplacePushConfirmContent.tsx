@@ -12,13 +12,13 @@ export function MarketplacePushConfirmContent({ rows }: { rows: MarketplacePushC
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="erp-marketplace-push-confirm-note shrink-0 rounded-2xl px-4 py-3.5 text-sm leading-relaxed">
-        <p className="font-semibold text-primary">These devices will be pushed to Marketplace.</p>
-        <p className="mt-1.5 text-secondary">
+        <p className="font-semibold text-fg">These devices will be pushed to Marketplace.</p>
+        <p className="mt-1.5 text-muted">
           No further edits or changes can be made to them on this table after you continue.
         </p>
       </div>
 
-      <div className="erp-marketplace-push-confirm-list min-h-0 overflow-hidden rounded-2xl bg-bg-card">
+      <div className="erp-marketplace-push-confirm-list min-h-0 overflow-hidden rounded-2xl bg-card">
         <div className="erp-marketplace-push-confirm-list__top sticky top-0 z-[2] flex items-center justify-between gap-3 px-4 py-3 backdrop-blur">
           <div className="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted">
             <span className="erp-marketplace-push-confirm-list__icon flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-accent">
@@ -50,13 +50,13 @@ export function MarketplacePushConfirmContent({ rows }: { rows: MarketplacePushC
                   key={row.key}
                   className={index % 2 === 0 ? 'erp-marketplace-push-confirm-list__row-alt' : undefined}
                 >
-                  <td className="whitespace-nowrap px-4 py-3 font-medium text-primary">
+                  <td className="whitespace-nowrap px-4 py-3 font-medium text-fg">
                     {displayCell(row.deviceType)}
                   </td>
-                  <td className="px-4 py-3 font-mono text-[12px] text-secondary">
+                  <td className="px-4 py-3 font-mono text-[12px] text-muted">
                     {displayCell(row.orderId)}
                   </td>
-                  <td className="px-4 py-3 font-mono text-[12px] text-secondary">
+                  <td className="px-4 py-3 font-mono text-[12px] text-muted">
                     {displayCell(row.serialNumber)}
                   </td>
                 </tr>

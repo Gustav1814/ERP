@@ -206,10 +206,12 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
         : null,
     [selected, selectedOrderId],
   );
-  const selectedOrderNeedsDetail = selectedOrder?.list_summary_only === true;
+  const selectedOrderNeedsDetail =
+    selectedOrderId != null &&
+    selected != null &&
+    (selectedOrder == null || selectedOrder.list_summary_only === true);
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
   const [orderDetailError, setOrderDetailError] = useState('');
-  const orderDetailFetchRef = useRef<number | null>(null);
 
   const handleCompanyUpdated = (updatedCompany: Company) => {
     const manager = String(updatedCompany.project_manager ?? '').trim();
@@ -234,22 +236,18 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
 
   useEffect(() => {
     if (!selected || selectedOrderId == null || !selectedOrderNeedsDetail) {
-      orderDetailFetchRef.current = null;
       setLoadingOrderDetail(false);
       setOrderDetailError('');
       return;
     }
-    if (orderDetailFetchRef.current === selectedOrderId) {
-      return;
-    }
 
     let cancelled = false;
-    orderDetailFetchRef.current = selectedOrderId;
+    const fetchOrderId = selectedOrderId;
     setLoadingOrderDetail(true);
     setOrderDetailError('');
     void (async () => {
       try {
-        const json = await fetchJson(`/api/v1/crm/orders/${selectedOrderId}`);
+        const json = await fetchJson(`/api/v1/crm/orders/${fetchOrderId}`);
         const data = json?.data;
         if (!data || typeof data !== 'object') {
           throw new Error('Order not found.');
@@ -273,7 +271,6 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
         );
       } catch (error) {
         if (!cancelled) {
-          orderDetailFetchRef.current = null;
           setOrderDetailError(error instanceof Error ? error.message : 'Unable to load order detail.');
         }
       } finally {
@@ -291,21 +288,24 @@ export default function CompaniesPage({ showDeleteColumn = false }: { showDelete
   }
 
   if (selected && selectedOrderNeedsDetail) {
-    if (loadingOrderDetail || !orderDetailError) {
+    if (loadingOrderDetail) {
       return <PageLoader label="Loading order…" layout="screen" />;
     }
-    return (
-      <div className="glass-card p-6">
-        <p className="text-sm text-muted">{orderDetailError || 'Unable to load order detail.'}</p>
-        <button
-          type="button"
-          onClick={() => navigateCompaniesRoute(selected.id, null)}
-          className="btn-secondary mt-3 text-sm"
-        >
-          Back
-        </button>
-      </div>
-    );
+    if (orderDetailError) {
+      return (
+        <div className="glass-card p-6">
+          <p className="text-sm text-muted">{orderDetailError}</p>
+          <button
+            type="button"
+            onClick={() => navigateCompaniesRoute(selected.id, null)}
+            className="btn-secondary mt-3 text-sm"
+          >
+            Back
+          </button>
+        </div>
+      );
+    }
+    return <PageLoader label="Loading order…" layout="screen" />;
   }
 
   if (selected && selectedOrder) {

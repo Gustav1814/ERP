@@ -5957,6 +5957,19 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   background: color-mix(in srgb, var(--accent) 6%, var(--bg-card));
 }
 
+[data-erp-theme="dark"] .erp-marketplace-push-confirm-note,
+[data-erp-theme="dark"] .erp-marketplace-push-confirm-list {
+  color: var(--fg);
+}
+
+[data-erp-theme="dark"] .erp-marketplace-push-confirm-list__body td {
+  color: var(--fg);
+}
+
+[data-erp-theme="dark"] .erp-marketplace-push-confirm-list__body td.text-muted {
+  color: var(--muted);
+}
+
 /* Summary / marketplace laptop table — sticky header without overlap, no heavy frame */
 .glass-card--scrollable-table {
   backdrop-filter: none;

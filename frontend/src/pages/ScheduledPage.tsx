@@ -170,7 +170,6 @@ export default function ScheduledPage({
   const [fetchedOrder, setFetchedOrder] = useState<OrderRow | null>(null);
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
   const [orderDetailError, setOrderDetailError] = useState('');
-  const orderDetailFetchRef = useRef<number | null>(null);
   const [statusDialogOrder, setStatusDialogOrder] = useState<OrderRow | null>(null);
   const [statusPatchSaving, setStatusPatchSaving] = useState(false);
   const [statusPatchError, setStatusPatchError] = useState('');
@@ -220,7 +219,8 @@ export default function ScheduledPage({
         : rows.find((row) => orderIdsMatch(row.id, selectedOrderId)) ?? null,
     [rows, selectedOrderId],
   );
-  const selectedOrderNeedsDetail = selectedOrder?.list_summary_only === true;
+  const selectedOrderNeedsDetail =
+    selectedOrderId != null && (selectedOrder == null || selectedOrder.list_summary_only === true);
   const activeOrder = useMemo(() => {
     if (selectedOrderId == null) return null;
     if (fetchedOrder && orderIdsMatch(fetchedOrder.id, selectedOrderId)) return fetchedOrder;
@@ -235,15 +235,13 @@ export default function ScheduledPage({
   }, [listRoute]);
 
   useEffect(() => {
-    if (selectedOrderId == null || !companiesLoaded) {
-      orderDetailFetchRef.current = null;
+    if (selectedOrderId == null) {
       setFetchedOrder(null);
       setOrderDetailError('');
       setLoadingOrderDetail(false);
       return;
     }
     if (!selectedOrderNeedsDetail) {
-      orderDetailFetchRef.current = null;
       setFetchedOrder((prev) => {
         if (selectedOrder) return null;
         if (prev && orderIdsMatch(prev.id, selectedOrderId)) return prev;
@@ -253,17 +251,14 @@ export default function ScheduledPage({
       setLoadingOrderDetail(false);
       return;
     }
-    if (orderDetailFetchRef.current === selectedOrderId) {
-      return;
-    }
 
     let cancelled = false;
-    orderDetailFetchRef.current = selectedOrderId;
+    const fetchOrderId = selectedOrderId;
     setLoadingOrderDetail(true);
     setOrderDetailError('');
     void (async () => {
       try {
-        const json = await fetchJson(`/api/v1/crm/orders/${selectedOrderId}`);
+        const json = await fetchJson(`/api/v1/crm/orders/${fetchOrderId}`);
         const data = json?.data;
         if (!data || typeof data !== 'object') {
           throw new Error('Order not found.');
@@ -281,7 +276,6 @@ export default function ScheduledPage({
         );
       } catch (error) {
         if (cancelled) return;
-        orderDetailFetchRef.current = null;
         setFetchedOrder(null);
         setOrderDetailError(error instanceof Error ? error.message : 'Unable to load order detail.');
       } finally {
@@ -292,7 +286,7 @@ export default function ScheduledPage({
     return () => {
       cancelled = true;
     };
-  }, [companiesLoaded, selectedOrderId, selectedOrderNeedsDetail, setCompanies]);
+  }, [selectedOrderId, selectedOrderNeedsDetail, selectedOrder, setCompanies]);
 
   useEffect(() => {
     if (!statusDialogOrder) return;

@@ -62,11 +62,11 @@ export function ConfirmActionProvider({ children }: { children: ReactNode }) {
                   'shrink-0 bg-gradient-to-b from-bg-card to-transparent px-6 pb-4 pt-6 shadow-[0_12px_24px_color-mix(in_srgb,var(--card-shadow)_22%,transparent)]',
               )}
             >
-              <p id="confirm-action-title" className="text-base font-semibold text-primary">
+              <p id="confirm-action-title" className="text-base font-semibold text-fg">
                 {pending.title}
               </p>
               {!pending.scrollableBody && pending.message ? (
-                <div id="confirm-action-desc" className="mt-2 text-sm text-secondary">
+                <div id="confirm-action-desc" className="mt-2 text-sm text-muted">
                   {pending.message}
                 </div>
               ) : null}

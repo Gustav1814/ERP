@@ -492,7 +492,6 @@ export default function OrdersPage({
   const [fetchedOrder, setFetchedOrder] = useState<OrderRow | null>(null);
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
   const [orderDetailError, setOrderDetailError] = useState('');
-  const orderDetailFetchRef = useRef<number | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [companyMode, setCompanyMode] = useState<'existing' | 'new'>('existing');
   const [selectedCompanyId, setSelectedCompanyId] = useState<number | ''>('');
@@ -1010,14 +1009,12 @@ export default function OrdersPage({
 
   useEffect(() => {
     if (selectedOrderId == null) {
-      orderDetailFetchRef.current = null;
       setFetchedOrder(null);
       setOrderDetailError('');
       setLoadingOrderDetail(false);
       return;
     }
     if (!selectedOrderNeedsDetail) {
-      orderDetailFetchRef.current = null;
       // Keep fetched detail when the list row is missing (e.g. stale panel company snapshot).
       setFetchedOrder((prev) => {
         if (selectedOrder) return null;
@@ -1028,17 +1025,14 @@ export default function OrdersPage({
       setLoadingOrderDetail(false);
       return;
     }
-    if (orderDetailFetchRef.current === selectedOrderId) {
-      return;
-    }
 
     let cancelled = false;
-    orderDetailFetchRef.current = selectedOrderId;
+    const fetchOrderId = selectedOrderId;
     setLoadingOrderDetail(true);
     setOrderDetailError('');
     void (async () => {
       try {
-        const json = await fetchJson(`/api/v1/crm/orders/${selectedOrderId}`);
+        const json = await fetchJson(`/api/v1/crm/orders/${fetchOrderId}`);
         const data = json?.data;
         if (!data || typeof data !== 'object') {
           throw new Error('Order not found.');
@@ -1056,7 +1050,6 @@ export default function OrdersPage({
         );
       } catch (error) {
         if (cancelled) return;
-        orderDetailFetchRef.current = null;
         setFetchedOrder(null);
         setOrderDetailError(error instanceof Error ? error.message : 'Unable to load order detail.');
       } finally {
