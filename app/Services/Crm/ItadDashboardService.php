@@ -345,6 +345,22 @@ class ItadDashboardService
     }
 
     /**
+     * Lightweight rollup for admin dashboard (metrics only, no queue hydration).
+     *
+     * @return array{active_orders: int, sla_attention: int, marketplace_ready: int}
+     */
+    public function buildMetricsSummary(User $user): array
+    {
+        $payload = $this->build($user);
+
+        return [
+            'active_orders' => (int) ($payload['metrics']['active_orders'] ?? 0),
+            'sla_attention' => count($payload['attention'] ?? []),
+            'marketplace_ready' => (int) ($payload['marketplace_readiness']['ready_to_push'] ?? $payload['metrics']['marketplace_ready'] ?? 0),
+        ];
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function loadOrderSnapshots(): array

@@ -3,6 +3,7 @@ import {
   buildMarketplaceActivityTrend,
   buildMarketplacePipelineSegments,
   marketplaceActivityTrendHasEvents,
+  marketplacePipelineFocus,
 } from './marketplaceActivityChart';
 
 describe('marketplaceActivityChart', () => {
@@ -52,5 +53,24 @@ describe('marketplaceActivityChart', () => {
     });
 
     expect(segments.map((segment) => segment.value)).toEqual([5, 3, 8, 4, 1]);
+  });
+
+  it('identifies the largest active pipeline stage as a share', () => {
+    const focus = marketplacePipelineFocus({
+      ready_to_push_orders: 2,
+      pending_processing_rows: 5,
+      processed_rows: 3,
+      listed_rows: 12,
+      sold_rows: 40,
+      returns_rows: 1,
+      returns_today: 1,
+      pulled_rows: 0,
+    });
+
+    expect(focus).toEqual({
+      stageKey: 'listed',
+      label: 'Listed',
+      percent: 60,
+    });
   });
 });

@@ -30,6 +30,7 @@ import {
   buildMarketplaceActivityTrend,
   buildMarketplacePipelineSegments,
   marketplaceActivityTrendHasEvents,
+  marketplacePipelineFocus,
   marketplacePipelineTotal,
   marketplaceStageColor,
   MARKETPLACE_STAGE_COLORS,
@@ -572,11 +573,8 @@ export default function MarketplaceDashboardPage({ t, darkMode }: MarketplaceDas
   }, [loadDashboard]);
 
   const metrics = payload?.metrics;
-  const totalActiveRows = useMemo(
-    () =>
-      (metrics?.pending_processing_rows ?? 0) +
-      (metrics?.processed_rows ?? 0) +
-      (metrics?.listed_rows ?? 0),
+  const pipelineFocus = useMemo(
+    () => (metrics ? marketplacePipelineFocus(metrics) : null),
     [metrics],
   );
 
@@ -644,17 +642,12 @@ export default function MarketplaceDashboardPage({ t, darkMode }: MarketplaceDas
               <Store size={12} />
               Marketplace Command
             </div>
-            <h1 className="marketplace-hero-title mt-5 font-display font-black tracking-tight" style={{ color: t.text }}>
-              Marketplace command center.
+            <h1 className="mt-5 font-display text-4xl font-black tracking-tight md:text-6xl" style={{ color: t.text }}>
+              Today&apos;s marketplace floor, at a glance.
             </h1>
-            <p className="marketplace-hero-copy mt-4 max-w-3xl" style={{ color: t.textSecondary }}>
-              Push-ready orders, live row queues, listing momentum, sold inventory, and return attention in one fast view.
+            <p className="mt-4 max-w-2xl text-sm leading-6 md:text-base" style={{ color: t.textSecondary }}>
+              Push-ready orders, listing momentum, and return attention in one view.
             </p>
-            <div className="marketplace-hero-chips">
-              <span>{(metrics?.ready_to_push_orders ?? 0).toLocaleString()} ready to push</span>
-              <span>{(metrics?.pending_processing_rows ?? 0).toLocaleString()} pending processing</span>
-              <span>{(metrics?.returns_today ?? 0).toLocaleString()} returns today</span>
-            </div>
             <div className="mt-6 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -674,29 +667,27 @@ export default function MarketplaceDashboardPage({ t, darkMode }: MarketplaceDas
             </div>
           </div>
 
-          <div className="dock-hero-pass marketplace-hero-pass">
-            <div className="marketplace-hero-pass-header">
-              <div className="min-w-0">
-                <p className="dock-panel-eyebrow">Row load</p>
-                <p className="marketplace-hero-pass-copy" style={{ color: t.textSecondary }}>
-                  Active pipeline rows
-                </p>
-              </div>
-              <p className="marketplace-hero-pass-value" style={{ color: t.text }}>
-                {totalActiveRows.toLocaleString()}
-              </p>
-            </div>
-
-            <div className="marketplace-hero-pass-stats">
-              <div className="marketplace-hero-pass-stat">
+          <div className="dock-hero-pass">
+            <p className="dock-panel-eyebrow">Pipeline focus</p>
+            <p className="dock-hero-total">
+              {pipelineFocus ? `${pipelineFocus.percent}%` : '—'}
+            </p>
+            <p className="text-xs leading-5" style={{ color: t.textSecondary }}>
+              {pipelineFocus
+                ? `${pipelineFocus.label} · largest active pipeline stage`
+                : 'No active pipeline mix yet'}
+            </p>
+            <div className="dock-hero-divider" />
+            <div className="space-y-3">
+              <div className="dock-hero-stat">
                 <span>Updated</span>
                 <strong>{payload ? formatGeneratedAt(payload.generated_at) : '—'}</strong>
               </div>
-              <div className="marketplace-hero-pass-stat">
+              <div className="dock-hero-stat">
                 <span>Ready to push</span>
                 <strong>{(metrics?.ready_to_push_orders ?? 0).toLocaleString()}</strong>
               </div>
-              <div className="marketplace-hero-pass-stat">
+              <div className="dock-hero-stat">
                 <span>Returns today</span>
                 <strong>{(metrics?.returns_today ?? 0).toLocaleString()}</strong>
               </div>

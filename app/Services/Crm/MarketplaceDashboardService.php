@@ -159,6 +159,23 @@ class MarketplaceDashboardService
     }
 
     /**
+     * Lightweight rollup for admin dashboard (metrics only, no queue hydration).
+     *
+     * @return array{ready_to_push: int, pending_processing_rows: int, returns_today: int}
+     */
+    public function buildMetricsSummary(User $user): array
+    {
+        $payload = $this->build($user);
+        $metrics = $payload['metrics'] ?? [];
+
+        return [
+            'ready_to_push' => (int) ($metrics['ready_to_push_orders'] ?? 0),
+            'pending_processing_rows' => (int) ($metrics['pending_processing_rows'] ?? 0),
+            'returns_today' => (int) ($metrics['returns_today'] ?? 0),
+        ];
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function loadSummaryRows(): array

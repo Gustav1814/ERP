@@ -19,6 +19,8 @@ use App\Http\Controllers\Api\WorkspaceThemeController;
 use App\Http\Controllers\Api\Crm\AccountManagerController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
 use App\Http\Controllers\Api\Crm\CompanyPortalSettingsController;
+use App\Http\Controllers\Api\Crm\AdminDashboardController;
+use App\Http\Controllers\Api\Crm\DockDashboardController;
 use App\Http\Controllers\Api\Crm\DashboardSummaryController;
 use App\Http\Controllers\Api\Crm\DeviceController;
 use App\Http\Controllers\Api\Crm\ImportCommitController;
@@ -117,12 +119,16 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/intake/pending/{id}', [IntakeController::class, 'show']);
         Route::post('/intake/pending/{id}/discard', [IntakeController::class, 'discard']);
         Route::post('/import/commit', [ImportCommitController::class, 'store']);
+        Route::middleware('permission:'.implode('|', ErpOrderViewPermissions::INBOUND_VIEW).',sanctum')->group(function () {
+            Route::get('/dashboard/dock', [DockDashboardController::class, 'show']);
+        });
         Route::middleware('permission:'.implode('|', ErpOrderViewPermissions::ITAD_VIEW).',sanctum')->group(function () {
             Route::get('/dashboard/itad', [ItadDashboardController::class, 'show']);
         });
         Route::middleware('permission:marketplace.view,sanctum')->group(function () {
             Route::get('/dashboard/marketplace', [MarketplaceDashboardController::class, 'show']);
         });
+        Route::get('/dashboard/admin', [AdminDashboardController::class, 'show']);
     });
 
     // Devices (flat summary view)

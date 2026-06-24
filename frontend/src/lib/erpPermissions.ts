@@ -516,6 +516,27 @@ export function shouldShowMarketplaceDashboardForRoles(roles: unknown): boolean 
   return Array.isArray(roles) && roles.some(isMarketplaceRole);
 }
 
+export function isAdminRole(role: unknown): boolean {
+  const normalized = String(role ?? '').trim().toLowerCase();
+  return normalized === 'admin' || normalized === 'super admin';
+}
+
+export function isAdminOnlyRole(role: unknown): boolean {
+  return String(role ?? '').trim().toLowerCase() === 'admin';
+}
+
+export function isSuperAdminRoleName(role: unknown): boolean {
+  return String(role ?? '').trim().toLowerCase() === 'super admin';
+}
+
+export function shouldShowAdminDashboardForRoles(roles: unknown): boolean {
+  return Array.isArray(roles) && roles.some(isAdminOnlyRole);
+}
+
+export function shouldShowSuperAdminDashboardHubForRoles(roles: unknown): boolean {
+  return Array.isArray(roles) && roles.some(isSuperAdminRoleName);
+}
+
 export function isDashboardHashRoute(route: string): boolean {
   const normalized = String(route ?? '').replace(/^#\/?/, '').split('?')[0].trim().toLowerCase();
   return normalized === '' || normalized === 'dashboard';

@@ -188,14 +188,16 @@ function SectionHeading({
   title,
   description,
   icon: Icon,
+  className = '',
 }: {
   eyebrow: string;
   title: string;
   description: string;
   icon: typeof Package;
+  className?: string;
 }) {
   return (
-    <div className="mb-5 flex items-start justify-between gap-4">
+    <div className={`mb-5 flex items-start justify-between gap-4 ${className}`.trim()}>
       <div>
         <p className="portal-eyebrow">{eyebrow}</p>
         <h2 className="mt-1 font-display text-xl font-semibold text-foreground">{title}</h2>
@@ -595,68 +597,96 @@ export default function CompanyPortalDashboardPage({
       </div>
 
       <div className="portal-insights-grid">
-        <MagicCard disableEffects className="portal-luxe-card portal-card-sage portal-inventory-panel rounded-[1.5rem] p-6">
-          <SectionHeading eyebrow="Assets" title="Inventory Insights" description="Operational inventory at a glance" icon={Database} />
-          <div className="portal-inventory-console">
-            <div className="portal-inventory-primary">
-              <div>
-                <p className="portal-eyebrow">Serialization coverage</p>
-                <p className="portal-inventory-rate">{serializationRate}<span>%</span></p>
+        <MagicCard disableEffects className="portal-luxe-card portal-card-sage portal-inventory-panel portal-insight-panel rounded-[1.5rem]">
+          <div className="portal-insight-sticky-heading">
+            <SectionHeading
+              eyebrow="Assets"
+              title="Inventory Insights"
+              description="Operational inventory at a glance"
+              icon={Database}
+              className="!mb-0"
+            />
+          </div>
+          <div className="portal-insight-scroll">
+            <div className="portal-inventory-console">
+              <div className="portal-inventory-primary">
+                <div>
+                  <p className="portal-eyebrow">Serialization coverage</p>
+                  <p className="portal-inventory-rate">{serializationRate}<span>%</span></p>
+                </div>
+                <div className="portal-inventory-gauge" style={{ '--completion': `${serializationRate * 3.6}deg` } as CSSProperties}>
+                  <Monitor size={18} />
+                </div>
               </div>
-              <div className="portal-inventory-gauge" style={{ '--completion': `${serializationRate * 3.6}deg` } as CSSProperties}>
-                <Monitor size={18} />
+              <div className="portal-inventory-progress"><span style={{ width: `${serializationRate}%` }} /></div>
+              <div className="portal-inventory-facts">
+                <div><span>Serialized</span><strong>{serializedRows}</strong></div>
+                <div><span>Pending</span><strong>{pendingRows}</strong></div>
+                <div><span>Data wipe complete</span><strong>{data?.inventory?.data_wipe_completed_orders ?? 0}</strong></div>
+                <div><span>Total weight</span><strong>{totalWeight} lbs</strong></div>
               </div>
-            </div>
-            <div className="portal-inventory-progress"><span style={{ width: `${serializationRate}%` }} /></div>
-            <div className="portal-inventory-facts">
-              <div><span>Serialized</span><strong>{serializedRows}</strong></div>
-              <div><span>Pending</span><strong>{pendingRows}</strong></div>
-              <div><span>Data wipe complete</span><strong>{data?.inventory?.data_wipe_completed_orders ?? 0}</strong></div>
-              <div><span>Total weight</span><strong>{totalWeight} lbs</strong></div>
             </div>
           </div>
         </MagicCard>
 
-        <MagicCard disableEffects className="portal-luxe-card portal-card-violet portal-documents-panel rounded-[1.5rem] p-6">
-          <SectionHeading eyebrow="Compliance" title="Documents Ready" description="Files available for your review" icon={FileCheck} />
-          <div className="portal-vault-summary">
-            <span className="portal-vault-icon"><FolderOpen size={18} /></span>
-            <div>
-              <strong>{data?.documents?.ready_count ?? 0}</strong>
-              <p>orders with released evidence</p>
-            </div>
+        <MagicCard disableEffects className="portal-luxe-card portal-card-violet portal-documents-panel portal-insight-panel rounded-[1.5rem]">
+          <div className="portal-insight-sticky-heading">
+            <SectionHeading
+              eyebrow="Compliance"
+              title="Documents Ready"
+              description="Files available for your review"
+              icon={FileCheck}
+              className="!mb-0"
+            />
           </div>
-          <div className="portal-vault-list">
-            {(data?.documents?.orders ?? []).length === 0 ? (
-              <EmptyState icon={Files} title="No files released yet" description="Certificates, photos, and attachments will be organized here when ready." />
-            ) : (data?.documents?.orders ?? []).slice(0, 5).map((doc) => (
-              <button
+          <div className="portal-insight-scroll">
+            <div className="portal-vault-summary">
+              <span className="portal-vault-icon"><FolderOpen size={18} /></span>
+              <div>
+                <strong>{data?.documents?.ready_count ?? 0}</strong>
+                <p>orders with released evidence</p>
+              </div>
+            </div>
+            <div className="portal-vault-list">
+              {(data?.documents?.orders ?? []).length === 0 ? (
+                <EmptyState icon={Files} title="No files released yet" description="Certificates, photos, and attachments will be organized here when ready." />
+              ) : (data?.documents?.orders ?? []).map((doc) => (
+                <button
                   key={String(doc.order_id)}
                   type="button"
                   onClick={() => onOpenOrder(Number(doc.order_id))}
                   className="portal-vault-file"
                 >
-                <span className="portal-vault-file-icon"><FileCheck size={13} /></span>
-                <span className="min-w-0 flex-1 truncate">{String(doc.title || doc.source_order_id)}</span>
-                <span className="portal-count-pill">{String(doc.document_count)} files</span>
-                <ArrowUpRight size={12} className="text-muted" />
-              </button>
-            ))}
+                  <span className="portal-vault-file-icon"><FileCheck size={13} /></span>
+                  <span className="min-w-0 flex-1 truncate">{String(doc.title || doc.source_order_id)}</span>
+                  <span className="portal-count-pill">{String(doc.document_count)} files</span>
+                  <ArrowUpRight size={12} className="text-muted" />
+                </button>
+              ))}
+            </div>
           </div>
         </MagicCard>
 
-        <MagicCard disableEffects className="portal-luxe-card portal-card-copper portal-device-panel rounded-[1.5rem] p-6">
-          <SectionHeading eyebrow="Composition" title="Device Mix" description="Captured inventory by category" icon={Monitor} />
-          {chartData.length === 0 ? (
-            <div className="mt-4">
-              <EmptyState icon={Monitor} title="Inventory awaiting capture" description="The device composition chart will populate as inventory is serialized." />
-            </div>
-          ) : (
-            <DeviceMixPanel
-              chartData={chartData}
-              totalDevices={metrics?.total_devices ?? chartData.reduce((sum, row) => sum + row.count, 0)}
+        <MagicCard disableEffects className="portal-luxe-card portal-card-copper portal-device-panel portal-insight-panel rounded-[1.5rem]">
+          <div className="portal-insight-sticky-heading">
+            <SectionHeading
+              eyebrow="Composition"
+              title="Device Mix"
+              description="Captured inventory by category"
+              icon={Monitor}
+              className="!mb-0"
             />
-          )}
+          </div>
+          <div className="portal-insight-scroll">
+            {chartData.length === 0 ? (
+              <EmptyState icon={Monitor} title="Inventory awaiting capture" description="The device composition chart will populate as inventory is serialized." />
+            ) : (
+              <DeviceMixPanel
+                chartData={chartData}
+                totalDevices={metrics?.total_devices ?? chartData.reduce((sum, row) => sum + row.count, 0)}
+              />
+            )}
+          </div>
         </MagicCard>
       </div>
 

@@ -120,6 +120,32 @@ export function marketplacePipelineTotal(segments: MarketplacePipelineSegment[])
   return segments.reduce((sum, segment) => sum + segment.value, 0);
 }
 
+export type MarketplacePipelineFocus = {
+  stageKey: MarketplacePipelineStageKey;
+  label: string;
+  percent: number;
+};
+
+const ACTIVE_PIPELINE_KEYS = new Set<MarketplacePipelineStageKey>(['pending', 'processed', 'listed']);
+
+export function marketplacePipelineFocus(
+  metrics: MarketplaceDashboardMetrics,
+): MarketplacePipelineFocus | null {
+  const segments = buildMarketplacePipelineSegments(metrics);
+  const active = segments.filter(
+    (segment) => ACTIVE_PIPELINE_KEYS.has(segment.key) && segment.value > 0,
+  );
+  const total = active.reduce((sum, segment) => sum + segment.value, 0);
+  if (total === 0) return null;
+
+  const leader = active.reduce((best, segment) => (segment.value > best.value ? segment : best));
+  return {
+    stageKey: leader.key,
+    label: leader.label,
+    percent: Math.round((leader.value / total) * 100),
+  };
+}
+
 export const MARKETPLACE_STAGE_COLORS: Record<MarketplacePipelineStageKey, string> = {
   pending: '#F59E0B',
   processed: '#6366F1',
