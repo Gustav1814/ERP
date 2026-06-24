@@ -113,7 +113,6 @@ import {
 import { CompaniesSyncProvider, useCompaniesSync } from './context/CompaniesSyncContext';
 import { CrmSharedDataProvider } from './context/CrmSharedDataContext';
 import { useUnsavedChanges } from './context/UnsavedChangesContext';
-import { fetchWorkspaceTheme } from './lib/workspaceTheme';
 import {
   fetchMarketplaceReturnsTodayCount,
   MARKETPLACE_RETURNS_TODAY_EVENT,
@@ -132,7 +131,6 @@ const AUTH_EMAIL_KEY = 'erp_auth_email';
 const AUTH_TOKEN_KEY = 'erp_auth_token';
 const AUTH_ME_KEY = 'erp_auth_me';
 const THEME_KEY = 'erp_theme_mode';
-const USER_THEME_PREFERENCE_KEY = 'erp_theme_user_preference';
 const DEFAULT_NAV = 'dashboard';
 const LOGIN_ROUTE = 'login';
 const CHANGE_PASSWORD_ROUTE = 'change-password';
@@ -646,34 +644,9 @@ export default function App() {
   const setDarkModePersisted = (next) => {
     const resolved = typeof next === 'function' ? next(darkMode) : next;
     setDarkMode(resolved);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(USER_THEME_PREFERENCE_KEY, '1');
-    }
   };
   const t = useMemo(() => getTheme(darkMode, accentId), [darkMode, accentId]);
   const cssVars = themeToCssVars(t, darkMode);
-
-  useEffect(() => {
-    const loadWorkspaceTheme = async () => {
-      if (
-        typeof window !== 'undefined' &&
-        window.localStorage.getItem(USER_THEME_PREFERENCE_KEY) === '1'
-      ) {
-        return;
-      }
-      const theme = await fetchWorkspaceTheme();
-      if (!theme) return;
-      const accent = normalizeAccentId(theme.accent_id);
-      const isDark = theme.theme_mode === 'dark';
-      setAccentIdState(accent);
-      setDarkMode(isDark);
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(THEME_ACCENT_KEY, accent);
-        window.localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
-      }
-    };
-    void loadWorkspaceTheme();
-  }, []);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -1183,7 +1156,7 @@ export default function App() {
             accentId={accentId}
             darkMode={darkMode}
             onAccentChange={setAccentId}
-            onDarkModeChange={setDarkMode}
+            onDarkModeChange={setDarkModePersisted}
           />
         );
       default:

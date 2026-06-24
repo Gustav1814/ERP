@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Palette, Sparkles } from 'lucide-react';
 import { AnimatedThemeToggler } from '@/src/components/ui/animated-theme-toggler';
 import ThemeAccentPicker from '@/src/components/ThemeAccentPicker';
-import { Card, PageHeader, StatusNotice } from '@/src/components/ui';
-import { saveWorkspaceTheme } from '@/src/lib/workspaceTheme';
+import { Card, PageHeader } from '@/src/components/ui';
 import { ACCENT_OPTIONS, getTheme, normalizeAccentId } from '@/src/theme';
 
 type ThemesPageProps = {
@@ -19,10 +18,6 @@ export default function ThemesPage({
   onAccentChange,
   onDarkModeChange,
 }: ThemesPageProps) {
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-
   const resolvedAccent = normalizeAccentId(accentId);
   const selectedAccent = useMemo(
     () => ACCENT_OPTIONS.find((opt) => opt.id === resolvedAccent) ?? ACCENT_OPTIONS[0],
@@ -30,50 +25,12 @@ export default function ThemesPage({
   );
   const previewTheme = useMemo(() => getTheme(darkMode, resolvedAccent), [darkMode, resolvedAccent]);
 
-  const persistTheme = async (nextAccentId: string, nextDarkMode: boolean) => {
-    setSaving(true);
-    setError('');
-    setNotice('');
-    try {
-      await saveWorkspaceTheme({
-        accent_id: normalizeAccentId(nextAccentId),
-        theme_mode: nextDarkMode ? 'dark' : 'light',
-      });
-      setNotice('Workspace default theme updated.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save workspace theme.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleAccentChange = (nextAccentId: string) => {
-    onAccentChange(nextAccentId);
-    void persistTheme(nextAccentId, darkMode);
-  };
-
-  const handleDarkModeChange = (nextDarkMode: boolean) => {
-    onDarkModeChange(nextDarkMode);
-    void persistTheme(resolvedAccent, nextDarkMode);
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Themes"
-        description="Set the workspace default accent and color mode. Users who pick their own theme in the top bar keep their personal choice."
+        description="Choose your accent palette and light or dark mode. Saved only in this browser for your account."
       />
-
-      {error ? (
-        <StatusNotice tone="error" title="Theme update failed">
-          {error}
-        </StatusNotice>
-      ) : null}
-      {notice ? (
-        <StatusNotice tone="success" title="Theme saved">
-          {notice}
-        </StatusNotice>
-      ) : null}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)]">
         <Card className="space-y-5 px-5 py-5">
@@ -84,18 +41,14 @@ export default function ThemesPage({
             <div>
               <h2 className="font-display text-lg font-semibold text-fg">Appearance</h2>
               <p className="mt-1 text-sm text-muted">
-                Applies as the default for new sessions until a user chooses their own appearance in the top bar.
+                Your theme does not affect other users. Use the top bar toggle anytime for quick changes.
               </p>
             </div>
           </div>
 
           <div className="space-y-3">
             <div className="text-xs font-semibold uppercase tracking-wider text-muted">Accent palette</div>
-            <ThemeAccentPicker
-              accentId={resolvedAccent}
-              onAccentChange={handleAccentChange}
-              disabled={saving}
-            />
+            <ThemeAccentPicker accentId={resolvedAccent} onAccentChange={onAccentChange} />
             <p className="text-sm text-muted">
               <span className="font-semibold text-fg">{selectedAccent.label}</span>
               {' — '}
@@ -112,7 +65,7 @@ export default function ThemesPage({
               darkMode={darkMode}
               setDarkMode={(next) => {
                 const resolved = typeof next === 'function' ? next(darkMode) : next;
-                handleDarkModeChange(resolved);
+                onDarkModeChange(resolved);
               }}
               glassBorder={previewTheme.glassBorder}
               inputBg={previewTheme.inputBg}
