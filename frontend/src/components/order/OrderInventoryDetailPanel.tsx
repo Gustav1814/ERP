@@ -2165,6 +2165,41 @@ export function OrderInventoryDetailPanel({
     setSummaryDeleteConfirm(null);
   };
 
+  const duplicateSummaryRow = (deviceId: string, summaryIndex: number) => {
+    setSummaryTableDirty(true);
+    const src = String(order.source_order_id ?? '');
+    let newRowKey: string | null = null;
+    setDeviceEntries((prev) =>
+      prev.map((entry) => {
+        if (entry.id !== deviceId) return entry;
+        const source = entry.summaries[summaryIndex];
+        if (!source) return entry;
+
+        const newOrderId = joinSummaryOrderId(
+          src,
+          String(nextAutoSubOrderSuffix(prev, simpleSummaryRowsRef.current)),
+        );
+        const duplicated = makeSummaryState(
+          { ...source, order_id: newOrderId, serial_number: '' },
+          src,
+          source.device_type || entry.inventory_type,
+        );
+        const summaries = sortSummariesBySubOrderId([...entry.summaries, duplicated]);
+        const newIdx = summaries.findIndex((row) => row.order_id === newOrderId);
+        newRowKey = newIdx >= 0 ? `${entry.id}-${newIdx}` : null;
+
+        return {
+          ...entry,
+          summaries,
+          inventory_number: String(summaries.length),
+        };
+      }),
+    );
+    if (newRowKey) {
+      queueMicrotask(() => setEditingSummaryRowKey(newRowKey));
+    }
+  };
+
   /** Appends one blank line to the last device group (full table). */
   const addEmptyDetailedSummaryRow = () => {
     setSummaryTableDirty(true);
@@ -8914,19 +8949,28 @@ export function OrderInventoryDetailPanel({
                             <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => setEditingSummaryRowKey(null)}>Close</button>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            className="text-xs font-semibold text-rose hover:underline"
-                            onClick={() =>
-                              setSummaryDeleteConfirm({
-                                kind: 'detailed',
-                                deviceId: row.deviceId,
-                                summaryIdx: row.summaryIdx,
-                              })
-                            }
-                          >
-                            Delete
-                          </button>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <button
+                              type="button"
+                              className="text-xs font-semibold text-accent hover:underline"
+                              onClick={() => duplicateSummaryRow(row.deviceId, row.summaryIdx)}
+                            >
+                              Duplicate
+                            </button>
+                            <button
+                              type="button"
+                              className="text-xs font-semibold text-rose hover:underline"
+                              onClick={() =>
+                                setSummaryDeleteConfirm({
+                                  kind: 'detailed',
+                                  deviceId: row.deviceId,
+                                  summaryIdx: row.summaryIdx,
+                                })
+                              }
+                            >
+                              Delete
+                            </button>
+                          </div>
                         )}
                       </Td>
                       ) : null}

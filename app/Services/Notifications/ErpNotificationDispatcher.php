@@ -116,6 +116,106 @@ class ErpNotificationDispatcher
     }
 
     /**
+     * Send a one-off notification without creating a persisted scenario.
+     *
+     * @param  list<string>  $roleNames
+     * @param  array<string, scalar|null>  $context
+     */
+    public function dispatchDirect(
+        string $title,
+        string $body,
+        array $roleNames,
+        bool $notifyAdmin = true,
+        array $context = [],
+    ): int {
+        $title = trim($title);
+        $body = trim($body);
+        if ($title === '' || $body === '') {
+            return 0;
+        }
+
+        $users = $this->resolveRecipientUsersByRoles($roleNames, $notifyAdmin);
+        $data = $this->stringifyContext($context + [
+            'scenario_slug' => 'direct',
+            'notification_title' => $title,
+        ]);
+
+        $sent = $this->deliverDirectToUsers($users, $title, $body, $data, $context);
+
+        Log::info('erp.notification.direct_dispatched', [
+            'recipients' => $users->count(),
+            'sent' => $sent,
+        ]);
+
+        return $sent;
+    }
+
+    /**
+     * @param  list<string>  $roleNames
+     * @return Collection<int, User>
+     */
+    private function resolveRecipientUsersByRoles(array $roleNames, bool $notifyAdmin): Collection
+    {
+        $roleNames = array_values(array_unique(array_filter(array_map('trim', $roleNames))));
+        $users = collect();
+
+        if ($roleNames !== []) {
+            $users = User::query()
+                ->whereHas('roles', fn ($query) => $query->whereIn('name', $roleNames))
+                ->get();
+        }
+
+        if ($notifyAdmin) {
+            $admins = User::query()
+                ->whereHas('roles', fn ($query) => $query->whereIn('name', ['Admin', 'Super Admin']))
+                ->get();
+            $users = $users->merge($admins);
+        }
+
+        return $users->unique('id')->values();
+    }
+
+    /**
+     * @param  Collection<int, User>  $users
+     * @param  array<string, string>  $data
+     * @param  array<string, scalar|null>  $context
+     */
+    private function deliverDirectToUsers(
+        Collection $users,
+        string $title,
+        string $body,
+        array $data,
+        array $context,
+    ): int {
+        $sent = 0;
+        $now = now();
+
+        foreach ($users as $user) {
+            UserNotification::query()->create([
+                'user_id' => $user->id,
+                'notification_scenario_id' => null,
+                'scenario_slug' => 'direct',
+                'title' => $title,
+                'body' => $body,
+                'link_url' => null,
+                'metadata' => $context,
+                'created_at' => $now,
+            ]);
+
+            if (trim((string) ($user->fcm_token ?? '')) === '') {
+                continue;
+            }
+
+            $result = $this->firebaseMessaging->sendToUser($user, $title, $body, $data, null);
+            if ($result['ok'] ?? false) {
+                $sent++;
+            }
+        }
+
+        return $sent;
+    }
+
+    /**
      * @param  array<string, scalar|null>  $context
      */
     private function renderTemplate(string $template, array $context): string

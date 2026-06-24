@@ -253,6 +253,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::patch('/settings/account-managers/{accountManager}', [AccountManagerController::class, 'update']);
         Route::delete('/settings/account-managers/{accountManager}', [AccountManagerController::class, 'destroy']);
 
+        Route::post('/settings/notification-scenarios/send-direct', [NotificationScenariosController::class, 'sendDirect']);
         Route::post('/settings/notification-scenarios', [NotificationScenariosController::class, 'store']);
         Route::patch('/settings/notification-scenarios/{notificationScenario}', [NotificationScenariosController::class, 'update']);
         Route::delete('/settings/notification-scenarios/{notificationScenario}', [NotificationScenariosController::class, 'destroy']);
