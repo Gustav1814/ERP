@@ -61,15 +61,31 @@ class OrderRelationalPayloadService
         return $payload;
     }
 
+    private static ?bool $availableCache = null;
+    private static array $columnCache = [];
+
+    private static function hasSummaryColumn(string $column): bool
+    {
+        if (! isset(self::$columnCache[$column])) {
+            self::$columnCache[$column] = Schema::hasColumn('erp_order_inventory_summary_rows', $column);
+        }
+
+        return self::$columnCache[$column];
+    }
+
     private static function available(): bool
     {
-        return Schema::hasTable('erp_order_inventory_details')
-            && Schema::hasTable('erp_order_flat_payloads');
+        if (self::$availableCache === null) {
+            self::$availableCache = Schema::hasTable('erp_order_inventory_details')
+                && Schema::hasTable('erp_order_flat_payloads');
+        }
+
+        return self::$availableCache;
     }
 
     private static function payloadFromFlatRow(ErpOrder $order): ?array
     {
-        if (! Schema::hasTable('erp_order_flat_payloads')) {
+        if (! self::available()) {
             return null;
         }
 
@@ -151,7 +167,7 @@ class OrderRelationalPayloadService
             'serialization_services' => $services->get('serialization_service', collect())->pluck('service_name')->values()->all(),
         ];
 
-        if (Schema::hasTable('erp_order_flat_payloads')) {
+        if (self::available()) {
             $flat = DB::table('erp_order_flat_payloads')->where('erp_order_id', $order->id)->first();
             if ($flat) {
                 $payload['summary'] = $flat->manual_summary ?? $payload['summary'];
@@ -298,10 +314,10 @@ class OrderRelationalPayloadService
             'marketplace_listing_status' => $row->marketplace_listing_status ?? '',
             'marketplace_listed_type' => $row->marketplace_listed_type ?? '',
             'marketplace_listed_at' => $row->marketplace_listed_at ?? '',
-            ...(Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
+            ...(self::hasSummaryColumn('pulled')
                 ? ['pulled' => (int) ($row->pulled ?? 0)]
                 : []),
-            ...(Schema::hasColumn('erp_order_inventory_summary_rows', 'returned')
+            ...(self::hasSummaryColumn('returned')
                 ? [
                     'returned' => (int) ($row->returned ?? 0),
                     'returned_date' => $row->returned_date ?? '',

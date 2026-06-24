@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Plus, Send, Trash2 } from 'lucide-react';
+import { Bell, Send, Trash2 } from 'lucide-react';
 import { Card, PageLoader, StatusNotice } from '@/src/components/ui';
 import { fetchWithFallback } from '@/src/lib/api';
 import { readStoredPermissions } from '@/src/lib/erpPermissions';
+import { cn } from '@/src/lib/utils';
 
 type NotificationScenario = {
   id: number;
@@ -58,7 +59,7 @@ export default function NotificationSettingsSection({ canManage }: { canManage: 
   const [scenarios, setScenarios] = useState<NotificationScenario[]>([]);
   const [roles, setRoles] = useState<string[]>([]);
   const [draft, setDraft] = useState<ScenarioDraft>(EMPTY_DRAFT);
-  const [creating, setCreating] = useState(false);
+  const [sendingDirect, setSendingDirect] = useState(false);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [sendingId, setSendingId] = useState<number | null>(null);
 
@@ -121,29 +122,34 @@ export default function NotificationSettingsSection({ canManage }: { canManage: 
     }
   };
 
-  const createScenario = async () => {
+  const sendDirectNotification = async () => {
     if (!canManage) return;
-    setCreating(true);
+    setSendingDirect(true);
     setError('');
     setOk('');
     try {
-      const res = await fetchWithFallback('/api/v1/crm/settings/notification-scenarios', {
+      const res = await fetchWithFallback('/api/v1/crm/settings/notification-scenarios/send-direct', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(draft),
+        body: JSON.stringify({
+          name: draft.name.trim() || undefined,
+          title: draft.title_template,
+          body: draft.body_template,
+          role_names: draft.role_names,
+          notify_admin: draft.notify_admin,
+        }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(json?.message || 'Unable to create notification scenario.');
+        throw new Error(json?.message || 'Unable to send notification.');
       }
-      const created = json?.data as NotificationScenario;
-      setScenarios((prev) => [...prev, created]);
+      const sent = Number(json?.data?.sent ?? 0);
       setDraft(EMPTY_DRAFT);
-      setOk('Custom notification scenario created.');
-    } catch (createError) {
-      setError(createError instanceof Error ? createError.message : 'Unable to create notification scenario.');
+      setOk(`Notification sent to ${sent} device(s) with FCM tokens.`);
+    } catch (sendError) {
+      setError(sendError instanceof Error ? sendError.message : 'Unable to send notification.');
     } finally {
-      setCreating(false);
+      setSendingDirect(false);
     }
   };
 
@@ -304,71 +310,115 @@ export default function NotificationSettingsSection({ canManage }: { canManage: 
       ))}
 
       {canManage ? (
-        <Card className="px-5 py-4">
-          <div className="flex items-center gap-2">
-            <Plus size={16} className="text-accent" aria-hidden />
-            <h3 className="text-sm font-semibold text-fg">Add custom notification case</h3>
+        <Card className="overflow-hidden p-0">
+          <div className="border-b border-divider bg-subtle/30 px-5 py-4">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
+                <Send size={18} aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-semibold text-fg">Send custom notification</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Deliver an immediate push alert to selected roles. Admin and Super Admin are included when Notify Admin is on.
+                </p>
+              </div>
+            </div>
           </div>
-          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <label className="block text-xs text-muted">
-              Name
-              <input
-                className="input-surface mt-1 w-full"
-                value={draft.name}
-                onChange={(event) => setDraft((prev) => ({ ...prev, name: event.target.value }))}
-              />
-            </label>
-            <label className="block text-xs text-muted">
-              Title
-              <input
-                className="input-surface mt-1 w-full"
-                value={draft.title_template}
-                onChange={(event) => setDraft((prev) => ({ ...prev, title_template: event.target.value }))}
-              />
-            </label>
-            <label className="block text-xs text-muted md:col-span-2">
-              Message
-              <textarea
-                className="input-surface mt-1 min-h-[80px] w-full"
-                value={draft.body_template}
-                onChange={(event) => setDraft((prev) => ({ ...prev, body_template: event.target.value }))}
-              />
-            </label>
+
+          <div className="space-y-5 px-5 py-5">
+            <div className="max-w-2xl space-y-4">
+              <label className="block">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted">Title</span>
+                <input
+                  className="input-surface mt-1.5 w-full"
+                  placeholder="Notification title"
+                  value={draft.title_template}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, title_template: event.target.value }))}
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted">Message</span>
+                <textarea
+                  className="input-surface mt-1.5 min-h-[112px] w-full resize-y"
+                  placeholder="Write the notification message…"
+                  value={draft.body_template}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, body_template: event.target.value }))}
+                />
+              </label>
+            </div>
+
+            <div className="rounded-2xl border border-divider bg-subtle/20 p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-fg">Recipients</p>
+                  <p className="mt-1 text-xs text-muted">
+                    Choose one or more roles, or rely on Notify Admin only.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 rounded-full border border-divider bg-card px-3 py-1.5 text-xs font-medium text-fg">
+                  <input
+                    type="checkbox"
+                    className="rounded border-divider text-accent focus:ring-accent/30"
+                    checked={draft.notify_admin}
+                    onChange={(event) => setDraft((prev) => ({ ...prev, notify_admin: event.target.checked }))}
+                  />
+                  Notify Admin
+                </label>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                {roles.map((roleName) => {
+                  const selected = draft.role_names.includes(roleName);
+                  return (
+                    <button
+                      key={`draft-${roleName}`}
+                      type="button"
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          role_names: selected
+                            ? prev.role_names.filter((name) => name !== roleName)
+                            : [...prev.role_names, roleName],
+                        }))
+                      }
+                      className={cn(
+                        'rounded-xl border px-3 py-2 text-left text-xs font-medium transition-colors',
+                        selected
+                          ? 'border-accent/40 bg-accent/10 text-accent shadow-sm'
+                          : 'border-divider bg-card text-muted hover:border-accent/20 hover:text-fg',
+                      )}
+                    >
+                      {roleName}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">
+              <p className="text-xs text-muted">
+                {draft.role_names.length > 0
+                  ? `${draft.role_names.length} role${draft.role_names.length === 1 ? '' : 's'} selected`
+                  : draft.notify_admin
+                    ? 'Admin recipients only'
+                    : 'Select at least one recipient'}
+              </p>
+              <button
+                type="button"
+                className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm"
+                disabled={
+                  sendingDirect ||
+                  !draft.title_template.trim() ||
+                  !draft.body_template.trim() ||
+                  (draft.role_names.length === 0 && !draft.notify_admin)
+                }
+                onClick={() => void sendDirectNotification()}
+              >
+                <Send size={14} aria-hidden />
+                {sendingDirect ? 'Sending…' : 'Send notification'}
+              </button>
+            </div>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {roles.map((roleName) => {
-              const selected = draft.role_names.includes(roleName);
-              return (
-                <button
-                  key={`draft-${roleName}`}
-                  type="button"
-                  onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      role_names: selected
-                        ? prev.role_names.filter((name) => name !== roleName)
-                        : [...prev.role_names, roleName],
-                    }))
-                  }
-                  className={`rounded-full border px-3 py-1 text-xs font-medium ${
-                    selected
-                      ? 'border-accent/40 bg-accent/10 text-accent'
-                      : 'border-divider bg-subtle text-muted'
-                  }`}
-                >
-                  {roleName}
-                </button>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            className="btn-primary mt-4 px-4 py-2 text-xs"
-            disabled={creating || !draft.name.trim() || !draft.title_template.trim() || !draft.body_template.trim()}
-            onClick={() => void createScenario()}
-          >
-            {creating ? 'Creating…' : 'Create notification case'}
-          </button>
         </Card>
       ) : null}
     </div>

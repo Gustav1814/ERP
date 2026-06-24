@@ -1420,6 +1420,9 @@ class OrderIngestController extends Controller
                 || json_encode($oldFlatNormalized) !== json_encode($nextStatuses)
             );
 
+            $prevSerialization = $existingCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
+            $nextSerialization = $nextCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
+
             if (
                 $statusPayloadChanged
                 && $nextSerialization === ErpOrderStatus::SerializationCompleted->value
@@ -1434,8 +1437,6 @@ class OrderIngestController extends Controller
             $resolvedPickupDate = array_key_exists('pickup_date', $data)
                 ? $data['pickup_date']
                 : $order->pickup_date;
-            $prevSerialization = $existingCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
-            $nextSerialization = $nextCurrentStatuses[ErpOrderStatusService::TRACK_SERIALIZATION] ?? null;
             $serializationWorkflowStatuses = [
                 ErpOrderStatus::SerializationPending->value,
                 ErpOrderStatus::SerializationInProgress->value,

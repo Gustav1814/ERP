@@ -22,6 +22,8 @@ type RefreshOpts = {
   silent?: boolean;
   /** Load complete order payloads for reporting; normal ERP pages use compact list summaries. */
   full?: boolean;
+  /** Ultra-lightweight mode: only services, statuses, device counts, marketplace metrics. */
+  list?: boolean;
 };
 
 type CompaniesSyncContextValue = {
@@ -37,10 +39,12 @@ export function CompaniesSyncProvider({
   children,
   enabled,
   autoLoad = enabled,
+  listMode = true,
 }: {
   children: ReactNode;
   enabled: boolean;
   autoLoad?: boolean;
+  listMode?: boolean;
 }) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companiesLoaded, setCompaniesLoaded] = useState(false);
@@ -53,7 +57,11 @@ export function CompaniesSyncProvider({
       setCompaniesLoaded(false);
     }
     try {
-      const path = opts?.full ? '/api/v1/crm/companies?all=1' : '/api/v1/crm/companies?all=1&summary=1';
+      const path = opts?.full
+        ? '/api/v1/crm/companies?all=1'
+        : opts?.list
+          ? '/api/v1/crm/companies?all=1&summary=1&mode=list'
+          : '/api/v1/crm/companies?all=1&summary=1';
       const rawCompanies = await fetchAllPaginated<Record<string, unknown>>(path);
       if (requestId === refreshRequestRef.current) {
         setCompanies(sortCompaniesNewestFirst(rawCompanies.map((row) => hydrateCompany(row))));
@@ -73,8 +81,8 @@ export function CompaniesSyncProvider({
     if (!enabled || !autoLoad) {
       return;
     }
-    void refreshCompanies({ silent: false });
-  }, [enabled, autoLoad, refreshCompanies]);
+    void refreshCompanies({ silent: false, list: listMode });
+  }, [enabled, autoLoad, listMode, refreshCompanies]);
 
   const value = useMemo(
     () => ({

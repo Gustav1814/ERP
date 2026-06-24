@@ -134,6 +134,47 @@ class NotificationScenariosController extends Controller
         ]);
     }
 
+    public function sendDirect(Request $request, ErpNotificationDispatcher $dispatcher): JsonResponse
+    {
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:2000'],
+            'role_names' => ['nullable', 'array'],
+            'role_names.*' => ['string', 'max:120'],
+            'notify_admin' => ['nullable', 'boolean'],
+            'name' => ['nullable', 'string', 'max:190'],
+        ]);
+
+        $roleNames = array_values(array_unique(array_filter(array_map('trim', (array) ($data['role_names'] ?? [])))));
+        $notifyAdmin = (bool) ($data['notify_admin'] ?? true);
+
+        if ($roleNames === [] && ! $notifyAdmin) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Select at least one role or enable Notify Admin.',
+            ], 422);
+        }
+
+        $context = [];
+        $name = trim((string) ($data['name'] ?? ''));
+        if ($name !== '') {
+            $context['notification_name'] = $name;
+        }
+
+        $sent = $dispatcher->dispatchDirect(
+            (string) $data['title'],
+            (string) $data['body'],
+            $roleNames,
+            $notifyAdmin,
+            $context,
+        );
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => ['sent' => $sent],
+        ]);
+    }
+
     /** @param  list<string>  $roleNames */
     private function syncRoles(NotificationScenario $scenario, array $roleNames): void
     {

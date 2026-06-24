@@ -66,6 +66,8 @@ class CompanyLookupController extends Controller
     public function index(Request $request)
     {
         $summaryOnly = $request->boolean('summary');
+        $listMode = $request->input('mode') === 'list';
+
         $relations = $summaryOnly
             ? ['addresses', 'orders', 'users']
             : ['addresses', 'orders.detailRows', 'users.pickupAddresses'];
@@ -74,7 +76,7 @@ class CompanyLookupController extends Controller
             ->latest('id');
 
         if ($request->boolean('all')) {
-            $companies = $this->prepareCompaniesForResponse($query->get(), $summaryOnly);
+            $companies = $this->prepareCompaniesForResponse($query->get(), $summaryOnly, $listMode);
             $total = $companies->count();
 
             return response()->json([
@@ -92,7 +94,7 @@ class CompanyLookupController extends Controller
         $perPage = min(max((int) ($request->input('per_page', 10) ?? 10), 1), 500);
 
         $paginator = $query->paginate($perPage, ['*'], 'page', $page);
-        $companies = $this->prepareCompaniesForResponse(collect($paginator->items()), $summaryOnly);
+        $companies = $this->prepareCompaniesForResponse(collect($paginator->items()), $summaryOnly, $listMode);
 
         return response()->json([
             'data' => $companies,
@@ -105,12 +107,18 @@ class CompanyLookupController extends Controller
         ]);
     }
 
-    private function prepareCompaniesForResponse(Collection $companies, bool $summaryOnly): Collection
+    private function prepareCompaniesForResponse(Collection $companies, bool $summaryOnly, bool $listMode = false): Collection
     {
         if (! $summaryOnly) {
             foreach ($companies as $company) {
                 OrderRelationalPayloadService::hydrateOrders($company->orders);
             }
+
+            return $companies;
+        }
+
+        if ($listMode) {
+            $this->hydrateListModeOrderSummaries($companies);
 
             return $companies;
         }
@@ -436,6 +444,174 @@ class CompanyLookupController extends Controller
             ]);
             $order->setAttribute('pickup_photos_json', []);
             $order->setAttribute('attachments_json', []);
+            if ($currentStatuses !== []) {
+                $order->setAttribute('current_statuses', $currentStatuses);
+                $order->setAttribute('statuses', array_values(array_filter(array_unique($currentStatuses))));
+            }
+        }
+    }
+
+    /**
+     * Ultra-lightweight hydration for list views (orders table, companies table).
+     * Only fetches: services, statuses, device counts, marketplace metrics.
+     * Skips full summary row content (serial numbers, test results, etc.)
+     */
+    private function hydrateListModeOrderSummaries(Collection $companies): void
+    {
+        $orders = $companies
+            ->flatMap(fn ($company) => $company->orders ?? collect())
+            ->filter(fn ($order) => $order instanceof ErpOrder)
+            ->values();
+        $orderIds = $orders->pluck('id')->filter()->map(fn ($id) => (int) $id)->values();
+
+        if ($orderIds->isEmpty()) {
+            return;
+        }
+
+        $flatByOrder = DB::table('erp_order_flat_payloads')
+            ->whereIn('erp_order_id', $orderIds)
+            ->select(['erp_order_id', 'manual_services_text', 'manual_serialization_services_text',
+                'manual_services_selection_locked', 'manual_services_selection_locked_at',
+                'manual_services_selection_locked_by_id', 'manual_services_selection_locked_by_name',
+                'manual_services_selection_locked_by_email',
+                'manual_services_selection_updated_at', 'manual_services_selection_updated_by_id',
+                'manual_services_selection_updated_by_name', 'manual_services_selection_updated_by_email',
+                'order_title', 'order_status', 'order_quantity', 'order_type_of_equipment'])
+            ->get()
+            ->keyBy('erp_order_id');
+        $manualServicesByOrder = DB::table('erp_order_manual_services')
+            ->whereIn('erp_order_id', $orderIds)
+            ->select(['erp_order_id', 'service_type', 'service_name', 'position'])
+            ->orderBy('position')
+            ->get()
+            ->groupBy('erp_order_id');
+        $statusRowsByOrder = DB::table('erp_order_status_tracks')
+            ->whereIn('erp_order_id', $orderIds)
+            ->select(['erp_order_id', 'track', 'status', 'updated_at_from_payload',
+                'updated_by_id', 'updated_by_name', 'updated_by_email'])
+            ->orderBy('track')
+            ->get()
+            ->groupBy('erp_order_id');
+
+        // Only fetch marketplace-relevant columns and device counts from summary rows
+        $summaryMetrics = DB::table('erp_order_inventory_summary_rows')
+            ->whereIn('erp_order_id', $orderIds)
+            ->whereIn('source_kind', ['summary_table', 'legacy_summary'])
+            ->select(['erp_order_id', 'source_kind', 'inventory_type',
+                'marketplace_pushed_at', 'marketplace_processed_at', 'pk_status',
+                'marketplace_listing_status', 'marketplace_listed_type',
+                'pulled', 'returned'])
+            ->get()
+            ->groupBy('erp_order_id');
+        $inventoryByOrder = DB::table('erp_order_inventory_details')
+            ->whereIn('erp_order_id', $orderIds)
+            ->select(['erp_order_id', 'delivered_date', 'summary_layout'])
+            ->get()
+            ->keyBy('erp_order_id');
+        $simpleCountByOrder = DB::table('erp_order_simple_summary_rows')
+            ->whereIn('erp_order_id', $orderIds)
+            ->selectRaw('erp_order_id, SUM(CAST(`count` AS UNSIGNED)) as total_count')
+            ->groupBy('erp_order_id')
+            ->pluck('total_count', 'erp_order_id');
+
+        foreach ($orders as $order) {
+            $orderId = (int) $order->id;
+            $flat = $flatByOrder->get($orderId);
+            $manualServices = $manualServicesByOrder->get($orderId, collect())->groupBy('service_type');
+            $statusRows = $statusRowsByOrder->get($orderId, collect());
+            $summaryRows = $summaryMetrics->get($orderId, collect());
+            $inventory = $inventoryByOrder->get($orderId);
+
+            $services = self::linesFromText($flat?->manual_services_text)
+                ?: $manualServices->get('service', collect())->pluck('service_name')->values()->all();
+            $serializationServices = self::linesFromText($flat?->manual_serialization_services_text)
+                ?: $manualServices->get('serialization_service', collect())->pluck('service_name')->values()->all();
+
+            $lockedAt = trim((string) ($flat?->manual_services_selection_locked_at ?? ''));
+            $manual = [
+                'services' => $services,
+                'serialization_services' => $serializationServices,
+            ];
+            if ((bool) ($flat?->manual_services_selection_locked ?? false)) {
+                $manual['services_selection_locked'] = true;
+                $manual['services_selection_locked_at'] = $lockedAt;
+                $manual['services_selection_locked_by'] = self::auditRecord(
+                    $flat->manual_services_selection_locked_by_id,
+                    $flat->manual_services_selection_locked_by_name,
+                    $flat->manual_services_selection_locked_by_email,
+                );
+            }
+            if ($flat?->manual_services_selection_updated_at) {
+                $manual['services_selection_updated_at'] = $flat->manual_services_selection_updated_at;
+                $manual['services_selection_updated_by'] = self::auditRecord(
+                    $flat->manual_services_selection_updated_by_id,
+                    $flat->manual_services_selection_updated_by_name,
+                    $flat->manual_services_selection_updated_by_email,
+                );
+            }
+
+            // Build minimal devices array with only marketplace status fields
+            $deviceCount = 0;
+            $devices = $summaryRows
+                ->filter(fn ($row) => $row->source_kind === 'summary_table')
+                ->map(function ($row) use (&$deviceCount) {
+                    $deviceCount++;
+                    return [
+                        'id' => $deviceCount,
+                        'inventory_type' => $row->inventory_type ?? '',
+                        'summary' => [
+                            'marketplace_pushed_at' => $row->marketplace_pushed_at ?? '',
+                            'marketplace_processed_at' => $row->marketplace_processed_at ?? '',
+                            'pk_status' => $row->pk_status ?? '',
+                            'marketplace_listing_status' => $row->marketplace_listing_status ?? '',
+                            'marketplace_listed_type' => $row->marketplace_listed_type ?? '',
+                            'pulled' => (int) ($row->pulled ?? 0),
+                            'returned' => (int) ($row->returned ?? 0),
+                        ],
+                    ];
+                })
+                ->values()
+                ->all();
+
+            $simpleCount = (int) ($simpleCountByOrder[$orderId] ?? 0);
+
+            $currentStatuses = $statusRows
+                ->mapWithKeys(fn ($row) => [(string) $row->track => $row->status])
+                ->filter(fn ($status) => $status !== null && $status !== '')
+                ->all();
+            $currentStatusActivity = $statusRows
+                ->mapWithKeys(fn ($row) => [
+                    (string) $row->track => [
+                        'status' => $row->status,
+                        'updated_at' => $row->updated_at_from_payload,
+                        'updated_by' => self::auditRecord(
+                            $row->updated_by_id,
+                            $row->updated_by_name,
+                            $row->updated_by_email,
+                        ),
+                    ],
+                ])
+                ->all();
+
+            $order->setAttribute('crm_payload_json', [
+                'manual' => $manual,
+                'order' => [
+                    'title' => $flat?->order_title ?? $order->title,
+                    'status' => $flat?->order_status ?? (string) ($order->status ?? ''),
+                    'quantity' => $flat?->order_quantity ?? $order->quantity,
+                    'type_of_equipment' => $flat?->order_type_of_equipment ?? $order->type_of_equipment,
+                ],
+                'inventory_detail' => [
+                    'delivered_date' => $inventory?->delivered_date,
+                    'summary_layout' => $inventory?->summary_layout ?? '',
+                    'simple_summary' => $simpleCount > 0 ? [['device_type' => '', 'count' => $simpleCount]] : [],
+                    'devices' => $devices,
+                ],
+                'current_status_activity' => $currentStatusActivity,
+            ]);
+            $order->setAttribute('pickup_photos_json', []);
+            $order->setAttribute('attachments_json', []);
+            $order->setAttribute('list_summary_only', true);
             if ($currentStatuses !== []) {
                 $order->setAttribute('current_statuses', $currentStatuses);
                 $order->setAttribute('statuses', array_values(array_filter(array_unique($currentStatuses))));

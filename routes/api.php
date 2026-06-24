@@ -33,6 +33,7 @@ use App\Http\Controllers\Api\Crm\MarketplaceListedTypeOptionController;
 use App\Http\Controllers\Api\Crm\MarketplaceListingStatusOptionController;
 use App\Http\Controllers\Api\Crm\MarketplacePkStatusOptionController;
 use App\Http\Controllers\Api\Crm\MarketplacePendingOrdersController;
+use App\Http\Controllers\Api\Crm\MarketplaceProcessedRowsController;
 use App\Http\Controllers\Api\Crm\MarketplaceReturnsRowsController;
 use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
@@ -139,6 +140,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     Route::middleware('permission:marketplace.view,sanctum')->group(function () {
         Route::get('/marketplace/returns-rows', [MarketplaceReturnsRowsController::class, 'index']);
         Route::get('/marketplace/pending-orders', [MarketplacePendingOrdersController::class, 'index']);
+        Route::get('/marketplace/processed-rows', [MarketplaceProcessedRowsController::class, 'index']);
     });
 
     // Companies
@@ -257,6 +259,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::patch('/settings/account-managers/{accountManager}', [AccountManagerController::class, 'update']);
         Route::delete('/settings/account-managers/{accountManager}', [AccountManagerController::class, 'destroy']);
 
+        Route::post('/settings/notification-scenarios/send-direct', [NotificationScenariosController::class, 'sendDirect']);
         Route::post('/settings/notification-scenarios', [NotificationScenariosController::class, 'store']);
         Route::patch('/settings/notification-scenarios/{notificationScenario}', [NotificationScenariosController::class, 'update']);
         Route::delete('/settings/notification-scenarios/{notificationScenario}', [NotificationScenariosController::class, 'destroy']);

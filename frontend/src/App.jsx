@@ -352,9 +352,9 @@ function isOrderDetailLikeRoute(route) {
   return false;
 }
 
-function isMarketplacePendingRoute(route) {
+function isMarketplaceListRoute(route) {
   const normalized = String(route ?? '').replace(/^#\/?/, '').trim().toLowerCase();
-  return /^marketplace(\/pending-processing)?$/.test(normalized);
+  return /^marketplace(\/[a-z-]+)?$/.test(normalized) && !/^marketplace\/\d+/.test(normalized);
 }
 
 function getActiveNavFromHash() {
@@ -963,17 +963,15 @@ export default function App() {
   const superAdminDashboardView = showSuperAdminHubForLoad ? readSuperAdminDashboardView() : 'dock';
   const shouldAutoLoadCompanies =
     !isOrderDetailLikeRoute(hashRoute) &&
-    !isMarketplacePendingRoute(hashRoute) &&
-    !isDashboardHashRoute(hashRoute) &&
+    !isMarketplaceListRoute(hashRoute) &&
     !(
+      isDashboardHashRoute(hashRoute) &&
       (showDockDashboardForLoad ||
         showItadDashboardForLoad ||
         showMarketplaceDashboardForLoad ||
         showAdminDashboardForLoad ||
         (showSuperAdminHubForLoad &&
-          isDashboardHashRoute(hashRoute) &&
-          superAdminDashboardSkipsCompaniesAutoLoad(superAdminDashboardView))) &&
-      isDashboardHashRoute(hashRoute)
+          superAdminDashboardSkipsCompaniesAutoLoad(superAdminDashboardView)))
     );
 
   const visibleNavItems = useMemo(() => {
