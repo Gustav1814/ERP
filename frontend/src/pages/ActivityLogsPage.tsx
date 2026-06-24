@@ -3,6 +3,10 @@ import { Card, Empty, ModalFrame, PageHeader, PageLoader, PaginationBar, StatusN
 import { ActivityLogRequestInfo } from '@/src/components/activity/ActivityLogRequestInfo';
 import { ActivityLogValueDisplay } from '@/src/components/activity/ActivityLogValueDisplay';
 import {
+  SummaryDeviceRowsDiffPanel,
+  SummarySimpleRowsDiffPanel,
+} from '@/src/components/activity/SummaryTableRowsDiff';
+import {
   activityLogActorLabel,
   formatActivityLogAction,
   formatActivityLogFieldName,
@@ -11,6 +15,7 @@ import {
   getActivityLogOrderId,
   getActivityLogStatusSummary,
   mergeActivityLogActionOptions,
+  type ActivityLogChange,
 } from '@/src/lib/activityLogDisplay';
 import { DEFAULT_PAGE_SIZE, parsePaginationMeta, type PageSizeOption, type PaginationMeta } from '@/src/lib/pagination';
 import { fetchJson } from '../lib/api';
@@ -526,6 +531,89 @@ export default function ActivityLogsPage() {
   );
 }
 
+function renderActivityLogChangeBody(change: ActivityLogChange) {
+  if (change.display === 'summary_device_rows') {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-rose/25 bg-rose/[0.03] p-4">
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-rose" />
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-rose">Before</span>
+          </div>
+          <SummaryDeviceRowsDiffPanel
+            side="before"
+            rows={change.old_value}
+            changedCells={change.changed_cells ?? []}
+          />
+        </div>
+        <div className="rounded-xl border border-emerald/25 bg-emerald/[0.03] p-4">
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald">After</span>
+          </div>
+          <SummaryDeviceRowsDiffPanel
+            side="after"
+            rows={change.new_value}
+            changedCells={change.changed_cells ?? []}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (change.display === 'summary_simple_rows') {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-rose/25 bg-rose/[0.03] p-4">
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-rose" />
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-rose">Before</span>
+          </div>
+          <SummarySimpleRowsDiffPanel
+            side="before"
+            rows={change.old_value}
+            changedCells={change.changed_cells ?? []}
+          />
+        </div>
+        <div className="rounded-xl border border-emerald/25 bg-emerald/[0.03] p-4">
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald">After</span>
+          </div>
+          <SummarySimpleRowsDiffPanel
+            side="after"
+            rows={change.new_value}
+            changedCells={change.changed_cells ?? []}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="rounded-xl border border-rose/25 bg-rose/[0.03] p-4">
+        <div className="flex items-center gap-1.5 mb-2">
+          <span className="h-1.5 w-1.5 rounded-full bg-rose" />
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-rose">Before</span>
+        </div>
+        <div className="text-sm text-fg break-words font-medium">
+          <ActivityLogValueDisplay fieldKey={change.field} value={change.old_value} />
+        </div>
+      </div>
+      <div className="rounded-xl border border-emerald/25 bg-emerald/[0.03] p-4">
+        <div className="flex items-center gap-1.5 mb-2">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald">After</span>
+        </div>
+        <div className="text-sm text-fg break-words font-medium">
+          <ActivityLogValueDisplay fieldKey={change.field} value={change.new_value} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ActivityDetailModal({
   log,
   onClose,
@@ -715,26 +803,7 @@ function ActivityDetailModal({
                 <div className="flex items-center gap-2 mb-4">
                   <h5 className="font-display text-base font-semibold text-fg">{formatActivityLogFieldName(change.field)}</h5>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="rounded-xl border border-rose/25 bg-rose/[0.03] p-4">
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <span className="h-1.5 w-1.5 rounded-full bg-rose" />
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-rose">Before</span>
-                    </div>
-                    <div className="text-sm text-fg break-words font-medium">
-                      <ActivityLogValueDisplay fieldKey={change.field} value={change.old_value} />
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-emerald/25 bg-emerald/[0.03] p-4">
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald">After</span>
-                    </div>
-                    <div className="text-sm text-fg break-words font-medium">
-                      <ActivityLogValueDisplay fieldKey={change.field} value={change.new_value} />
-                    </div>
-                  </div>
-                </div>
+                {renderActivityLogChangeBody(change)}
               </div>
             ))}
           </div>

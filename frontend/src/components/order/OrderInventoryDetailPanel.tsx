@@ -18,6 +18,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  Copy,
   FileText,
   ImagePlus,
   Images,
@@ -8499,29 +8500,28 @@ export function OrderInventoryDetailPanel({
                       ) : null}
                       {isSummaryColumnVisible('serial_number') ? (
                         <Td className={isMarketplaceView ? 'erp-mkt-col-serial' : undefined}>
-                          {isEditing ? (
-                            <input
-                              className={cn(
-                                'input-surface w-[140px]',
-                                highlightedDuplicateSerialKeys.has(serialNumberDuplicateKey(s.serial_number)) &&
-                                  'border-rose ring-1 ring-rose/40',
-                              )}
-                              value={s.serial_number}
-                              onChange={(e) =>
-                                patchDeviceSummary(row.deviceId, row.summaryIdx, { serial_number: e.target.value })
-                              }
-                            />
-                          ) : (
-                            <MarketplaceSummaryCellText
-                              value={s.serial_number}
-                              mono
-                              className={
-                                highlightedDuplicateSerialKeys.has(serialNumberDuplicateKey(s.serial_number))
-                                  ? 'font-semibold text-rose'
-                                  : undefined
-                              }
-                            />
-                          )}
+                          <SummarySerialCopyValue
+                            value={s.serial_number}
+                            mono
+                            editing={isEditing}
+                            ariaLabel="Copy serial number"
+                            inputClassName={cn(
+                              'w-[140px]',
+                              highlightedDuplicateSerialKeys.has(serialNumberDuplicateKey(s.serial_number)) &&
+                                'border-rose ring-1 ring-rose/40',
+                            )}
+                            className={
+                              highlightedDuplicateSerialKeys.has(serialNumberDuplicateKey(s.serial_number))
+                                ? 'font-semibold text-rose'
+                                : undefined
+                            }
+                            onChange={
+                              isEditing
+                                ? (next) =>
+                                    patchDeviceSummary(row.deviceId, row.summaryIdx, { serial_number: next })
+                                : undefined
+                            }
+                          />
                         </Td>
                       ) : null}
                       {isSummaryColumnVisible('model_type') ? (
@@ -8762,19 +8762,21 @@ export function OrderInventoryDetailPanel({
                       ) : null}
                       {isSummaryColumnVisible('hdd_serial_number') ? (
                         <Td>
-                          {isEditing ? (
-                            <input
-                              className="input-surface w-[130px]"
-                              value={s.hdd_serial_number}
-                              onChange={(e) =>
-                                patchDeviceSummary(row.deviceId, row.summaryIdx, {
-                                  hdd_serial_number: e.target.value,
-                                })
-                              }
-                            />
-                          ) : (
-                            s.hdd_serial_number || '—'
-                          )}
+                          <SummarySerialCopyValue
+                            value={s.hdd_serial_number}
+                            mono
+                            editing={isEditing}
+                            ariaLabel="Copy HDD serial"
+                            inputClassName="w-[130px]"
+                            onChange={
+                              isEditing
+                                ? (next) =>
+                                    patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                      hdd_serial_number: next,
+                                    })
+                                : undefined
+                            }
+                          />
                         </Td>
                       ) : null}
                       {isSummaryColumnVisible('secondary_hdd_model') ? (
@@ -8796,19 +8798,21 @@ export function OrderInventoryDetailPanel({
                       ) : null}
                       {isSummaryColumnVisible('secondary_hdd_serial_number') ? (
                         <Td>
-                          {isEditing ? (
-                            <input
-                              className="input-surface w-[130px]"
-                              value={s.secondary_hdd_serial_number}
-                              onChange={(e) =>
-                                patchDeviceSummary(row.deviceId, row.summaryIdx, {
-                                  secondary_hdd_serial_number: e.target.value,
-                                })
-                              }
-                            />
-                          ) : (
-                            s.secondary_hdd_serial_number || '—'
-                          )}
+                          <SummarySerialCopyValue
+                            value={s.secondary_hdd_serial_number}
+                            mono
+                            editing={isEditing}
+                            ariaLabel="Copy secondary HDD serial"
+                            inputClassName="w-[130px]"
+                            onChange={
+                              isEditing
+                                ? (next) =>
+                                    patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                      secondary_hdd_serial_number: next,
+                                    })
+                                : undefined
+                            }
+                          />
                         </Td>
                       ) : null}
                       {SUMMARY_TEST_RESULT_FIELDS.map((field) =>
@@ -10083,6 +10087,72 @@ function SummaryOrderIdField({
         placeholder="0"
         aria-label="Order line number (digits only)"
       />
+    </div>
+  );
+}
+
+function SummarySerialCopyValue({
+  value,
+  mono = false,
+  className,
+  editing = false,
+  onChange,
+  inputClassName,
+  ariaLabel = 'Copy serial',
+}: {
+  value: string;
+  mono?: boolean;
+  className?: string;
+  editing?: boolean;
+  onChange?: (value: string) => void;
+  inputClassName?: string;
+  ariaLabel?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const text = String(value ?? '').trim();
+
+  const handleCopy = async (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const copyButton =
+    text.length > 0 ? (
+      <button
+        type="button"
+        className="inline-flex shrink-0 items-center justify-center rounded-md border border-divider bg-card p-1 text-muted transition-colors hover:text-fg"
+        onClick={(event) => void handleCopy(event)}
+        title={copied ? 'Copied' : ariaLabel}
+        aria-label={ariaLabel}
+      >
+        {copied ? <Check size={12} className="text-emerald" /> : <Copy size={12} />}
+      </button>
+    ) : null;
+
+  if (editing && onChange) {
+    return (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <input
+          className={cn('input-surface', inputClassName)}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        {copyButton}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <MarketplaceSummaryCellText value={text} mono={mono} className={cn('min-w-0', className)} />
+      {copyButton}
     </div>
   );
 }

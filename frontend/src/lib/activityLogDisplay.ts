@@ -2,10 +2,18 @@ import { ERP_ORDER_STATUSES, formatErpOrderStatus, type ErpOrderStatus } from '@
 
 const ERP_STATUS_SET = new Set<string>(ERP_ORDER_STATUSES);
 
+export type SummaryTableChangedCell = {
+  row_key: string;
+  field: string;
+  side: 'before' | 'after' | 'both';
+};
+
 export type ActivityLogChange = {
   field: string;
   old_value: unknown;
   new_value: unknown;
+  display?: 'summary_device_rows' | 'summary_simple_rows';
+  changed_cells?: SummaryTableChangedCell[];
 };
 
 export type ActivityLogContextItem =
@@ -112,6 +120,308 @@ function changesFromBeforeAfter(metadata: Record<string, unknown>): ActivityLogC
     .filter((change) => !valuesEqual(change.old_value, change.new_value));
 }
 
+type SummaryAuditRow = Record<string, unknown>;
+
+const DEVICE_AUDIT_FIELDS = [
+  'order_id',
+  'location',
+  'part_number',
+  'device_type',
+  'serial_number',
+  'model_type',
+  'processor',
+  'gpu',
+  'ram',
+  'storage',
+  'os',
+  'battery_health',
+  'display',
+  'touch',
+  'cosmetic_condition_grade',
+  'data_wipe_enabled',
+  'data_wipe_calendar',
+  'hdd_model',
+  'hdd_serial_number',
+  'secondary_hdd_model',
+  'secondary_hdd_serial_number',
+  'next_step',
+  'notes',
+] as const;
+
+const SIMPLE_AUDIT_FIELDS = ['order_number', 'device_type', 'count', 'weight_lbs'] as const;
+
+const SUMMARY_AUDIT_FIELD_LABELS: Record<string, string> = {
+  order_id: 'Order ID',
+  order_number: 'Order #',
+  location: 'Location',
+  part_number: 'Part #',
+  device_type: 'Device type',
+  serial_number: 'Serial #',
+  model_type: 'Model',
+  processor: 'Processor',
+  gpu: 'GPU',
+  ram: 'RAM',
+  storage: 'Storage',
+  os: 'OS',
+  battery_health: 'Battery',
+  display: 'Display',
+  touch: 'Touch',
+  cosmetic_condition_grade: 'Grade',
+  data_wipe_enabled: 'Data wipe',
+  data_wipe_calendar: 'Wipe date',
+  hdd_model: 'HDD model',
+  hdd_serial_number: 'HDD serial',
+  secondary_hdd_model: 'Secondary HDD model',
+  secondary_hdd_serial_number: 'Secondary HDD serial',
+  next_step: 'Next step',
+  notes: 'Notes',
+  count: 'Count',
+  weight_lbs: 'Weight (lbs)',
+};
+
+function isSummaryAuditRow(value: unknown): value is SummaryAuditRow {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function formatSummaryLayout(layout: unknown): string {
+  const value = String(layout ?? '').trim();
+  if (value === 'simple') return 'Short summary';
+  if (value === 'detailed') return 'Full per-unit table';
+  return value || '—';
+}
+
+function summaryAuditFieldLabel(field: string): string {
+  return SUMMARY_AUDIT_FIELD_LABELS[field] ?? field.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+}
+
+function formatSummaryAuditScalar(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return String(value);
+}
+
+function summaryChangeFieldLabel(rowLabel: string, field: string): string {
+  return `${rowLabel} · ${summaryAuditFieldLabel(field)}`;
+}
+
+export function summaryDeviceRowKey(row: SummaryAuditRow, index: number): string {
+  const orderId = String(row.order_id ?? '').trim();
+  if (orderId) return orderId;
+  const serial = String(row.serial_number ?? '').trim();
+  if (serial) return `serial:${serial}`;
+  return `idx:${index}`;
+}
+
+export function summarySimpleRowKey(row: SummaryAuditRow, index: number): string {
+  const orderNumber = String(row.order_number ?? '').trim();
+  const deviceType = String(row.device_type ?? '').trim();
+  if (orderNumber || deviceType) return `${orderNumber}|${deviceType}`;
+  return `idx:${index}`;
+}
+
+function deviceRowLabel(row: SummaryAuditRow, fallbackKey: string): string {
+  return String(row.order_id ?? '').trim() || fallbackKey;
+}
+
+function simpleRowLabel(row: SummaryAuditRow, fallbackKey: string): string {
+  const orderNumber = String(row.order_number ?? '').trim();
+  if (orderNumber) return orderNumber;
+  return fallbackKey;
+}
+
+function compareSummaryRowFields(
+  rowLabel: string,
+  fields: readonly string[],
+  beforeRow: SummaryAuditRow | null,
+  afterRow: SummaryAuditRow | null,
+): ActivityLogChange[] {
+  const changes: ActivityLogChange[] = [];
+
+  for (const field of fields) {
+    const oldVal = beforeRow?.[field] ?? null;
+    const newVal = afterRow?.[field] ?? null;
+    if (valuesEqual(oldVal, newVal)) continue;
+    changes.push({
+      field: summaryChangeFieldLabel(rowLabel, field),
+      old_value: oldVal,
+      new_value: newVal,
+    });
+  }
+
+  return changes;
+}
+
+function collectSummaryRowChangedCells(
+  beforeRows: SummaryAuditRow[],
+  afterRows: SummaryAuditRow[],
+  fields: readonly string[],
+  keyFn: (row: SummaryAuditRow, index: number) => string,
+): SummaryTableChangedCell[] {
+  const beforeMap = new Map<string, SummaryAuditRow>();
+  const afterMap = new Map<string, SummaryAuditRow>();
+
+  beforeRows.forEach((row, index) => beforeMap.set(keyFn(row, index), row));
+  afterRows.forEach((row, index) => afterMap.set(keyFn(row, index), row));
+
+  const allKeys = [...new Set([...beforeMap.keys(), ...afterMap.keys()])];
+  const cells: SummaryTableChangedCell[] = [];
+
+  for (const key of allKeys) {
+    const beforeRow = beforeMap.get(key) ?? null;
+    const afterRow = afterMap.get(key) ?? null;
+
+    if (!beforeRow && afterRow) {
+      for (const field of fields) {
+        cells.push({ row_key: key, field, side: 'after' });
+      }
+      continue;
+    }
+
+    if (beforeRow && !afterRow) {
+      for (const field of fields) {
+        cells.push({ row_key: key, field, side: 'before' });
+      }
+      continue;
+    }
+
+    if (beforeRow && afterRow) {
+      for (const field of fields) {
+        if (!valuesEqual(beforeRow[field], afterRow[field])) {
+          cells.push({ row_key: key, field, side: 'both' });
+        }
+      }
+    }
+  }
+
+  return cells;
+}
+
+function diffSummaryRowSets(
+  beforeRows: SummaryAuditRow[],
+  afterRows: SummaryAuditRow[],
+  fields: readonly string[],
+  keyFn: (row: SummaryAuditRow, index: number) => string,
+  labelFn: (row: SummaryAuditRow, key: string) => string,
+): ActivityLogChange[] {
+  const beforeMap = new Map<string, SummaryAuditRow>();
+  const afterMap = new Map<string, SummaryAuditRow>();
+
+  beforeRows.forEach((row, index) => beforeMap.set(keyFn(row, index), row));
+  afterRows.forEach((row, index) => afterMap.set(keyFn(row, index), row));
+
+  const allKeys = [...new Set([...beforeMap.keys(), ...afterMap.keys()])].sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
+  );
+
+  const changes: ActivityLogChange[] = [];
+
+  for (const key of allKeys) {
+    const beforeRow = beforeMap.get(key) ?? null;
+    const afterRow = afterMap.get(key) ?? null;
+    const rowLabel = labelFn(afterRow ?? beforeRow ?? {}, key);
+
+    if (!beforeRow && afterRow) {
+      changes.push({
+        field: `${rowLabel} · Row added`,
+        old_value: null,
+        new_value: formatSummaryAuditScalar(afterRow.device_type ?? afterRow.serial_number ?? 'New row'),
+      });
+      continue;
+    }
+
+    if (beforeRow && !afterRow) {
+      changes.push({
+        field: `${rowLabel} · Row removed`,
+        old_value: formatSummaryAuditScalar(beforeRow.device_type ?? beforeRow.serial_number ?? 'Row'),
+        new_value: null,
+      });
+      continue;
+    }
+
+    if (beforeRow && afterRow) {
+      changes.push(...compareSummaryRowFields(rowLabel, fields, beforeRow, afterRow));
+    }
+  }
+
+  return changes;
+}
+
+function changesFromSummaryTableUpdate(metadata: Record<string, unknown>): ActivityLogChange[] {
+  const before = metadata.before as Record<string, unknown> | undefined;
+  const after = metadata.after as Record<string, unknown> | undefined;
+  if (!before && !after) return [];
+
+  const changes: ActivityLogChange[] = [];
+
+  const beforeLayout = before?.summary_layout;
+  const afterLayout = after?.summary_layout;
+  if (!valuesEqual(beforeLayout, afterLayout)) {
+    changes.push({
+      field: 'summary_layout',
+      old_value: formatSummaryLayout(beforeLayout),
+      new_value: formatSummaryLayout(afterLayout),
+    });
+  }
+
+  const beforeSimple = Array.isArray(before?.simple_rows)
+    ? before.simple_rows.filter(isSummaryAuditRow)
+    : [];
+  const afterSimple = Array.isArray(after?.simple_rows) ? after.simple_rows.filter(isSummaryAuditRow) : [];
+  if (!valuesEqual(beforeSimple, afterSimple)) {
+    changes.push({
+      field: 'simple_rows',
+      old_value: beforeSimple,
+      new_value: afterSimple,
+      display: 'summary_simple_rows',
+      changed_cells: collectSummaryRowChangedCells(
+        beforeSimple,
+        afterSimple,
+        SIMPLE_AUDIT_FIELDS,
+        summarySimpleRowKey,
+      ),
+    });
+    changes.push(
+      ...diffSummaryRowSets(
+        beforeSimple,
+        afterSimple,
+        SIMPLE_AUDIT_FIELDS,
+        summarySimpleRowKey,
+        simpleRowLabel,
+      ),
+    );
+  }
+
+  const beforeDevice = Array.isArray(before?.device_rows)
+    ? before.device_rows.filter(isSummaryAuditRow)
+    : [];
+  const afterDevice = Array.isArray(after?.device_rows) ? after.device_rows.filter(isSummaryAuditRow) : [];
+  if (!valuesEqual(beforeDevice, afterDevice)) {
+    changes.push({
+      field: 'device_rows',
+      old_value: beforeDevice,
+      new_value: afterDevice,
+      display: 'summary_device_rows',
+      changed_cells: collectSummaryRowChangedCells(
+        beforeDevice,
+        afterDevice,
+        DEVICE_AUDIT_FIELDS,
+        summaryDeviceRowKey,
+      ),
+    });
+    changes.push(
+      ...diffSummaryRowSets(
+        beforeDevice,
+        afterDevice,
+        DEVICE_AUDIT_FIELDS,
+        summaryDeviceRowKey,
+        deviceRowLabel,
+      ),
+    );
+  }
+
+  return changes;
+}
+
 function changesFromOrderStatus(metadata: Record<string, unknown>): ActivityLogChange[] {
   const fromCurrent = metadata.from_current_statuses as Record<string, string> | undefined;
   const toCurrent = metadata.to_current_statuses as Record<string, string> | undefined;
@@ -160,11 +470,21 @@ export function getActivityLogChanges(log: ActivityLogLike): ActivityLogChange[]
 
   const explicit = metadata.changes;
   if (Array.isArray(explicit) && explicit.length > 0) {
-    return explicit.map((row) => ({
-      field: String((row as ActivityLogChange).field ?? ''),
-      old_value: (row as ActivityLogChange).old_value ?? null,
-      new_value: (row as ActivityLogChange).new_value ?? null,
-    }));
+    return explicit.map((row) => {
+      const change = row as ActivityLogChange;
+      return {
+        field: String(change.field ?? ''),
+        old_value: change.old_value ?? null,
+        new_value: change.new_value ?? null,
+        display: change.display,
+        changed_cells: change.changed_cells,
+      };
+    });
+  }
+
+  if (log.action === 'erp_order.summary_table_updated') {
+    const summaryChanges = changesFromSummaryTableUpdate(metadata);
+    if (summaryChanges.length > 0) return summaryChanges;
   }
 
   const beforeAfter = changesFromBeforeAfter(metadata);
@@ -211,7 +531,7 @@ const CONTEXT_FIELD_LABELS: Record<string, string> = {
   primary_email: 'Contact email',
   primary_phone: 'Contact phone',
   simple_rows: 'Short summary rows',
-  device_rows: 'Per-unit summary rows',
+  device_rows: 'Device rows',
   file_names: 'Files',
   operation: 'Operation',
   added_file_names: 'Added files',
@@ -393,6 +713,8 @@ export function mergeActivityLogActionOptions(...groups: Array<Iterable<string>>
 }
 
 export function formatActivityLogFieldName(field: string): string {
+  if (field.includes(' · ')) return field;
+  if (CONTEXT_FIELD_LABELS[field]) return CONTEXT_FIELD_LABELS[field];
   return field
     .replace(/_/g, ' ')
     .replace(/([A-Z])/g, ' $1')
@@ -403,6 +725,9 @@ export function formatActivityLogFieldName(field: string): string {
 export function formatActivityLogValue(field: string, value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (field.includes(' · ') || field === 'summary_layout') {
+    return formatSummaryAuditScalar(value);
+  }
   if (field.toLowerCase().includes('status')) return formatStatusValue(value);
   if (Array.isArray(value)) {
     if (field === 'simple_rows' || field === 'device_rows') {
@@ -457,7 +782,7 @@ export function summarizeUserAgent(userAgent: string): UserAgentSummary {
 }
 
 export function getActivityLogStatusSummary(log: ActivityLogLike): string | null {
-  const changes = getActivityLogChanges(log);
+  const changes = getActivityLogChanges(log).filter((change) => !change.display);
   if (!changes.length) return null;
   const parts = changes
     .slice(0, 3)
