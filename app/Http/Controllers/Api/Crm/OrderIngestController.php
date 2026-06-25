@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Crm\OrderSectionActivityLogger;
 use App\Services\Crm\CompanyAccountManagerSyncService;
+use App\Services\Crm\CrmLeadInformationService;
 use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\ErpOrderStatusService;
 use App\Services\Crm\OrderCertificateService;
@@ -86,6 +87,14 @@ class OrderIngestController extends Controller
         return response()->json([
             'status' => 'ok',
             'data' => $this->orderForResponse($order, ['company.addresses', 'company.users.pickupAddresses', 'detailRows']),
+        ]);
+    }
+
+    public function leadInformation(ErpOrder $order, CrmLeadInformationService $leadInformationService)
+    {
+        return response()->json([
+            'status' => 'ok',
+            'data' => $leadInformationService->fetchBySourceOrderId((string) ($order->source_order_id ?? '')),
         ]);
     }
 

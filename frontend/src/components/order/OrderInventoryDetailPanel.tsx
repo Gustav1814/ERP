@@ -53,6 +53,7 @@ import {
   duplicateSerialNumbersInSummaries,
   formatSerialConflict,
   isSerializationTableSaveMessage,
+  parseSerialConflictsFromSaveMessage,
   serialNumberDuplicateKey,
 } from '@/src/lib/summaryTableValidation';
 import {
@@ -127,6 +128,7 @@ import {
   todayIsoLocal,
 } from '@/src/lib/erpOrderDates';
 import { PickupPhotosInteractiveStrip } from '@/src/components/order/PickupPhotosInteractiveStrip';
+import { LeadInformationSection } from '@/src/components/order/LeadInformationSection';
 import { SummaryRowPicturesModal } from '@/src/components/order/SummaryRowPicturesModal';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
@@ -3730,6 +3732,72 @@ export function OrderInventoryDetailPanel({
     );
   }, [summaryTableSaveError, deviceEntries]);
 
+  const serializationTableSaveErrorContent = useMemo(() => {
+    if (!summaryTableSaveError) return null;
+    const lower = summaryTableSaveError.toLowerCase();
+
+    if (lower.includes('duplicate serial') || lower.includes('already exists on another row')) {
+      const fromTable = lower.includes('duplicate serial')
+        ? duplicateSerialNumbersInSummaries(deviceEntries)
+        : [];
+      const conflicts =
+        fromTable.length > 0 ? fromTable : parseSerialConflictsFromSaveMessage(summaryTableSaveError);
+      const intro = lower.includes('already exists on another row')
+        ? 'This serial number is already used on another order row. Update or remove the duplicate and try again.'
+        : 'Each row must have a unique serial number. Resolve the duplicates below and try again.';
+
+      return (
+        <>
+          <p>{intro}</p>
+          {conflicts.length > 0 ? (
+            <ul className="mt-2.5 flex flex-col gap-1.5" role="list">
+              {conflicts.map((row) => (
+                <li key={`${serialNumberDuplicateKey(row.serial)}::${row.orderId}`}>
+                  <code className="erp-serialization-error-chip">
+                    {formatSerialConflict(row.serial, row.orderId)}
+                  </code>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1.5">{summaryTableSaveError}</p>
+          )}
+        </>
+      );
+    }
+
+    if (lower.includes('duplicate order id')) {
+      const colonIdx = summaryTableSaveError.indexOf(':');
+      const orderIds =
+        colonIdx >= 0
+          ? summaryTableSaveError
+              .slice(colonIdx + 1)
+              .split(',')
+              .map((id) => id.trim())
+              .filter(Boolean)
+          : [];
+
+      return (
+        <>
+          <p>Each row must have a unique Order ID. Resolve the duplicates below and try again.</p>
+          {orderIds.length > 0 ? (
+            <ul className="mt-2.5 flex flex-col gap-1.5" role="list">
+              {orderIds.map((orderId) => (
+                <li key={orderId}>
+                  <code className="erp-serialization-error-chip">{orderId}</code>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1.5">{summaryTableSaveError}</p>
+          )}
+        </>
+      );
+    }
+
+    return <p>{summaryTableSaveError}</p>;
+  }, [summaryTableSaveError, deviceEntries]);
+
   const roughSummaryLocked = useMemo(
     () => isRoughSummaryLocked(inventoryDetail as Record<string, unknown>),
     [inventoryDetailSig],
@@ -3737,9 +3805,8 @@ export function OrderInventoryDetailPanel({
 
   const showSortingEntry = (servicesSelectionLocked || hasPersistedRoughSummaryRows || hasPersistedSummaryRows) && !isMarketplaceView;
   const showRoughWeightSection = showSortingEntry;
-  /** Summary table can be entered after services are locked and sorting has started. */
-  const showSummaryTableSection =
-    showSortingEntry && !inboundIsSummaryOnly;
+  /** Summary table is available for every order after services are locked and sorting has started. */
+  const showSummaryTableSection = showSortingEntry;
 
   const servicesSelectionLockedDetail = useMemo(
     () =>
@@ -4007,17 +4074,10 @@ export function OrderInventoryDetailPanel({
     onPushToMarketplace();
   };
 
-  const itadSerializationStatusSelected = useMemo(
-    () =>
-      selectedSerializationServices.length > 0 &&
-      !inboundProcessingIsSummaryOnly(selectedSerializationServices),
-    [selectedSerializationServices],
-  );
-
   const inhouseStatusRows = useMemo(
     () =>
       INHOUSE_STATUS_TRACKS.filter(({ key }) => {
-        if (key === 'itad_serialization') return itadSerializationStatusSelected;
+        if (key === 'itad_serialization') return true;
         return activeInhouseTracks.has(key);
       }).map(({ key, label }) => {
         const currentStatus = (order.current_statuses?.[key] ?? null) as ErpOrderStatus | null;
@@ -4035,7 +4095,7 @@ export function OrderInventoryDetailPanel({
             : null,
         };
       }),
-    [activeInhouseTracks, inhouseStatusActivity, itadSerializationStatusSelected, order.current_statuses, order.id],
+    [activeInhouseTracks, inhouseStatusActivity, order.current_statuses, order.id],
   );
 
   const inboundProcessingStage = useMemo(
@@ -5744,7 +5804,7 @@ export function OrderInventoryDetailPanel({
             statuses={order.statuses}
             activity={statusTimelineActivity}
             activeInhouseTracks={activeInhouseTracks}
-            showItadSerializationWorkflow={!inboundIsSummaryOnly}
+            showItadSerializationWorkflow
             itadWorkflowOrder={{
               current_statuses: order.current_statuses,
               statuses: order.statuses,
@@ -6295,6 +6355,8 @@ export function OrderInventoryDetailPanel({
       </div>
       ) : null}
 
+      {sectionAccess.view('pickup') ? <LeadInformationSection orderId={order.id} /> : null}
+
       {pickupNotesModalOpen && pickupNotesText ? (
         <ModalFrame onBackdropClick={() => setPickupNotesModalOpen(false)} panelClassName="max-w-lg p-0">
           <div className="border-b border-divider px-6 py-5">
@@ -6835,16 +6897,15 @@ export function OrderInventoryDetailPanel({
 
         {inhouseStatusRows.length === 0 ? (
           <StatusNotice tone="neutral" className="mt-4" title="No applicable ITAD services">
-            No ITAD processing center services apply to this order. Select inbound asset processing (serial summary) or Data
-            Wipe, Physical Destruction, or Buyback in
+            No ITAD processing center services apply to this order. Select Data Wipe, Physical Destruction, or
+            Buyback in
             <span className="font-semibold text-fg"> Services </span>
-            above to enable status tracking here.
+            above to enable those status tracks. ITAD Serialization applies to every order.
           </StatusNotice>
         ) : !serializationCompleted ? (
           <StatusNotice tone="warning" className="mt-4" title="Complete inbound sorting first">
-            {inboundIsSummaryOnly
-              ? 'Lock rough weight below before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
-              : 'Lock rough weight before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
+            Lock rough weight before marking sorting complete from the inbound stage above. ITAD Processing Center
+            status tracking unlocks once sorting is marked completed.
           </StatusNotice>
         ) : null}
 
@@ -7436,14 +7497,6 @@ export function OrderInventoryDetailPanel({
             {marketplacePkSaveError ? (
               <p className="mt-2 text-[11px] font-medium text-rose">{marketplacePkSaveError}</p>
             ) : null}
-            {summaryTableSaveError && !isMarketplaceView ? (
-              <ErpCardActivityLog
-                variant="error"
-                className="mt-3"
-                title="Could not save"
-                message={summaryTableSaveError}
-              />
-            ) : null}
             {summaryTableLocked && !isMarketplaceView ? (
               <ErpCardActivityLog
                 variant="milestone"
@@ -7463,7 +7516,6 @@ export function OrderInventoryDetailPanel({
             ) : null}
             {summaryTableLocked &&
             !isMarketplaceView &&
-            !inboundIsSummaryOnly &&
             serializationCompleted &&
             !marketplaceWorkflowReady &&
             activeInhouseTracks.size > 0 &&
@@ -7625,6 +7677,11 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
         </div>
+        {summaryTableSaveError && !isMarketplaceView ? (
+          <StatusNotice tone="error" className="mt-[10px] mb-5" title="Could not save serialization table">
+            {serializationTableSaveErrorContent}
+          </StatusNotice>
+        ) : null}
         {!isSimpleInventoryView && summaryRows.length > 0 && (isMarketplaceView || canViewSummaryTableSection) ? (
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
             <label className="input-surface group flex h-10 min-w-0 flex-1 items-center gap-2.5 !px-3 !py-0 transition-[border-color,box-shadow] duration-200 focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_15%,transparent)]">
@@ -9881,10 +9938,7 @@ export function OrderInventoryDetailPanel({
                 Change status when ready in <span className="font-medium text-fg">Inbound asset processing</span>.
               </p>
               <p>
-                Sorting will be enabled
-                {selectedSerializationServices.includes(SUMMARY_ONLY_SERIALIZATION_SERVICE)
-                  ? ', including rough weight entry. A summary table is not used for Summary Only orders.'
-                  : ', including rough weight and the summary table.'}
+                Sorting will be enabled, including rough weight and the summary table.
               </p>
             </div>
             <div className="mt-6 flex flex-wrap justify-end gap-2">

@@ -163,6 +163,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     });
     Route::middleware(ErpOrderViewPermissions::middleware())->group(function () {
         Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
+        Route::get('/orders/{order}/lead-information', [OrderIngestController::class, 'leadInformation']);
         Route::post('/orders/{order}/unsaved-changes-discarded', [OrderIngestController::class, 'logUnsavedChangesDiscarded']);
         Route::get('/orders/{order}/certificates/{certificateIndex}/link', [OrderIngestController::class, 'certificateLink']);
         Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);

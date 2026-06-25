@@ -4,6 +4,7 @@ import {
   formatSerialConflict,
   isExemptSerialNumber,
   isSerializationTableSaveMessage,
+  parseSerialConflictsFromSaveMessage,
 } from './summaryTableValidation';
 
 describe('summaryTableValidation', () => {
@@ -71,5 +72,21 @@ describe('summaryTableValidation', () => {
       isSerializationTableSaveMessage('Duplicate serial number(s), each line must be unique: 4R6CDV2'),
     ).toBe(true);
     expect(isSerializationTableSaveMessage('Unable to upload certificates.')).toBe(false);
+  });
+
+  it('parses serial conflicts from save error messages', () => {
+    expect(
+      parseSerialConflictsFromSaveMessage(
+        'Duplicate serial number(s), each line must be unique: C02GQ07EQ05Q (Order ID: HB068222-16)',
+      ),
+    ).toEqual([{ serial: 'C02GQ07EQ05Q', orderId: 'HB068222-16' }]);
+    expect(
+      parseSerialConflictsFromSaveMessage(
+        'Serial number already exists on another row: SN-1 (Order ID: HB068130-2), SN-2 (Order ID: HB068130-3)',
+      ),
+    ).toEqual([
+      { serial: 'SN-1', orderId: 'HB068130-2' },
+      { serial: 'SN-2', orderId: 'HB068130-3' },
+    ]);
   });
 });

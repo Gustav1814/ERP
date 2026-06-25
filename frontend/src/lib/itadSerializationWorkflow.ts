@@ -2,10 +2,6 @@ import { normalizeManualServices } from './crmManualServices';
 import { normalizeErpOrderCurrentStatuses } from './erpOrderCurrentStatuses';
 import type { ErpOrderStatus } from './erpOrderStatus';
 import type { InhouseStage } from './inhouseNav';
-import {
-  inboundProcessingIsSummaryOnly,
-  normalizeSerializationServices,
-} from './serializationServices';
 import { tracksForServices } from './inhouseServiceTracks';
 import { isSummaryTableLocked, summaryTableHasContent } from './summaryTableAudit';
 
@@ -31,11 +27,9 @@ export function resolveOrderServiceLabels(row: ItadSerializationOrderRow): strin
   return row.services ?? [];
 }
 
-/** Orders that use the per-unit summary table / ITAD serialization queues (not Summary Only). */
-export function orderRequiresItadSerializationWorkflow(row: ItadSerializationOrderRow): boolean {
-  const serializationServices = normalizeSerializationServices(row.crm_payload_json ?? null);
-  if (serializationServices.length === 0) return false;
-  return !inboundProcessingIsSummaryOnly(serializationServices);
+/** Every order uses the per-unit summary table and ITAD serialization queues. */
+export function orderRequiresItadSerializationWorkflow(_row: ItadSerializationOrderRow): boolean {
+  return true;
 }
 
 function itadSerializationStageFromExplicitStatus(status: ErpOrderStatus | undefined): InhouseStage | null {

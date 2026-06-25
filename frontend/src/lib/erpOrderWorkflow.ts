@@ -10,7 +10,6 @@ import {
   resolveOrderServiceLabels,
   type ItadSerializationOrderRow,
 } from './itadSerializationWorkflow';
-import { inboundProcessingIsSummaryOnly, normalizeSerializationServices } from './serializationServices';
 import { tracksForServices } from './inhouseServiceTracks';
 import type { ErpOrderStatus } from './erpOrderStatus';
 
@@ -73,11 +72,6 @@ export function orderMarketplaceReadyFromOrder(order: {
 
   if (current.serialization !== 'serialization_completed') {
     return false;
-  }
-
-  const serializationServices = normalizeSerializationServices(enriched.crm_payload_json ?? null);
-  if (inboundProcessingIsSummaryOnly(serializationServices)) {
-    return true;
   }
 
   if (orderRequiresItadSerializationWorkflow(enriched)) {

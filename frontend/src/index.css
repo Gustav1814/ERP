@@ -6973,6 +6973,20 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
   font-size: 0.71875rem;
 }
 
+.erp-serialization-error-chip {
+  display: inline-block;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--rose) 28%, var(--divider));
+  background: color-mix(in srgb, var(--rose) 12%, transparent);
+  padding: 0.3rem 0.65rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--rose) 88%, var(--fg));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--rose) 8%, transparent);
+}
+
 [data-erp-theme="dark"] .erp-status-notice {
   background:
     radial-gradient(circle at 0 0, color-mix(in srgb, var(--notice-color) 9%, transparent), transparent 36%),

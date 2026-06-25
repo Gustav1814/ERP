@@ -455,30 +455,17 @@ class ErpOrderStatusService
             }
         }
 
-        if ($serializationServices !== []) {
-            $tracks[self::TRACK_SERIALIZATION] = true;
-        }
-
         if ($this->requiresItadSerializationWorkflow($serializationServices)) {
+            $tracks[self::TRACK_SERIALIZATION] = true;
             $tracks[self::TRACK_ITAD_SERIALIZATION] = true;
         }
 
         return array_keys($tracks);
     }
 
-    /** Per-unit summary table workflow (excludes Summary Only inbound processing). */
+    /** Serialization table + ITAD serialization workflow apply to every order. */
     public function requiresItadSerializationWorkflow(array $serializationServices): bool
     {
-        if ($serializationServices === []) {
-            return false;
-        }
-
-        foreach ($serializationServices as $service) {
-            if (strcasecmp(trim((string) $service), 'Summary Only') === 0) {
-                return false;
-            }
-        }
-
         return true;
     }
 

@@ -49,4 +49,44 @@ describe('orderMatchesInhouseQueue', () => {
       ),
     ).toBe(false);
   });
+
+  it('includes ITAD serialization when no serialization services were explicitly selected', () => {
+    expect(
+      orderMatchesInhouseQueue(
+        {
+          current_statuses: {
+            serialization: 'serialization_completed' as const,
+            itad_serialization: 'itad_serialization_scheduled' as const,
+          },
+          crm_payload_json: {
+            manual: {
+              services: ['Data Wipe'],
+            },
+          },
+        },
+        'itad_serialization',
+        'scheduled',
+      ),
+    ).toBe(true);
+  });
+
+  it('includes ITAD serialization when inbound processing is Summary Only', () => {
+    expect(
+      orderMatchesInhouseQueue(
+        {
+          current_statuses: {
+            serialization: 'serialization_completed' as const,
+            itad_serialization: 'itad_serialization_scheduled' as const,
+          },
+          crm_payload_json: {
+            manual: {
+              serialization_services: ['Summary Only'],
+            },
+          },
+        },
+        'itad_serialization',
+        'scheduled',
+      ),
+    ).toBe(true);
+  });
 });
