@@ -9553,10 +9553,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="inhouse-status-alert-title">
-            <p id="inhouse-status-alert-title" className="text-base font-semibold text-primary">
+            <p id="inhouse-status-alert-title" className="text-base font-semibold text-fg">
               Cannot update ITAD status
             </p>
-            <p className="mt-2 text-sm text-secondary">{inhouseStatusAlert}</p>
+            <p className="mt-2 text-sm text-muted">{inhouseStatusAlert}</p>
             <div className="mt-6 flex justify-end">
               <button
                 type="button"
@@ -9576,10 +9576,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="inbound-stage-alert-title">
-            <p id="inbound-stage-alert-title" className="text-base font-semibold text-primary">
+            <p id="inbound-stage-alert-title" className="text-base font-semibold text-fg">
               Cannot update inbound stage
             </p>
-            <p className="mt-2 text-sm text-secondary">{inboundStageAlert}</p>
+            <p className="mt-2 text-sm text-muted">{inboundStageAlert}</p>
             <div className="mt-6 flex justify-end">
               <button
                 type="button"
@@ -9599,10 +9599,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="rough-required-sorting-title">
-            <p id="rough-required-sorting-title" className="text-base font-semibold text-primary">
+            <p id="rough-required-sorting-title" className="text-base font-semibold text-fg">
               Lock rough weight first
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               Rough Weight Estimate must be locked before this order can move to Sorting Complete.
             </p>
             <div className="mt-6 flex justify-end">
@@ -9628,12 +9628,12 @@ export function OrderInventoryDetailPanel({
             aria-labelledby="inbound-complete-confirm-title"
             aria-describedby="inbound-complete-confirm-desc"
           >
-            <p id="inbound-complete-confirm-title" className="text-base font-semibold text-primary">
+            <p id="inbound-complete-confirm-title" className="text-base font-semibold text-fg">
               Mark sorting complete?
             </p>
-            <div id="inbound-complete-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
+            <div id="inbound-complete-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-muted">
               <p>
-                The order will move to <span className="font-semibold text-primary">Sorting Complete</span>. Rough weight
+                The order will move to <span className="font-semibold text-fg">Sorting Complete</span>. Rough weight
                 must already be locked before this action.
               </p>
               <p>
@@ -9669,10 +9669,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="rough-lock-confirm-title">
-            <p id="rough-lock-confirm-title" className="text-base font-semibold text-primary">
+            <p id="rough-lock-confirm-title" className="text-base font-semibold text-fg">
               Lock rough weight?
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               After locking, rough weight cannot be edited. Mark sorting complete separately from the inbound stage when
               ready.
             </p>
@@ -9735,10 +9735,12 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-lg p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="csv-import-error-title">
-            <p id="csv-import-error-title" className="text-base font-semibold text-primary">
+            <p id="csv-import-error-title" className="text-base font-semibold text-fg">
               CSV import failed
             </p>
-            <p className="mt-2 text-sm text-secondary">{csvImportError}</p>
+            <div className="mt-3 rounded-xl border border-rose/30 bg-rose/10 px-4 py-3">
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">{csvImportError}</p>
+            </div>
             <div className="mt-6 flex justify-end">
               <button
                 type="button"
@@ -9758,10 +9760,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-lg p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="csv-import-conflict-title">
-            <p id="csv-import-conflict-title" className="text-base font-semibold text-primary">
+            <p id="csv-import-conflict-title" className="text-base font-semibold text-fg">
               Order ID already in summary table
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               {csvImportConflict.conflictingOrderIds.length === 1
                 ? 'This order ID from your file already exists:'
                 : `${csvImportConflict.conflictingOrderIds.length} order IDs from your file already exist:`}
@@ -9772,7 +9774,7 @@ export function OrderInventoryDetailPanel({
                 ? ` … +${csvImportConflict.conflictingOrderIds.length - 12} more`
                 : ''}
             </p>
-            <p className="mt-3 text-sm text-secondary">
+            <p className="mt-3 text-sm text-muted">
               New rows will be appended. Choose how to handle matching order IDs:
             </p>
             <div className="mt-6 flex flex-col gap-2">
@@ -9792,7 +9794,7 @@ export function OrderInventoryDetailPanel({
                 onClick={() => confirmCsvImport('merge-notes')}
               >
                 <span className="block font-medium">Overwrite and merge notes</span>
-                <span className="mt-0.5 block text-xs font-normal text-secondary">
+                <span className="mt-0.5 block text-xs font-normal text-muted">
                   This will overwrite all fields and merge notes (existing and new)
                 </span>
               </button>
@@ -9802,7 +9804,7 @@ export function OrderInventoryDetailPanel({
                 onClick={() => confirmCsvImport('fill-empty-merge-notes')}
               >
                 <span className="block font-medium">Fill all the empty spaces and merge notes</span>
-                <span className="mt-0.5 block text-xs font-normal text-secondary">
+                <span className="mt-0.5 block text-xs font-normal text-muted">
                   Only fills blank fields in ERP; merges notes with existing text without overwriting
                 </span>
               </button>
@@ -9824,10 +9826,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="summary-delete-confirm-title">
-            <p id="summary-delete-confirm-title" className="text-base font-semibold text-primary">
+            <p id="summary-delete-confirm-title" className="text-base font-semibold text-fg">
               Delete this row?
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               Are you sure you want to delete this summary row? Click Save Table or Save Changes to apply
               the deletion on the server.
             </p>
@@ -9857,10 +9859,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="clear-table-confirm-title">
-            <p id="clear-table-confirm-title" className="text-base font-semibold text-primary">
+            <p id="clear-table-confirm-title" className="text-base font-semibold text-fg">
               Clear summary table?
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               Are you sure you want to clear the table? All rows will be removed from this view. Save the table to
               persist the change.
             </p>
@@ -9890,10 +9892,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="summary-lock-confirm-title">
-            <p id="summary-lock-confirm-title" className="text-base font-semibold text-primary">
+            <p id="summary-lock-confirm-title" className="text-base font-semibold text-fg">
               Lock summary table?
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               Are you sure serialization is completed? The summary table will be locked and the order will move to ITAD
               Serialization · Completed.
             </p>
@@ -9925,10 +9927,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="services-lock-confirm-title" aria-describedby="services-lock-confirm-desc">
-            <p id="services-lock-confirm-title" className="text-base font-semibold text-primary">
+            <p id="services-lock-confirm-title" className="text-base font-semibold text-fg">
               Lock service selections?
             </p>
-            <div id="services-lock-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
+            <div id="services-lock-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-muted">
               <p>
                 This locks ITAD services and inbound asset processing options for this order. You will not be able to
                 change them afterward.
@@ -9969,10 +9971,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="services-update-confirm-title">
-            <p id="services-update-confirm-title" className="text-base font-semibold text-primary">
+            <p id="services-update-confirm-title" className="text-base font-semibold text-fg">
               Update services?
             </p>
-            <p className="mt-2 text-sm text-secondary">Save selections without locking. Use Lock when ready to start sorting.</p>
+            <p className="mt-2 text-sm text-muted">Save selections without locking. Use Lock when ready to start sorting.</p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
                 type="button"
