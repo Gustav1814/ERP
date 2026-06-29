@@ -20,11 +20,21 @@ class IngestOrderRequest extends FormRequest
     {
         $pickupDate = data_get($this->all(), 'schedule.pickup_date')
             ?? data_get($this->all(), 'order.pickup_date');
+        $orderId = trim((string) data_get($this->all(), 'source.order_id', ''));
+
+        $source = (array) $this->input('source', []);
+        $source['order_id'] = $orderId !== '' ? $orderId : null;
+
         if ($pickupDate !== null && $pickupDate !== '') {
             $this->merge([
+                'source' => $source,
                 'schedule' => array_merge((array) $this->input('schedule', []), [
                     'pickup_date' => $pickupDate,
                 ]),
+            ]);
+        } else {
+            $this->merge([
+                'source' => $source,
             ]);
         }
     }
@@ -41,7 +51,12 @@ class IngestOrderRequest extends FormRequest
         return [
             'source.system' => ['required', 'string', 'max:50'],
             'source.lead_id' => ['required', 'integer', 'min:1'],
-            'source.order_id' => ['nullable', 'string', 'max:50'],
+            'source.order_id' => [
+                'nullable',
+                'string',
+                'max:50',
+                Rule::unique('erp_orders', 'source_order_id')->whereNull('deleted_at'),
+            ],
             'company_binding.mode' => ['required', 'in:existing,new'],
             'company_binding.existing_company_id' => [
                 Rule::requiredIf($companyMode === 'existing'),
@@ -90,6 +105,7 @@ class IngestOrderRequest extends FormRequest
         return [
             'schedule.pickup_date.required' => 'Pickup date is required.',
             'schedule.pickup_date.date' => 'Pickup date must be a valid date.',
+            'source.order_id.unique' => 'Order ID already exists.',
             'company_binding.existing_company_id.required' => 'Please select an existing company.',
             'company.name.required' => 'Company name is required.',
         ];

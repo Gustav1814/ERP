@@ -1214,6 +1214,14 @@ export default function OrdersPage({
       setCreateError('Order ID is required');
       return;
     }
+    const normalizedOrderId = orderForm.source_order_id.trim().toLowerCase();
+    const duplicateOrder = rows.find(
+      (row) => String(row.source_order_id ?? '').trim().toLowerCase() === normalizedOrderId,
+    );
+    if (duplicateOrder) {
+      setCreateError('Order ID already exists');
+      return;
+    }
     if (companyMode === 'existing' && !selectedCompanyId) {
       setCreateError('Please select an existing company');
       return;
