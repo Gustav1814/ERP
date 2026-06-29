@@ -85,3 +85,96 @@ describe('reportingEngine filters', () => {
     expect(filtered.map((record) => record.source_order_id)).toEqual(['A', 'B']);
   });
 });
+
+describe('reportingEngine workflow event records', () => {
+  it('reports workflow activity date and worker instead of only current status', () => {
+    const companies = [
+      {
+        id: 1,
+        name: 'Acme',
+        addresses: [],
+        orders: [
+          {
+            id: 10,
+            source_order_id: 'A-100',
+            crm_payload_json: {
+              current_status_activity: {
+                serialization: {
+                  status: 'serialization_completed',
+                  updated_at: '2026-06-12T14:25:00Z',
+                  updated_by: { name: 'Doc Staff User', email: 'doc@example.com' },
+                },
+              },
+            },
+          },
+        ],
+      },
+    ] as any;
+
+    const records = buildReportRecords(companies, 'workflow_events');
+    const completed = applyReportFilters(records, [
+      { id: 'track', fieldId: 'workflow_track', operator: 'equals', value: 'serialization' },
+      { id: 'status', fieldId: 'workflow_status', operator: 'equals', value: 'serialization completed' },
+      { id: 'date', fieldId: 'workflow_activity_date', operator: 'equals', value: '2026-06-12' },
+    ]);
+
+    expect(completed).toHaveLength(1);
+    expect(completed[0].workflow_actor).toBe('Doc Staff User');
+    expect(completed[0].source_order_id).toBe('A-100');
+  });
+});
+
+describe('reportingEngine marketplace row workflow', () => {
+  it('reports marketplace stages per row so partially processed orders are visible', () => {
+    const companies = [
+      {
+        id: 1,
+        name: 'Acme',
+        addresses: [],
+        orders: [
+          {
+            id: 10,
+            source_order_id: 'A-100',
+            crm_payload_json: {
+              inventory_detail: {
+                devices: [
+                  {
+                    summary: {
+                      device_type: 'Laptop',
+                      serial_number: 'PENDING-1',
+                      marketplace_pushed_at: '2026-06-01T10:00:00Z',
+                      marketplace_pushed_by: 'Marketplace User',
+                      pk_status: 'eBay with Issues',
+                    },
+                  },
+                  {
+                    summary: {
+                      device_type: 'Laptop',
+                      serial_number: 'LISTED-1',
+                      marketplace_processed_at: '2026-06-02T10:00:00Z',
+                      marketplace_processed_by: 'Lister User',
+                      marketplace_listing_status: 'Active Listing',
+                      marketplace_listed_at: '2026-06-03T10:00:00Z',
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    ] as any;
+
+    const records = buildReportRecords(companies, 'devices');
+    const pending = applyReportFilters(records, [
+      { id: 'pending', fieldId: 'marketplace_workflow_stage', operator: 'equals', value: 'Pending Processing' },
+    ]);
+    const listed = applyReportFilters(records, [
+      { id: 'listed', fieldId: 'marketplace_workflow_stage', operator: 'equals', value: 'Listed' },
+    ]);
+
+    expect(pending.map((record) => record.serial_number)).toEqual(['PENDING-1']);
+    expect(listed.map((record) => record.serial_number)).toEqual(['LISTED-1']);
+    expect(listed[0].marketplace_activity_date).toBe('2026-06-03');
+  });
+});

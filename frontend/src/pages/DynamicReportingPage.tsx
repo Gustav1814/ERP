@@ -45,7 +45,22 @@ import { useClientPagination } from '@/src/lib/pagination';
 import { ERP_NAV_PERMISSIONS, readStoredPermissions } from '@/src/lib/erpPermissions';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { confirmDeleteRecord } from '@/src/lib/confirmAction';
+import { ReportOrderJourneyPicker } from '@/src/components/reporting/ReportOrderJourneyPicker';
+import { ExecutiveReportExportCard } from '@/src/components/reporting/ExecutiveReportExportCard';
+import { PresetReportVisualization } from '@/src/components/reporting/PresetReportVisualization';
+import {
+  downloadExecutiveReport,
+  fetchPrebuiltReportRecords,
+  fetchReportOrderJourney,
+  fetchReportOrderResolve,
+  type ReportOrderJourney,
+} from '@/src/lib/prebuiltReporting';
+import {
+  buildJourneyOrderOptions,
+  resolveJourneyOrderFromOptions,
+} from '@/src/lib/reportOrderJourneyPicker';
 import { cn } from '@/src/lib/utils';
+import { formatExecutiveReportRangeLabel } from '@/src/lib/executiveReportExport';
 import {
   REPORT_DIMENSIONS,
   REPORT_FILTER_OPERATORS,
@@ -66,6 +81,7 @@ import {
   type ReportDatasetId,
   type ReportFieldKind,
   type ReportFilter,
+  type ReportRecord,
   type ReportVisualization,
 } from '@/src/features/reporting/reportingEngine';
 
@@ -105,6 +121,7 @@ type WorkflowPreset = {
 
 const SAVED_REPORTS_KEY = 'erp_dynamic_reporting_views';
 const FIXED_DIMENSION_ID = 'source_order_id';
+const ORDER_JOURNEY_PANEL_ID = 'erp-order-journey-panel';
 const UI_DATASETS = new Set<ReportDatasetId>(['orders', 'devices']);
 const ITAD_PRESET_STAGE_OPTIONS: Array<{ id: ItadPresetStage; label: string }> = [
   { id: 'all', label: 'All' },
@@ -117,133 +134,139 @@ const WORKFLOW_PRESETS: WorkflowPreset[] = [
     id: 'inbound_all',
     group: 'Inbound Asset Processing',
     label: 'Full Inbound Workflow',
-    detail: 'All inbound asset processing stages by company, inbound source, status, and date.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'serialization_status', 'created_date'],
-    measures: ['order_count', 'pickup_inbound_count_sum'],
+    detail: 'Inbound workflow activity by company, status, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_track_label', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'created_date', label: 'Order created date' },
-    filters: [],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [{ fieldId: 'workflow_track', operator: 'one_of', value: 'scheduled|serialization' }],
     icon: Truck,
   },
   {
     id: 'inbound_dock_received',
     group: 'Inbound Asset Processing',
     label: 'Dock Received',
-    detail: 'Orders received into the dock before inbound sorting starts.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'scheduled_status', 'pickup_date'],
-    measures: ['order_count', 'pickup_inbound_count_sum'],
+    detail: 'Dock received workflow activity by company, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'pickup_date', label: 'Pickup date' },
-    filters: [
-      { fieldId: 'scheduled_status', operator: 'equals', value: 'scheduled' },
-      { fieldId: 'serialization_status', operator: 'equals', value: BLANK_FILTER_VALUE },
-    ],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [{ fieldId: 'workflow_track', operator: 'equals', value: 'scheduled' }],
     icon: Truck,
   },
   {
     id: 'inbound_pending_processing',
     group: 'Inbound Asset Processing',
     label: 'Pending Processing',
-    detail: 'Dock-received orders waiting for inbound asset processing.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'serialization_status', 'created_date'],
-    measures: ['order_count', 'pickup_inbound_count_sum'],
+    detail: 'Pending inbound processing activity by company, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'created_date', label: 'Order created date' },
-    filters: [{ fieldId: 'serialization_status', operator: 'equals', value: 'serialization pending' }],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [
+      { fieldId: 'workflow_track', operator: 'equals', value: 'serialization' },
+      { fieldId: 'workflow_status', operator: 'equals', value: 'serialization pending' },
+    ],
     icon: Truck,
   },
   {
     id: 'inbound_sorting_in_progress',
     group: 'Inbound Asset Processing',
     label: 'Sorting In Progress',
-    detail: 'Orders actively moving through inbound asset processing.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'serialization_status', 'updated_date'],
-    measures: ['order_count', 'pickup_inbound_count_sum'],
+    detail: 'Inbound sorting progress activity by company, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'updated_date', label: 'Order updated date' },
-    filters: [{ fieldId: 'serialization_status', operator: 'equals', value: 'serialization in progress' }],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [
+      { fieldId: 'workflow_track', operator: 'equals', value: 'serialization' },
+      { fieldId: 'workflow_status', operator: 'equals', value: 'serialization in progress' },
+    ],
     icon: Truck,
   },
   {
     id: 'inbound_sorting_complete',
     group: 'Inbound Asset Processing',
     label: 'Sorting Complete',
-    detail: 'Orders ready to move from inbound processing into ITAD serialization.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'serialization_status', 'updated_date'],
-    measures: ['order_count', 'pickup_inbound_count_sum'],
+    detail: 'Inbound sorting completion activity by company, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'updated_date', label: 'Order updated date' },
-    filters: [{ fieldId: 'serialization_status', operator: 'equals', value: 'serialization completed' }],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [
+      { fieldId: 'workflow_track', operator: 'equals', value: 'serialization' },
+      { fieldId: 'workflow_status', operator: 'equals', value: 'serialization completed' },
+    ],
     icon: Truck,
   },
   {
     id: 'itad_all',
     group: 'ITAD Processing Center',
     label: 'Full ITAD Workflow',
-    detail: 'Serialization, data wipe, destruction, and buyback status by order.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'itad_serialization_status', 'data_wipe_status', 'physical_destruction_status', 'buyback_status'],
-    measures: ['order_count'],
+    detail: 'ITAD workflow activity by company, status, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_track_label', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'updated_date', label: 'Order updated date' },
-    filters: [{ fieldId: 'serialization_status', operator: 'equals', value: 'serialization completed' }],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [{ fieldId: 'workflow_track', operator: 'one_of', value: 'itad_serialization|data_wipe|physical_destruction|buyback' }],
     icon: Shield,
   },
   {
     id: 'itad_serialization',
     group: 'ITAD Processing Center',
     label: 'Serialization',
-    detail: 'Orders in the ITAD serialization queue.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'itad_serialization_status', 'updated_date'],
-    measures: ['order_count'],
+    detail: 'ITAD serialization activity by company, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'updated_date', label: 'Order updated date' },
-    filters: [{ fieldId: 'itad_serialization_status', operator: 'not_equals', value: BLANK_FILTER_VALUE }],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [{ fieldId: 'workflow_track', operator: 'equals', value: 'itad_serialization' }],
     icon: Shield,
   },
   {
     id: 'itad_data_wipe',
     group: 'ITAD Processing Center',
     label: 'Data Wipe',
-    detail: 'Orders in the data wipe workflow.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'data_wipe_status', 'updated_date'],
-    measures: ['order_count'],
+    detail: 'Data wipe activity by company, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'updated_date', label: 'Order updated date' },
-    filters: [{ fieldId: 'data_wipe_status', operator: 'not_equals', value: BLANK_FILTER_VALUE }],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [{ fieldId: 'workflow_track', operator: 'equals', value: 'data_wipe' }],
     icon: Shield,
   },
   {
     id: 'itad_physical_destruction',
     group: 'ITAD Processing Center',
     label: 'Physical Destruction',
-    detail: 'Orders in the physical destruction workflow.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'physical_destruction_status', 'updated_date'],
-    measures: ['order_count'],
+    detail: 'Physical destruction activity by company, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'updated_date', label: 'Order updated date' },
-    filters: [{ fieldId: 'physical_destruction_status', operator: 'not_equals', value: BLANK_FILTER_VALUE }],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [{ fieldId: 'workflow_track', operator: 'equals', value: 'physical_destruction' }],
     icon: Shield,
   },
   {
     id: 'itad_buyback',
     group: 'ITAD Processing Center',
     label: 'Buyback',
-    detail: 'Orders in the buyback workflow.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'buyback_status', 'updated_date'],
-    measures: ['order_count'],
+    detail: 'Buyback activity by company, worker, and date.',
+    dataset: 'workflow_events',
+    dimensions: ['company_name', 'workflow_status', 'workflow_activity_date', 'workflow_actor'],
+    measures: ['workflow_event_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'updated_date', label: 'Order updated date' },
-    filters: [{ fieldId: 'buyback_status', operator: 'not_equals', value: BLANK_FILTER_VALUE }],
+    dateField: { id: 'workflow_activity_date', label: 'Activity date' },
+    filters: [{ fieldId: 'workflow_track', operator: 'equals', value: 'buyback' }],
     icon: Shield,
   },
   {
@@ -292,39 +315,78 @@ const WORKFLOW_PRESETS: WorkflowPreset[] = [
     id: 'marketplace_all',
     group: 'Marketplace',
     label: 'Full Marketplace Workflow',
-    detail: 'Marketplace push state and pushed-order volume by company and date.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'marketplace_state', 'marketplace_pushed_date'],
-    measures: ['order_count', 'marketplace_order_count'],
+    detail: 'Marketplace row activity across pending, processed, listed, sold, and returns.',
+    dataset: 'devices',
+    dimensions: ['company_name', 'marketplace_workflow_stage', 'marketplace_activity_date', 'marketplace_actor'],
+    measures: ['device_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'marketplace_pushed_date', label: 'Marketplace pushed date' },
-    filters: [],
+    dateField: { id: 'marketplace_activity_date', label: 'Marketplace activity date' },
+    filters: [{ fieldId: 'marketplace_workflow_stage', operator: 'not_equals', value: BLANK_FILTER_VALUE }],
     icon: FileSpreadsheet,
   },
   {
-    id: 'marketplace_not_pushed',
+    id: 'marketplace_pending_processing',
     group: 'Marketplace',
-    label: 'Not Pushed',
-    detail: 'Orders not yet pushed to marketplace.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'marketplace_state', 'created_date'],
-    measures: ['order_count'],
+    label: 'Pending Processing',
+    detail: 'Rows pushed to Marketplace that still need marketplace processing.',
+    dataset: 'devices',
+    dimensions: ['company_name', 'marketplace_workflow_stage', 'marketplace_activity_date', 'marketplace_actor'],
+    measures: ['device_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'created_date', label: 'Order created date' },
-    filters: [{ fieldId: 'marketplace_state', operator: 'equals', value: 'Not pushed' }],
+    dateField: { id: 'marketplace_activity_date', label: 'Marketplace pushed date' },
+    filters: [{ fieldId: 'marketplace_workflow_stage', operator: 'equals', value: 'Pending Processing' }],
     icon: FileSpreadsheet,
   },
   {
-    id: 'marketplace_pushed',
+    id: 'marketplace_processed',
     group: 'Marketplace',
-    label: 'Pushed',
-    detail: 'Orders pushed to marketplace by pushed date.',
-    dataset: 'orders',
-    dimensions: ['company_name', 'marketplace_state', 'marketplace_pushed_date'],
-    measures: ['order_count', 'marketplace_order_count'],
+    label: 'Processed',
+    detail: 'Rows processed by Marketplace but not yet listed or sold.',
+    dataset: 'devices',
+    dimensions: ['company_name', 'marketplace_workflow_stage', 'marketplace_processed_date', 'marketplace_actor'],
+    measures: ['device_count', 'order_count'],
     visualization: 'bar',
-    dateField: { id: 'marketplace_pushed_date', label: 'Marketplace pushed date' },
-    filters: [{ fieldId: 'marketplace_state', operator: 'equals', value: 'On marketplace' }],
+    dateField: { id: 'marketplace_processed_date', label: 'Marketplace processed date' },
+    filters: [{ fieldId: 'marketplace_workflow_stage', operator: 'equals', value: 'Processed' }],
+    icon: FileSpreadsheet,
+  },
+  {
+    id: 'marketplace_listed',
+    group: 'Marketplace',
+    label: 'Listed',
+    detail: 'Rows with an active marketplace listing.',
+    dataset: 'devices',
+    dimensions: ['company_name', 'marketplace_listing_status', 'marketplace_listed_type', 'marketplace_listed_date'],
+    measures: ['device_count', 'order_count'],
+    visualization: 'bar',
+    dateField: { id: 'marketplace_listed_date', label: 'Marketplace listed date' },
+    filters: [{ fieldId: 'marketplace_workflow_stage', operator: 'equals', value: 'Listed' }],
+    icon: FileSpreadsheet,
+  },
+  {
+    id: 'marketplace_sold',
+    group: 'Marketplace',
+    label: 'Sold',
+    detail: 'Rows marked sold in marketplace.',
+    dataset: 'devices',
+    dimensions: ['company_name', 'marketplace_listing_status', 'marketplace_listed_type', 'marketplace_listed_date'],
+    measures: ['device_count', 'order_count'],
+    visualization: 'bar',
+    dateField: { id: 'marketplace_listed_date', label: 'Marketplace sold date' },
+    filters: [{ fieldId: 'marketplace_workflow_stage', operator: 'equals', value: 'Sold' }],
+    icon: FileSpreadsheet,
+  },
+  {
+    id: 'marketplace_returns',
+    group: 'Marketplace',
+    label: 'Returns',
+    detail: 'Rows returned from Marketplace tracking.',
+    dataset: 'devices',
+    dimensions: ['company_name', 'marketplace_workflow_stage', 'returned_date'],
+    measures: ['device_count', 'order_count'],
+    visualization: 'bar',
+    dateField: { id: 'returned_date', label: 'Returned date' },
+    filters: [{ fieldId: 'marketplace_workflow_stage', operator: 'equals', value: 'Returns' }],
     icon: FileSpreadsheet,
   },
 ];
@@ -368,13 +430,13 @@ function defaultWorkflowDateRange(): { from: string; to: string } {
 function itadPresetStatusField(presetId: string): { fieldId: string; statusPrefix: string } | null {
   switch (presetId) {
     case 'itad_serialization':
-      return { fieldId: 'itad_serialization_status', statusPrefix: 'itad serialization' };
+      return { fieldId: 'workflow_status', statusPrefix: 'itad serialization' };
     case 'itad_data_wipe':
-      return { fieldId: 'data_wipe_status', statusPrefix: 'data wipe' };
+      return { fieldId: 'workflow_status', statusPrefix: 'data wipe' };
     case 'itad_physical_destruction':
-      return { fieldId: 'physical_destruction_status', statusPrefix: 'physical destruction' };
+      return { fieldId: 'workflow_status', statusPrefix: 'physical destruction' };
     case 'itad_buyback':
-      return { fieldId: 'buyback_status', statusPrefix: 'buyback' };
+      return { fieldId: 'workflow_status', statusPrefix: 'buyback' };
     default:
       return null;
   }
@@ -854,9 +916,19 @@ export default function DynamicReportingPage() {
   const [selectedWorkflowPresetId, setSelectedWorkflowPresetId] = useState(WORKFLOW_PRESETS[0].id);
   const [workflowDateRange, setWorkflowDateRange] = useState(defaultWorkflowDateRange);
   const [selectedItadStage, setSelectedItadStage] = useState<ItadPresetStage>('all');
+  const [presetRecords, setPresetRecords] = useState<ReportRecord[] | null>(null);
+  const [presetLoading, setPresetLoading] = useState(false);
+  const [presetError, setPresetError] = useState('');
+  const [journeyOrderId, setJourneyOrderId] = useState<number | null>(null);
+  const [journeyQuery, setJourneyQuery] = useState('');
+  const [journeyOutsidePreset, setJourneyOutsidePreset] = useState(false);
+  const [orderJourney, setOrderJourney] = useState<ReportOrderJourney | null>(null);
+  const [journeyLoading, setJourneyLoading] = useState(false);
+  const [journeyError, setJourneyError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
-  const records = useMemo(() => buildReportRecords(companies, dataset), [companies, dataset]);
+  const clientRecords = useMemo(() => buildReportRecords(companies, dataset), [companies, dataset]);
+  const records = reportMode === 'preset' && presetRecords ? presetRecords : clientRecords;
   const filteredRecords = useMemo(() => applyReportFilters(records, filters), [records, filters]);
   const rows = useMemo(
     () => aggregateReportRecords(filteredRecords, dimensions, measures),
@@ -870,13 +942,7 @@ export default function DynamicReportingPage() {
     () => aggregateReportRecords(filteredRecords, [], ['order_count'])[0] ?? { __key: 'stats', order_count: 0 },
     [filteredRecords],
   );
-  const presetKpiMeasures = useMemo(
-    () => measures.filter((id) => id !== 'order_count').slice(0, 2),
-    [measures],
-  );
-  const presetPrimaryMetric = dataset === 'devices' ? 'Devices in report' : 'Orders in report';
-  const presetFilteredMetric = dataset === 'devices' ? 'Matching devices' : 'Matching orders';
-  const presetGroupMetric = dataset === 'devices' ? 'Device result groups' : 'Workflow result groups';
+  const journeyOrderOptions = useMemo(() => buildJourneyOrderOptions(filteredRecords), [filteredRecords]);
   const quickFilterFields = useMemo(
     () =>
       dimensions
@@ -1106,12 +1172,23 @@ export default function DynamicReportingPage() {
 
   const selectedWorkflowPreset =
     WORKFLOW_PRESETS.find((preset) => preset.id === selectedWorkflowPresetId) ?? WORKFLOW_PRESETS[0];
+  const workflowRangeLabel = useMemo(
+    () => formatExecutiveReportRangeLabel(workflowDateRange),
+    [workflowDateRange],
+  );
 
   const applyWorkflowPresetConfig = (
     preset: WorkflowPreset,
     range = workflowDateRange,
     itadStage: ItadPresetStage = selectedItadStage,
   ) => {
+    setPresetRecords(null);
+    setPresetError('');
+    setJourneyOrderId(null);
+    setJourneyQuery('');
+    setJourneyOutsidePreset(false);
+    setOrderJourney(null);
+    setJourneyError('');
     const presetFilters: ReportFilter[] = preset.filters.map((filter, index) => ({
       id: `preset-${preset.id}-${index}`,
       ...filter,
@@ -1152,6 +1229,109 @@ export default function DynamicReportingPage() {
     setReportMode('preset');
     setSavedViewId('');
     setFieldSearch('');
+    void loadPrebuiltPresetRecords(preset, range, itadStage);
+  };
+
+  const loadPrebuiltPresetRecords = async (
+    preset: WorkflowPreset,
+    range = workflowDateRange,
+    itadStage: ItadPresetStage = selectedItadStage,
+  ) => {
+    setPresetLoading(true);
+    setPresetError('');
+    try {
+      const nextRecords = await fetchPrebuiltReportRecords({
+        preset: preset.id,
+        from: range.from,
+        to: range.to,
+        itadStage,
+      });
+      setPresetRecords(nextRecords);
+    } catch (error) {
+      setPresetRecords(null);
+      setPresetError(error instanceof Error ? error.message : 'Prebuilt report data could not be loaded.');
+    } finally {
+      setPresetLoading(false);
+    }
+  };
+
+  const loadOrderJourney = async (orderId: number, outsidePreset = false) => {
+    setJourneyOrderId(orderId);
+    setJourneyOutsidePreset(outsidePreset);
+    setJourneyLoading(true);
+    setJourneyError('');
+    try {
+      const journey = await fetchReportOrderJourney(orderId);
+      setOrderJourney(journey);
+      const label = journey.order?.source_order_id?.trim();
+      if (label) {
+        setJourneyQuery(label);
+      } else {
+        const option = journeyOrderOptions.find((item) => item.id === orderId);
+        if (option) setJourneyQuery(option.label);
+      }
+    } catch (error) {
+      setOrderJourney(null);
+      setJourneyError(error instanceof Error ? error.message : 'Order journey could not be loaded.');
+    } finally {
+      setJourneyLoading(false);
+    }
+  };
+
+  const clearOrderJourney = () => {
+    setJourneyOrderId(null);
+    setJourneyQuery('');
+    setJourneyOutsidePreset(false);
+    setOrderJourney(null);
+    setJourneyError('');
+  };
+
+  const submitJourneyQuery = async (query: string) => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      clearOrderJourney();
+      return;
+    }
+
+    const localOrderId = resolveJourneyOrderFromOptions(trimmed, journeyOrderOptions);
+    if (localOrderId) {
+      await loadOrderJourney(localOrderId, false);
+      return;
+    }
+
+    setJourneyError('');
+    try {
+      const resolved = await fetchReportOrderResolve(trimmed);
+      if (!resolved) {
+        setJourneyOrderId(null);
+        setOrderJourney(null);
+        setJourneyError(`No order found for "${trimmed}".`);
+        return;
+      }
+
+      const outsidePreset = !journeyOrderOptions.some((option) => option.id === resolved.id);
+      await loadOrderJourney(resolved.id, outsidePreset);
+    } catch (error) {
+      setJourneyOrderId(null);
+      setOrderJourney(null);
+      setJourneyError(error instanceof Error ? error.message : 'Order could not be resolved.');
+    }
+  };
+
+  const isJourneyTableRowActive = (row: Record<string, unknown>) => {
+    if (journeyOrderId == null) return false;
+    const sourceOrderId = String(row[FIXED_DIMENSION_ID] ?? '').trim();
+    if (!sourceOrderId) return false;
+    const activeLabel = orderJourney?.order?.source_order_id?.trim() || journeyQuery.trim();
+    return activeLabel.toLowerCase() === sourceOrderId.toLowerCase();
+  };
+
+  const loadJourneyFromTableOrderId = (sourceOrderId: string) => {
+    const trimmed = sourceOrderId.trim();
+    if (!trimmed) return;
+    setJourneyQuery(trimmed);
+    void submitJourneyQuery(trimmed);
+    document.getElementById(ORDER_JOURNEY_PANEL_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const selectWorkflowPreset = (presetId: string) => {
@@ -1169,6 +1349,13 @@ export default function DynamicReportingPage() {
       applyWorkflowPresetConfig(selectedWorkflowPreset, workflowDateRange, stage);
     }
   };
+
+  useEffect(() => {
+    if (reportMode === 'preset') {
+      void loadPrebuiltPresetRecords(selectedWorkflowPreset, workflowDateRange, selectedItadStage);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const downloadCsv = (csv: string, suffix: string) => {
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -1226,6 +1413,8 @@ export default function DynamicReportingPage() {
           </>
         }
       />
+
+      <ExecutiveReportExportCard />
 
       {reportMode === 'custom' ? (
         <Card className="erp-reporting-control-card p-4 md:p-5">
@@ -1286,18 +1475,20 @@ export default function DynamicReportingPage() {
         </Card>
       ) : null}
 
-      <Card className="erp-reporting-control-card p-4 md:p-5">
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]">
+      <Card className="erp-reporting-control-card erp-workflow-preset-shell p-4 md:p-5">
+        <div className="relative z-[1] grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0">
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <CalendarDays size={16} className="text-accent" aria-hidden />
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <span className="erp-executive-export-window-icon" aria-hidden>
+                  <CalendarDays size={16} />
+                </span>
                 <div>
-                  <p className="text-sm font-semibold text-fg">Workflow presets</p>
-                  <p className="text-[10px] text-muted">Prebuilt filters for the operational workflow queues.</p>
+                  <p className="text-sm font-semibold tracking-[-0.02em] text-fg">Workflow presets</p>
+                  <p className="mt-0.5 text-[11px] text-muted">Prebuilt filters for inbound, ITAD, devices, and marketplace queues.</p>
                 </div>
               </div>
-              <div className="inline-flex rounded-xl border border-divider bg-subtle/40 p-1">
+              <div className="erp-workflow-preset-mode" role="tablist" aria-label="Report mode">
                 {([
                   ['preset', 'Prebuilt presets'],
                   ['custom', 'Custom builder'],
@@ -1305,22 +1496,22 @@ export default function DynamicReportingPage() {
                   <button
                     key={mode}
                     type="button"
+                    role="tab"
+                    aria-selected={reportMode === mode}
+                    data-active={reportMode === mode}
                     onClick={() => setReportMode(mode)}
-                    className={cn(
-                      'rounded-lg px-3 py-1.5 text-[11px] font-semibold transition-colors',
-                      reportMode === mode ? 'bg-accent/15 text-accent' : 'text-muted hover:bg-subtle hover:text-fg',
-                    )}
+                    className={cn(reportMode !== mode && 'text-muted hover:text-fg')}
                   >
                     {label}
                   </button>
                 ))}
               </div>
             </div>
-            <div className="grid gap-3 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-3">
               {workflowPresetGroups.map(([group, presets]) => (
-                <div key={group} className="rounded-xl border border-divider bg-subtle/20 p-2.5">
-                  <p className="label-mono mb-2 px-1">{group}</p>
-                  <div className="space-y-1.5">
+                <div key={group} className="erp-workflow-preset-group">
+                  <p className="erp-workflow-preset-group-title">{group}</p>
+                  <div className="space-y-1">
                     {presets.map((preset) => {
                       const Icon = preset.icon;
                       const active = selectedWorkflowPreset.id === preset.id;
@@ -1329,20 +1520,16 @@ export default function DynamicReportingPage() {
                         <button
                           key={preset.id}
                           type="button"
+                          data-active={active}
                           onClick={() => selectWorkflowPreset(preset.id)}
-                          className={cn(
-                            'grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all',
-                            active
-                              ? 'border-accent/45 bg-accent/10 text-accent shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_9%,transparent)]'
-                              : 'border-transparent text-muted hover:border-accent/20 hover:bg-bg/60 hover:text-fg',
-                          )}
+                          className="erp-workflow-preset-item"
                         >
-                          <span className={cn('flex h-8 w-8 items-center justify-center rounded-lg', active ? 'bg-accent/15' : 'bg-bg/70')}>
+                          <span className="erp-workflow-preset-item-icon">
                             <Icon size={14} aria-hidden />
                           </span>
                           <span className="min-w-0">
-                            <span className="block truncate text-[12px] font-bold">{preset.label}</span>
-                            <span className="block truncate text-[10px] opacity-75">{preset.detail}</span>
+                            <span className="block truncate text-[12px] font-semibold">{preset.label}</span>
+                            <span className="block truncate text-[10px] opacity-80">{preset.detail}</span>
                           </span>
                         </button>
                       );
@@ -1353,36 +1540,35 @@ export default function DynamicReportingPage() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-divider bg-subtle/25 p-3">
-            <div className="mb-3 flex items-start gap-2">
-              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
-                <SelectedWorkflowPresetIcon size={16} aria-hidden />
+          <aside className="erp-workflow-preset-config xl:sticky xl:top-6 xl:self-start">
+            <div className="flex items-start gap-3">
+              <span className="erp-workflow-preset-config-icon shrink-0" aria-hidden>
+                <SelectedWorkflowPresetIcon size={16} />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-fg">{selectedWorkflowPreset.label}</p>
-                <p className="mt-0.5 text-[11px] leading-4 text-muted">{selectedWorkflowPreset.detail}</p>
+                <p className="erp-workflow-preset-kicker">Selected preset</p>
+                <p className="mt-1 truncate text-[0.95rem] font-semibold tracking-[-0.02em] text-fg">{selectedWorkflowPreset.label}</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted">{selectedWorkflowPreset.detail}</p>
               </div>
             </div>
 
-            <div className="mb-3 flex flex-wrap gap-1.5">
+            <div className="mt-3 flex flex-wrap gap-1.5">
               {selectedWorkflowPreset.filters.length > 0 ? (
                 selectedWorkflowPreset.filters.map((filter) => (
-                  <span key={`${filter.fieldId}-${filter.operator}-${filter.value}`} className="rounded-lg border border-divider bg-bg/70 px-2 py-1 text-[10px] font-semibold text-muted">
+                  <span key={`${filter.fieldId}-${filter.operator}-${filter.value}`} className="erp-workflow-preset-chip">
                     {dimensionById(filter.fieldId)?.label ?? filter.fieldId}: {formatFilterOptionLabel(filter.value)}
                   </span>
                 ))
               ) : (
-                <span className="rounded-lg border border-divider bg-bg/70 px-2 py-1 text-[10px] font-semibold text-muted">
-                  All workflow states
-                </span>
+                <span className="erp-workflow-preset-chip">All workflow states</span>
               )}
             </div>
 
             {selectedItadStatusField ? (
-              <label className="mb-3 block">
+              <label className="mt-3 block">
                 <span className="label-mono">ITAD status</span>
                 <ThemedSelect
-                  wrapperClassName="mt-1 w-full"
+                  wrapperClassName="mt-2 w-full"
                   className="h-10 text-[12px]"
                   value={selectedItadStage}
                   onChange={(event) => changeItadStage(event.target.value as ItadPresetStage)}
@@ -1396,34 +1582,40 @@ export default function DynamicReportingPage() {
               </label>
             ) : null}
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <span className="label-mono">Timeline</span>
-                <div className="mt-1 flex h-10 items-center rounded-xl border border-divider bg-bg/70 px-3 text-[12px] font-semibold text-fg">
-                  {selectedWorkflowPreset.dateField.label}
+            <div className="erp-workflow-preset-timeline">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-semibold text-fg">Timeline</p>
+                  <p className="text-[10px] text-muted">{workflowRangeLabel}</p>
                 </div>
+                <span className="erp-workflow-preset-chip">{selectedWorkflowPreset.dateField.label}</span>
               </div>
-              <label className="block">
-                <span className="label-mono">From</span>
-                <input
-                  type="date"
-                  className="input-surface mt-1 h-10 w-full px-3 text-[12px]"
-                  value={workflowDateRange.from}
-                  onChange={(event) => setWorkflowDateRange((current) => ({ ...current, from: event.target.value }))}
-                />
-              </label>
-              <label className="block">
-                <span className="label-mono">To</span>
-                <input
-                  type="date"
-                  className="input-surface mt-1 h-10 w-full px-3 text-[12px]"
-                  value={workflowDateRange.to}
-                  onChange={(event) => setWorkflowDateRange((current) => ({ ...current, to: event.target.value }))}
-                />
-              </label>
+
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="label-mono">From</span>
+                  <input
+                    type="date"
+                    className="input-surface mt-2 h-10 w-full px-3 text-[12px]"
+                    value={workflowDateRange.from}
+                    max={workflowDateRange.to || undefined}
+                    onChange={(event) => setWorkflowDateRange((current) => ({ ...current, from: event.target.value }))}
+                  />
+                </label>
+                <label className="block">
+                  <span className="label-mono">To</span>
+                  <input
+                    type="date"
+                    className="input-surface mt-2 h-10 w-full px-3 text-[12px]"
+                    value={workflowDateRange.to}
+                    min={workflowDateRange.from || undefined}
+                    onChange={(event) => setWorkflowDateRange((current) => ({ ...current, to: event.target.value }))}
+                  />
+                </label>
+              </div>
             </div>
 
-            <div className="mt-3 flex gap-2">
+            <div className="mt-4 flex gap-2">
               <button
                 type="button"
                 className="btn-secondary inline-flex h-10 flex-1 items-center justify-center gap-2 px-3 text-xs"
@@ -1434,14 +1626,14 @@ export default function DynamicReportingPage() {
               </button>
               <button
                 type="button"
-                className="btn-primary inline-flex h-10 flex-1 items-center justify-center gap-2 px-3 text-xs"
+                className="btn-primary inline-flex h-10 flex-[1.2] items-center justify-center gap-2 px-3 text-xs"
                 onClick={applyWorkflowPreset}
               >
                 <Filter size={13} aria-hidden />
                 Apply preset
               </button>
             </div>
-          </div>
+          </aside>
         </div>
       </Card>
 
@@ -1617,43 +1809,84 @@ export default function DynamicReportingPage() {
           ) : null}
 
           {reportMode === 'preset' ? (
-            <Card className="erp-reporting-output-card p-4 md:p-5">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <PresetReportVisualization
+              records={filteredRecords}
+              dataset={dataset}
+              presetId={selectedWorkflowPresetId}
+              presetLabel={selectedWorkflowPreset.label}
+              loading={presetLoading}
+            />
+          ) : null}
+
+          {reportMode === 'preset' ? (
+            <Card id={ORDER_JOURNEY_PANEL_ID} className="erp-reporting-output-card scroll-mt-24 p-4 md:p-5">
+              <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <p className="text-sm font-semibold text-fg">{selectedWorkflowPreset.label} KPIs</p>
+                  <p className="text-sm font-semibold text-fg">Order journey</p>
                   <p className="text-[11px] text-muted">
-                    Reporting totals for the selected preset and timeline.
+                    Search by source order ID or pick from orders in the current preset. You can also look up any order.
                   </p>
                 </div>
-                <span className="rounded-lg border border-divider bg-subtle px-2 py-1 text-[10px] font-semibold text-muted">
-                  {selectedWorkflowPreset.dateField.label}
-                </span>
+                <ReportOrderJourneyPicker
+                  options={journeyOrderOptions}
+                  value={journeyOrderId}
+                  query={journeyQuery}
+                  onQueryChange={setJourneyQuery}
+                  onSelect={(orderId) => {
+                    const option = journeyOrderOptions.find((item) => item.id === orderId);
+                    if (option) setJourneyQuery(option.label);
+                    void loadOrderJourney(orderId, false);
+                  }}
+                  onSubmit={(query) => void submitJourneyQuery(query)}
+                  onClear={clearOrderJourney}
+                  disabled={presetLoading}
+                  loading={journeyLoading}
+                  presetOrderCount={journeyOrderOptions.length}
+                />
               </div>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <KpiTile label={presetPrimaryMetric} value={records.length.toLocaleString()} tone="accent" icon={<Database size={18} />} />
-                <KpiTile label={presetFilteredMetric} value={filteredRecords.length.toLocaleString()} tone="sky" icon={<Filter size={18} />} />
-                <KpiTile label="Orders represented" value={formatMeasureValue('order_count', filteredStats.order_count ?? 0)} tone="amber" icon={<Table2 size={18} />} />
-                <KpiTile label={presetGroupMetric} value={rows.length.toLocaleString()} tone="emerald" icon={<Layers3 size={18} />} />
-                {presetKpiMeasures.map((id, index) => (
-                  <KpiTile
-                    key={id}
-                    label={measureById(id)?.label ?? id}
-                    value={formatMeasureValue(id, totals[id] ?? 0)}
-                    tone={(['rose', 'accent'] as const)[index % 2]}
-                    icon={<Sigma size={18} />}
-                  />
-                ))}
-              </div>
+              {journeyOutsidePreset ? (
+                <p className="mb-3 text-[11px] text-amber">Outside current preset filters.</p>
+              ) : null}
+              {journeyLoading ? (
+                <p className="text-[12px] text-muted">Loading order journey...</p>
+              ) : journeyError ? (
+                <p className="text-[12px] text-rose">{journeyError}</p>
+              ) : orderJourney?.events.length ? (
+                <div className="overflow-hidden rounded-xl border border-divider">
+                  <table className="w-full text-left text-[12px]">
+                    <thead className="bg-subtle text-[10px] uppercase tracking-wide text-muted">
+                      <tr>
+                        <th className="px-3 py-2">Date</th>
+                        <th className="px-3 py-2">Workflow</th>
+                        <th className="px-3 py-2">Stage</th>
+                        <th className="px-3 py-2">Status / work</th>
+                        <th className="px-3 py-2">By</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orderJourney.events.map((event, index) => (
+                        <tr key={`${event.workflow}-${event.stage}-${event.occurred_at}-${index}`} className="border-t border-divider/70">
+                          <td className="px-3 py-2 font-medium tabular-nums text-fg">{event.occurred_date || '-'}</td>
+                          <td className="px-3 py-2 text-muted">{event.workflow}</td>
+                          <td className="px-3 py-2 text-fg">{event.stage}</td>
+                          <td className="px-3 py-2 text-muted">{event.status || '-'}</td>
+                          <td className="px-3 py-2 text-muted">{event.actor || '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <Empty label={journeyOrderId ? 'No journey events found for this order.' : 'Select an order to see its workflow journey.'} />
+              )}
             </Card>
           ) : null}
 
-          {visualization !== 'table' ? (
+          {reportMode === 'custom' && visualization !== 'table' ? (
             <Card className="erp-reporting-output-card">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-semibold text-fg">
-                    {reportMode === 'preset' ? 'Preset visualization' : 'Visualization'}
-                  </p>
+                  <p className="text-sm font-semibold text-fg">Visualization</p>
                   <p className="text-[11px] text-muted">Charts display the first 20 grouped results.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1703,14 +1936,42 @@ export default function DynamicReportingPage() {
                 </thead>
                 <tbody>
                   {pagedItems.map((row) => (
-                    <tr key={row.__key} className="border-b border-divider/70 transition-colors hover:bg-subtle/40">
-                      {dimensions.map((id) => (
-                        <Td key={id} className="max-w-[18rem]">
-                          <span className="block truncate" title={String(row[id] ?? '')}>
-                            {String(row[id] ?? '')}
-                          </span>
-                        </Td>
-                      ))}
+                    <tr
+                      key={row.__key}
+                      className={cn(
+                        'border-b border-divider/70 transition-colors hover:bg-subtle/40',
+                        reportMode === 'preset' && isJourneyTableRowActive(row) && 'bg-rose/[0.06]',
+                      )}
+                    >
+                      {dimensions.map((id) => {
+                        const cellValue = String(row[id] ?? '');
+                        if (reportMode === 'preset' && id === FIXED_DIMENSION_ID && cellValue) {
+                          const isActive = isJourneyTableRowActive(row);
+                          return (
+                            <Td key={id} className="max-w-[18rem]">
+                              <button
+                                type="button"
+                                className={cn(
+                                  'block max-w-full truncate text-left font-medium text-accent underline-offset-2 transition hover:underline',
+                                  isActive && 'underline',
+                                )}
+                                title={`Load journey for ${cellValue}`}
+                                onClick={() => loadJourneyFromTableOrderId(cellValue)}
+                              >
+                                {cellValue}
+                              </button>
+                            </Td>
+                          );
+                        }
+
+                        return (
+                          <Td key={id} className="max-w-[18rem]">
+                            <span className="block truncate" title={cellValue}>
+                              {cellValue}
+                            </span>
+                          </Td>
+                        );
+                      })}
                       {measures.map((id) => (
                         <Td key={id} align="right" className="font-semibold tabular-nums">
                           {formatMeasureValue(id, row[id])}

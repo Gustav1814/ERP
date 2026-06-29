@@ -1,6 +1,6 @@
 import type { Company } from '@/src/data/companies';
 
-export type ReportDatasetId = 'orders' | 'devices' | 'rough_inventory';
+export type ReportDatasetId = 'orders' | 'devices' | 'rough_inventory' | 'workflow_events';
 export type ReportFieldType = 'text' | 'date' | 'number';
 export type ReportFieldKind = 'dimension' | 'measure';
 export type ReportVisualization = 'table' | 'bar' | 'line' | 'pie' | 'kpi';
@@ -58,7 +58,16 @@ export type ReportSourceColumn = {
   datasets: ReportDatasetId[];
 };
 
-const ALL_DATASETS: ReportDatasetId[] = ['orders', 'devices', 'rough_inventory'];
+const ALL_DATASETS: ReportDatasetId[] = ['orders', 'devices', 'rough_inventory', 'workflow_events'];
+const WORKFLOW_DATASETS: ReportDatasetId[] = ['orders', 'workflow_events'];
+const WORKFLOW_TRACK_LABELS: Record<string, string> = {
+  scheduled: 'Dock workflow',
+  serialization: 'Inbound asset processing',
+  itad_serialization: 'ITAD serialization',
+  data_wipe: 'Data wipe',
+  physical_destruction: 'Physical destruction',
+  buyback: 'Buyback',
+};
 
 const textDimension = (
   id: string,
@@ -129,6 +138,13 @@ export const REPORT_DIMENSIONS: ReportDimension[] = [
   textDimension('data_wipe_status', 'Data wipe status', 'Workflow'),
   textDimension('physical_destruction_status', 'Physical destruction status', 'Workflow'),
   textDimension('buyback_status', 'Buyback status', 'Workflow'),
+  textDimension('workflow_track', 'Workflow track', 'Workflow history', ['workflow_events']),
+  textDimension('workflow_track_label', 'Workflow', 'Workflow history', ['workflow_events']),
+  textDimension('workflow_status', 'Workflow status', 'Workflow history', ['workflow_events']),
+  dateDimension('workflow_activity_date', 'Activity date', 'Workflow history', ['workflow_events']),
+  textDimension('workflow_activity_month', 'Activity month', 'Workflow history', ['workflow_events']),
+  textDimension('workflow_actor', 'Worked by', 'Workflow history', ['workflow_events']),
+  textDimension('workflow_actor_email', 'Worker email', 'Workflow history', ['workflow_events']),
 
   dateDimension('start_date', 'Start date', 'Dates'),
   dateDimension('pickup_date', 'Pickup date', 'Dates'),
@@ -168,6 +184,15 @@ export const REPORT_DIMENSIONS: ReportDimension[] = [
   textDimension('marketplace_status', 'Marketplace PK status', 'Detailed device', ['devices']),
   textDimension('asin', 'ASIN', 'Detailed device', ['devices']),
   dateDimension('pk_date', 'Marketplace PK date', 'Detailed device', ['devices']),
+  textDimension('marketplace_workflow_stage', 'Marketplace workflow stage', 'Marketplace', ['devices']),
+  dateDimension('marketplace_activity_date', 'Marketplace activity date', 'Marketplace', ['devices']),
+  textDimension('marketplace_activity_month', 'Marketplace activity month', 'Marketplace', ['devices']),
+  textDimension('marketplace_actor', 'Marketplace worker', 'Marketplace', ['devices']),
+  textDimension('marketplace_listing_status', 'Marketplace listing status', 'Marketplace', ['devices']),
+  textDimension('marketplace_listed_type', 'Marketplace listed type', 'Marketplace', ['devices']),
+  dateDimension('marketplace_processed_date', 'Marketplace processed date', 'Marketplace', ['devices']),
+  dateDimension('marketplace_listed_date', 'Marketplace listed date', 'Marketplace', ['devices']),
+  dateDimension('returned_date', 'Returned date', 'Marketplace', ['devices']),
 
   textDimension('rough_device_type', 'Rough inventory type', 'Rough inventory', ['rough_inventory']),
   textDimension('rough_count_text', 'Rough count entry', 'Rough inventory', ['rough_inventory']),
@@ -214,6 +239,14 @@ export const REPORT_MEASURES: ReportMeasure[] = [
     label: 'Source rows',
     category: 'Counts',
     datasets: ALL_DATASETS,
+    format: 'count',
+    calculate: (records) => records.length,
+  },
+  {
+    id: 'workflow_event_count',
+    label: 'Workflow events',
+    category: 'Counts',
+    datasets: ['workflow_events'],
     format: 'count',
     calculate: (records) => records.length,
   },
@@ -297,7 +330,7 @@ export const REPORT_MEASURES: ReportMeasure[] = [
     id: 'estimate_value_sum',
     label: 'Estimated value',
     category: 'Financial',
-    datasets: ALL_DATASETS,
+    datasets: WORKFLOW_DATASETS,
     format: 'currency',
     calculate: (records) => sumDistinctOrders(records, 'estimate_value'),
   },
@@ -305,7 +338,7 @@ export const REPORT_MEASURES: ReportMeasure[] = [
     id: 'estimate_value_average',
     label: 'Average estimated value',
     category: 'Financial',
-    datasets: ALL_DATASETS,
+    datasets: WORKFLOW_DATASETS,
     format: 'currency',
     calculate: (records) => averageDistinctOrders(records, 'estimate_value'),
   },
@@ -313,7 +346,7 @@ export const REPORT_MEASURES: ReportMeasure[] = [
     id: 'pickup_cost_sum',
     label: 'Pickup cost',
     category: 'Financial',
-    datasets: ALL_DATASETS,
+    datasets: WORKFLOW_DATASETS,
     format: 'currency',
     calculate: (records) => sumDistinctOrders(records, 'pickup_cost'),
   },
@@ -451,6 +484,41 @@ function datePrefix(value: unknown): string {
 function monthPrefix(value: unknown): string {
   const normalized = datePrefix(value);
   return normalized ? normalized.slice(0, 7) : '';
+}
+
+function marketplaceListingStatus(value: unknown): string {
+  const normalized = cleanText(value).toLowerCase();
+  if (normalized === 'sold') return 'Sold';
+  if (normalized === 'active listing' || normalized === 'listing active') return 'Active Listing';
+  if (normalized === 'pending listing') return 'Pending Listing';
+  return cleanText(value);
+}
+
+function marketplacePkStatusIsListed(value: unknown): boolean {
+  return ['fba listing created', 'fbm listing created', 'other markets - listed'].includes(cleanText(value).toLowerCase());
+}
+
+function truthyFlag(value: unknown): boolean {
+  return value === true || value === 1 || value === '1';
+}
+
+function marketplaceStage(summary: Record<string, unknown>): string {
+  const listingStatus = marketplaceListingStatus(summary.marketplace_listing_status);
+  if (truthyFlag(summary.returned)) return 'Returns';
+  if (listingStatus === 'Sold') return 'Sold';
+  if (cleanText(summary.marketplace_processed_at) && listingStatus === 'Active Listing') return 'Listed';
+  if (cleanText(summary.marketplace_processed_at)) return 'Processed';
+  if (cleanText(summary.marketplace_pushed_at) && !marketplacePkStatusIsListed(summary.pk_status)) return 'Pending Processing';
+  return '';
+}
+
+function marketplaceActivity(summary: Record<string, unknown>, stage: string): { at: string; actor: string } {
+  if (stage === 'Returns') return { at: cleanText(summary.returned_date), actor: '' };
+  if (stage === 'Sold') return { at: cleanText(summary.marketplace_listed_at), actor: cleanText(summary.marketplace_processed_by) };
+  if (stage === 'Listed') return { at: cleanText(summary.marketplace_listed_at), actor: cleanText(summary.marketplace_processed_by) };
+  if (stage === 'Processed') return { at: cleanText(summary.marketplace_processed_at), actor: cleanText(summary.marketplace_processed_by) };
+  if (stage === 'Pending Processing') return { at: cleanText(summary.marketplace_pushed_at), actor: cleanText(summary.marketplace_pushed_by) };
+  return { at: '', actor: '' };
 }
 
 function arrayText(value: unknown): string {
@@ -597,6 +665,24 @@ function baseOrderRecord(company: Company, order: Record<string, unknown>, datas
   };
 }
 
+function workflowActivityRecord(activity: Record<string, unknown>, track: string): Record<string, unknown> {
+  const updatedBy = (activity.updated_by && typeof activity.updated_by === 'object'
+    ? activity.updated_by
+    : {}) as Record<string, unknown>;
+  const activityAt = cleanText(activity.updated_at);
+
+  return {
+    workflow_track: track,
+    workflow_track_label: WORKFLOW_TRACK_LABELS[track] ?? statusLabel(track),
+    workflow_status: statusLabel(activity.status),
+    workflow_activity_at: activityAt,
+    workflow_activity_date: datePrefix(activityAt),
+    workflow_activity_month: monthPrefix(activityAt),
+    workflow_actor: cleanText(updatedBy.name ?? updatedBy.email),
+    workflow_actor_email: cleanText(updatedBy.email),
+  };
+}
+
 export function buildReportRecords(companies: Company[], dataset: ReportDatasetId): ReportRecord[] {
   const records: ReportRecord[] = [];
 
@@ -615,6 +701,24 @@ export function buildReportRecords(companies: Company[], dataset: ReportDatasetI
       const inventory = (payload.inventory_detail && typeof payload.inventory_detail === 'object'
         ? payload.inventory_detail
         : {}) as Record<string, unknown>;
+
+      if (dataset === 'workflow_events') {
+        const activity = (payload.current_status_activity && typeof payload.current_status_activity === 'object'
+          ? payload.current_status_activity
+          : {}) as Record<string, unknown>;
+        for (const [track, rawActivity] of Object.entries(activity)) {
+          if (!rawActivity || typeof rawActivity !== 'object') continue;
+          const event = workflowActivityRecord(rawActivity as Record<string, unknown>, track);
+          if (!cleanText(event.workflow_status) && !cleanText(event.workflow_activity_at)) continue;
+          records.push({
+            ...base,
+            ...event,
+            __device_count: 0,
+            __rough_quantity: 0,
+          });
+        }
+        continue;
+      }
 
       if (dataset === 'rough_inventory') {
         const rough = (inventory.rough_summary && typeof inventory.rough_summary === 'object'
@@ -644,6 +748,8 @@ export function buildReportRecords(companies: Company[], dataset: ReportDatasetI
         if (!rawDevice || typeof rawDevice !== 'object') continue;
         const device = rawDevice as Record<string, unknown>;
         const summary = (device.summary && typeof device.summary === 'object' ? device.summary : {}) as Record<string, unknown>;
+        const stage = marketplaceStage(summary);
+        const marketplace = marketplaceActivity(summary, stage);
         records.push({
           ...base,
           __device_count: 1,
@@ -676,6 +782,19 @@ export function buildReportRecords(companies: Company[], dataset: ReportDatasetI
           pk_date: datePrefix(summary.pk_date),
           asin: cleanText(summary.asin),
           pk_team_notes: cleanText(summary.pk_team_notes),
+          marketplace_workflow_stage: stage,
+          marketplace_activity_at: marketplace.at,
+          marketplace_activity_date: datePrefix(marketplace.at),
+          marketplace_activity_month: monthPrefix(marketplace.at),
+          marketplace_actor: marketplace.actor,
+          marketplace_listing_status: marketplaceListingStatus(summary.marketplace_listing_status),
+          marketplace_listed_type: cleanText(summary.marketplace_listed_type),
+          marketplace_processed_at: cleanText(summary.marketplace_processed_at),
+          marketplace_processed_by: cleanText(summary.marketplace_processed_by),
+          marketplace_processed_date: datePrefix(summary.marketplace_processed_at),
+          marketplace_listed_at: cleanText(summary.marketplace_listed_at),
+          marketplace_listed_date: datePrefix(summary.marketplace_listed_at),
+          returned_date: datePrefix(summary.returned_date),
         });
       }
     }
@@ -895,6 +1014,12 @@ export const REPORT_SOURCE_COLUMNS: ReportSourceColumn[] = [
   sourceColumn('data_wipe_status', 'Data wipe status'),
   sourceColumn('physical_destruction_status', 'Physical destruction status'),
   sourceColumn('buyback_status', 'Buyback status'),
+  sourceColumn('workflow_track_label', 'Workflow', ['workflow_events']),
+  sourceColumn('workflow_status', 'Workflow status', ['workflow_events']),
+  sourceColumn('workflow_activity_at', 'Workflow activity timestamp', ['workflow_events']),
+  sourceColumn('workflow_activity_date', 'Workflow activity date', ['workflow_events']),
+  sourceColumn('workflow_actor', 'Worked by', ['workflow_events']),
+  sourceColumn('workflow_actor_email', 'Worker email', ['workflow_events']),
   sourceColumn('qualify_status', 'Qualification'),
   sourceColumn('source_system', 'Source system'),
   sourceColumn('pickup_cost_status', 'Pickup cost status'),
@@ -952,6 +1077,16 @@ export const REPORT_SOURCE_COLUMNS: ReportSourceColumn[] = [
   sourceColumn('pk_date', 'Marketplace PK date', ['devices']),
   sourceColumn('asin', 'ASIN', ['devices']),
   sourceColumn('pk_team_notes', 'Marketplace team notes', ['devices']),
+  sourceColumn('marketplace_workflow_stage', 'Marketplace workflow stage', ['devices']),
+  sourceColumn('marketplace_activity_at', 'Marketplace activity timestamp', ['devices']),
+  sourceColumn('marketplace_activity_date', 'Marketplace activity date', ['devices']),
+  sourceColumn('marketplace_actor', 'Marketplace worker', ['devices']),
+  sourceColumn('marketplace_listing_status', 'Marketplace listing status', ['devices']),
+  sourceColumn('marketplace_listed_type', 'Marketplace listed type', ['devices']),
+  sourceColumn('marketplace_processed_at', 'Marketplace processed timestamp', ['devices']),
+  sourceColumn('marketplace_processed_by', 'Marketplace processed by', ['devices']),
+  sourceColumn('marketplace_listed_at', 'Marketplace listed timestamp', ['devices']),
+  sourceColumn('returned_date', 'Returned date', ['devices']),
 
   sourceColumn('rough_device_type', 'Rough inventory type', ['rough_inventory']),
   sourceColumn('rough_count_text', 'Rough count entry', ['rough_inventory']),

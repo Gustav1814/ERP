@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\Crm\MarketplaceProcessedRowsController;
 use App\Http\Controllers\Api\Crm\MarketplaceReturnsRowsController;
 use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
+use App\Http\Controllers\Api\Crm\PrebuiltReportController;
 use App\Http\Controllers\Api\Crm\PickupByOptionController;
 use App\Http\Controllers\Api\Crm\ReturnsTrackingController;
 use App\Http\Controllers\Api\Crm\ServiceCatalogController;
@@ -149,6 +150,10 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     });
     Route::middleware('permission:companies.view|reporting.view|reporting.edit,sanctum')->group(function () {
         Route::get('/companies', [CompanyLookupController::class, 'index']);
+        Route::get('/reports/prebuilt', [PrebuiltReportController::class, 'index']);
+        Route::get('/reports/erp-document', [PrebuiltReportController::class, 'document']);
+        Route::get('/reports/orders/resolve', [PrebuiltReportController::class, 'resolveOrder']);
+        Route::get('/reports/orders/{order}/journey', [PrebuiltReportController::class, 'orderJourney'])->whereNumber('order');
     });
     Route::middleware('permission:companies.edit|orders.detail.pickup.edit|orders.detail.contact.edit,sanctum')->group(function () {
         Route::patch('/companies/{company}', [CompanyLookupController::class, 'update']);
