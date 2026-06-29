@@ -64,6 +64,7 @@ final class ErpOrderDetailEditPermissions
             'pickup_inbound_source',
             'pickup_inbound_count',
             'pickup_total_weight_lbs',
+            'message',
         ],
     ];
 

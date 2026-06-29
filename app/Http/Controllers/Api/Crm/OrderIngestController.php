@@ -15,10 +15,10 @@ use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Crm\OrderSectionActivityLogger;
 use App\Services\Crm\CompanyAccountManagerSyncService;
-use App\Services\Crm\CrmLeadInformationService;
 use App\Services\Crm\CrmOrderIngestService;
 use App\Services\Crm\ErpOrderStatusService;
 use App\Services\Crm\OrderCertificateService;
+use App\Services\Crm\OrderLeadImageService;
 use App\Services\Crm\OrderPickupPhotoService;
 use App\Services\Crm\OrderRelationalPayloadService;
 use App\Services\Crm\OrderSummaryPhotoService;
@@ -64,6 +64,7 @@ class OrderIngestController extends Controller
         private readonly CrmOrderIngestService $ingestService,
         private readonly OrderCertificateService $certificateService,
         private readonly OrderPickupPhotoService $pickupPhotoService,
+        private readonly OrderLeadImageService $leadImageService,
         private readonly OrderSummaryPhotoService $summaryPhotoService,
         private readonly CompanyAccountManagerSyncService $accountManagerSync,
         private readonly ErpOrderStatusService $orderStatusService,
@@ -90,11 +91,14 @@ class OrderIngestController extends Controller
         ]);
     }
 
-    public function leadInformation(ErpOrder $order, CrmLeadInformationService $leadInformationService)
+    public function leadInformation(ErpOrder $order)
     {
         return response()->json([
             'status' => 'ok',
-            'data' => $leadInformationService->fetchBySourceOrderId((string) ($order->source_order_id ?? '')),
+            'data' => [
+                'found' => true,
+                'lead_message' => trim((string) ($order->message ?? '')),
+            ],
         ]);
     }
 
@@ -819,6 +823,7 @@ class OrderIngestController extends Controller
                 'pickup_total_weight_lbs' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
                 'summary' => ['nullable', 'string'],
                 'notes' => ['nullable', 'string'],
+                'message' => ['nullable', 'string'],
                 'services' => ['nullable', 'array'],
                 'services.*' => ['string'],
                 'serialization_services' => ['nullable', 'array'],
@@ -1119,6 +1124,9 @@ class OrderIngestController extends Controller
             $summary = (string) ($data['summary'] ?? '');
             $notes = (string) ($data['notes'] ?? '');
             $combinedMessage = trim($summary.($summary !== '' && $notes !== '' ? "\n\n" : '').$notes);
+            $nextMessage = array_key_exists('message', $data)
+                ? (string) ($data['message'] ?? '')
+                : ($combinedMessage !== '' ? $combinedMessage : (string) ($order->message ?? ''));
             $currentPayload = (array) ($order->crm_payload_json ?? []);
             $existingManual = (array) ($currentPayload['manual'] ?? []);
             $existingInventoryDetail = (array) ($currentPayload['inventory_detail'] ?? []);
@@ -1531,7 +1539,7 @@ class OrderIngestController extends Controller
                         ? (float) $data['pickup_total_weight_lbs']
                         : null)
                     : $order->pickup_total_weight_lbs,
-                'message' => $combinedMessage !== '' ? $combinedMessage : $order->message,
+                'message' => $nextMessage,
                 'crm_payload_json' => $nextPayload,
             ]);
 
@@ -2278,6 +2286,276 @@ class OrderIngestController extends Controller
         }
 
         return 'Pickup photo file is missing.';
+    }
+
+    public function uploadLeadImages(Request $request, ErpOrder $order)
+    {
+        $files = $this->leadImageService->collectUploadedFiles($request);
+
+        $validator = Validator::make(
+            ['lead_images' => $files],
+            [
+                'lead_images' => ['required', 'array', 'min:1'],
+                'lead_images.*' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif,heic,heif', 'max:20480'],
+            ],
+            [
+                'lead_images.required' => 'No image files were received.',
+                'lead_images.min' => 'Upload at least one image.',
+                'lead_images.*.mimes' => 'Lead images must be images (JPEG, PNG, WebP, GIF, HEIC).',
+                'lead_images.*.max' => 'Each image must be 20 MB or smaller.',
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $validatedFiles = $validator->validated()['lead_images'];
+        $newRows = $this->leadImageService->storeUploadedFiles($order, $validatedFiles);
+        $result = $this->leadImageService->persistNewImageRows($order, $newRows);
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
+        ], 201);
+    }
+
+    public function presignLeadImageUploads(Request $request, ErpOrder $order)
+    {
+        if (! $this->leadImageService->supportsDirectUpload()) {
+            return response()->json([
+                'status' => 'error',
+                'code' => 'direct_upload_unavailable',
+                'message' => 'Photo storage is not configured for direct S3 upload.',
+            ], 409);
+        }
+
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'files' => ['required', 'array', 'min:1', 'max:25'],
+                'files.*.name' => ['required', 'string', 'max:255'],
+                'files.*.size' => ['required', 'integer', 'min:1', 'max:20971520'],
+            ],
+            [
+                'files.max' => 'Upload at most 25 images per request.',
+                'files.*.size.max' => 'Each image must be 20 MB or smaller.',
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $filesMeta = $validator->validated()['files'];
+        $allowed = '/\.(jpe?g|png|webp|gif|heic|heif)$/i';
+        foreach ($filesMeta as $row) {
+            $name = (string) ($row['name'] ?? '');
+            if ($name === '' || ! preg_match($allowed, $name)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Lead image filenames must end with .jpg, .jpeg, .png, .webp, .gif, .heic, or .heif.',
+                ], 422);
+            }
+        }
+
+        try {
+            $uploads = $this->leadImageService->presignImageUploads($order, $filesMeta);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to create upload URLs.',
+            ], 500);
+        }
+
+        if ($uploads === []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'No upload URLs were generated.',
+            ], 422);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => ['uploads' => $uploads],
+        ]);
+    }
+
+    public function registerLeadImages(Request $request, ErpOrder $order)
+    {
+        $validator = Validator::make(
+            $request->all(),
+            [
+                'rows' => ['required', 'array', 'min:1', 'max:25'],
+                'rows.*.path' => ['required', 'string', 'max:512'],
+                'rows.*.name' => ['required', 'string', 'max:255'],
+            ],
+        );
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $rowsIn = $validator->validated()['rows'];
+        $prefix = 'orders/'.$order->id.'/';
+
+        $newRows = [];
+        foreach ($rowsIn as $row) {
+            $path = $this->certificateService->normalizeCertificateObjectPath((string) $row['path']);
+            if ($path === '' || ! str_starts_with($path, $prefix)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Invalid lead image path for this order.',
+                ], 422);
+            }
+
+            if (! str_contains($path, '-lead-')) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Invalid lead image object key.',
+                ], 422);
+            }
+
+            if (! $this->leadImageService->imageExists($path)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Upload did not arrive in storage yet (check S3 CORS or retry).',
+                ], 422);
+            }
+
+            $newRows[] = [
+                'name' => (string) $row['name'],
+                'path' => $path,
+                'url' => null,
+            ];
+        }
+
+        $result = $this->leadImageService->persistNewImageRows($order, $newRows);
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
+        ], 201);
+    }
+
+    public function deleteLeadImage(Request $request, ErpOrder $order, int $imageIndex)
+    {
+        try {
+            $result = $this->leadImageService->removeImageAtIndex($order, $imageIndex);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 404);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to remove lead image.',
+            ], 500);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => $result['merged'],
+            'order' => $this->orderForResponse($result['order']->fresh() ?? $result['order']),
+        ]);
+    }
+
+    public function leadImageLink(Request $request, ErpOrder $order, int $imageIndex)
+    {
+        $resolved = $this->resolveLeadImageRow($order, $imageIndex);
+        if ($resolved === null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $this->leadImageMissingMessage($order, $imageIndex),
+            ], 404);
+        }
+
+        $download = (string) $request->query('download', '') === '1';
+
+        if (($resolved['external_url'] ?? null) !== null) {
+            return response()->json([
+                'status' => 'ok',
+                'data' => [
+                    'url' => (string) $resolved['external_url'],
+                ],
+            ]);
+        }
+
+        ['image' => $image, 'path' => $path] = $resolved;
+        $displayName = trim((string) ($image['name'] ?? 'photo.jpg'));
+
+        try {
+            $url = $this->leadImageService->accessibleImageUrl($path, $displayName, $download);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to generate file link.',
+            ], 500);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => [
+                'url' => $url,
+            ],
+        ]);
+    }
+
+    /**
+     * @return array{image: array<string, mixed>, path: string, external_url?: string}|null
+     */
+    private function resolveLeadImageRow(ErpOrder $order, int $imageIndex): ?array
+    {
+        $images = $this->leadImageService->normalizeImages((array) ($order->lead_images_json ?? []));
+
+        if (! array_key_exists($imageIndex, $images)) {
+            return null;
+        }
+
+        $image = (array) $images[$imageIndex];
+        $path = trim((string) ($image['path'] ?? ''));
+        if ($path !== '' && $this->leadImageService->imageExists($path)) {
+            return ['image' => $image, 'path' => $path];
+        }
+
+        $externalUrl = trim((string) ($image['url'] ?? ''));
+        if ($externalUrl !== '') {
+            return ['image' => $image, 'path' => '', 'external_url' => $externalUrl];
+        }
+
+        return null;
+    }
+
+    private function leadImageMissingMessage(ErpOrder $order, int $imageIndex): string
+    {
+        $images = $this->leadImageService->normalizeImages((array) ($order->lead_images_json ?? []));
+
+        if (! array_key_exists($imageIndex, $images)) {
+            return 'Lead image not found.';
+        }
+
+        return 'Lead image file is missing.';
     }
 
     public function uploadSummaryRowPhotos(Request $request, ErpOrder $order)

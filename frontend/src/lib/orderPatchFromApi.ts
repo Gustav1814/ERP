@@ -19,6 +19,8 @@ export type OrderSavedPatch = {
   pickup_notes?: string | null;
   pickup_signature?: string | null;
   marketplace_pushed_at?: string | null;
+  message?: string | null;
+  lead_images_json?: unknown[] | null;
 };
 
 export function orderPatchFromApiData(data: unknown): OrderSavedPatch {
@@ -103,6 +105,18 @@ export function orderPatchFromApiData(data: unknown): OrderSavedPatch {
     const pushed = o.marketplace_pushed_at;
     patch.marketplace_pushed_at =
       pushed === null || pushed === undefined || pushed === '' ? null : String(pushed);
+  }
+  if ('message' in o) {
+    const message = o.message;
+    patch.message = message === null || message === undefined ? null : String(message);
+  }
+  if ('lead_images_json' in o) {
+    const images = o.lead_images_json;
+    if (images === null || images === undefined) {
+      patch.lead_images_json = null;
+    } else if (Array.isArray(images)) {
+      patch.lead_images_json = images;
+    }
   }
 
   return patch;

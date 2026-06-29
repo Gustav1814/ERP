@@ -57,6 +57,7 @@ export type ErpOrder = {
   pickup_total_weight_lbs?: number | null;
   /** ERP-only pickup photos (S3); not from CRM. */
   pickup_photos_json?: Array<Record<string, unknown>> | null;
+  lead_images_json?: Array<Record<string, unknown>> | null;
   /** Free-text pickup notes (ERP field). */
   pickup_notes?: string | null;
   /** Customer signature PNG data URL (ERP field). */

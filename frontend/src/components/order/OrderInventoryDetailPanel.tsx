@@ -6349,7 +6349,19 @@ export function OrderInventoryDetailPanel({
       </div>
       ) : null}
 
-      {sectionAccess.view('pickup') ? <LeadInformationSection orderId={order.id} /> : null}
+      {sectionAccess.view('pickup') ? (
+        <LeadInformationSection
+          orderId={order.id}
+          message={order.message}
+          images={(order as ErpOrder & { lead_images_json?: unknown[] }).lead_images_json}
+          canEdit={sectionAccess.edit('pickup')}
+          onSaved={(patch, apiData) => {
+            if (onInventoryDetailSaved && Object.keys(patch).length > 0) {
+              onInventoryDetailSaved(order.id, patch, apiData);
+            }
+          }}
+        />
+      ) : null}
 
       {pickupNotesModalOpen && pickupNotesText ? (
         <ModalFrame onBackdropClick={() => setPickupNotesModalOpen(false)} panelClassName="max-w-lg p-0">

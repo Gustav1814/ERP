@@ -18,6 +18,7 @@ class OrderRelationalPayloadService
 
         $order->setAttribute('crm_payload_json', self::payloadForOrder($order));
         $order->setAttribute('pickup_photos_json', self::orderMedia($order, 'pickup_photo'));
+        $order->setAttribute('lead_images_json', self::orderMedia($order, 'lead_image'));
         $order->setAttribute('attachments_json', self::orderMedia($order, 'attachment'));
 
         $currentStatuses = self::currentStatuses($order);

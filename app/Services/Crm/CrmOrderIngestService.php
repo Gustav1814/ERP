@@ -18,6 +18,7 @@ class CrmOrderIngestService
     public function __construct(
         private readonly ErpOrderStatusService $orderStatusService,
         private readonly NotificationSlaScanner $notificationScanner,
+        private readonly OrderLeadImageService $leadImageService,
     ) {
     }
 
@@ -87,6 +88,17 @@ class CrmOrderIngestService
             );
 
             $wasNewOrder = $order->wasRecentlyCreated;
+
+            $galleryImages = data_get($payload, 'order.gallery_images', []);
+            $existingLeadImages = $wasNewOrder
+                ? []
+                : array_values((array) ($order->lead_images_json ?? []));
+            if (is_array($galleryImages) && $galleryImages !== [] && ($wasNewOrder || $existingLeadImages === [])) {
+                $importedLeadImages = $this->leadImageService->importGalleryImages($order, $galleryImages);
+                if ($importedLeadImages !== []) {
+                    $order->setAttribute('lead_images_json', $importedLeadImages);
+                }
+            }
 
             $order->setAttribute('statuses', $ingestStatuses);
             $order->setAttribute('current_statuses', $ingestCurrentStatuses);

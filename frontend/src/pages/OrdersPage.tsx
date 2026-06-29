@@ -165,6 +165,7 @@ function buildOrderRow(order: any, company: any): OrderRow {
     updated_at: order?.updated_at != null ? String(order.updated_at) : undefined,
     services: serviceLabels,
     attachments: order?.attachments_json ?? [],
+    lead_images_json: Array.isArray(order?.lead_images_json) ? order.lead_images_json : [],
     detail_rows: order?.detail_rows ?? [],
   };
 }
@@ -188,6 +189,10 @@ function applyOrderSavedPatch(order: OrderRow, orderId: number, patch: OrderSave
     ...(patch.pickup_photos_json !== undefined && {
       pickup_photos_json: (patch.pickup_photos_json ?? []) as OrderRow['pickup_photos_json'],
     }),
+    ...(patch.lead_images_json !== undefined && {
+      lead_images_json: (patch.lead_images_json ?? []) as OrderRow['lead_images_json'],
+    }),
+    ...(patch.message !== undefined && { message: patch.message ?? '' }),
     ...(patch.crm_payload_json !== undefined && {
       crm_payload_json: patch.crm_payload_json,
       services: stripEquipmentOnlyServiceLabel(

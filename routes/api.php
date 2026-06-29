@@ -173,6 +173,8 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/orders/{order}/certificates/{certificateIndex}/link', [OrderIngestController::class, 'certificateLink']);
         Route::get('/orders/{order}/certificates/{certificateIndex}', [OrderIngestController::class, 'certificate']);
         Route::get('/orders/{order}/pickup-photos/{photoIndex}/link', [OrderIngestController::class, 'pickupPhotoLink']);
+        Route::get('/orders/{order}/lead-images/{imageIndex}/link', [OrderIngestController::class, 'leadImageLink'])
+            ->whereNumber('imageIndex');
         Route::get('/orders/{order}/summary-row-photos/{photoIndex}/link', [OrderIngestController::class, 'summaryRowPhotoLink'])
             ->whereNumber('photoIndex');
     });
@@ -192,6 +194,13 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::post('/orders/{order}/certificates/presign', [OrderIngestController::class, 'presignCertificateUploads']);
         Route::post('/orders/{order}/certificates/register', [OrderIngestController::class, 'registerCertificates']);
         Route::post('/orders/{order}/certificates', [OrderIngestController::class, 'uploadCertificates']);
+    });
+    Route::middleware('permission:orders.edit|orders.detail.pickup.edit,sanctum')->group(function () {
+        Route::post('/orders/{order}/lead-images/presign', [OrderIngestController::class, 'presignLeadImageUploads']);
+        Route::post('/orders/{order}/lead-images/register', [OrderIngestController::class, 'registerLeadImages']);
+        Route::post('/orders/{order}/lead-images', [OrderIngestController::class, 'uploadLeadImages']);
+        Route::delete('/orders/{order}/lead-images/{imageIndex}', [OrderIngestController::class, 'deleteLeadImage'])
+            ->whereNumber('imageIndex');
     });
     Route::middleware('permission:orders.edit|orders.upload_pickup_photos,sanctum')->group(function () {
         Route::post('/orders/{order}/pickup-photos/presign', [OrderIngestController::class, 'presignPickupPhotoUploads']);

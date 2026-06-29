@@ -24,15 +24,16 @@ class OrderRelationalSyncService
         }
 
         $payload = (array) (self::rawJsonAttribute($order, 'crm_payload_json') ?? ($order->crm_payload_json ?? []));
-        $pickupPhotos = (array) (self::rawJsonAttribute($order, 'pickup_photos_json') ?? ($order->pickup_photos_json ?? []));
-        $attachments = (array) (self::rawJsonAttribute($order, 'attachments_json') ?? ($order->attachments_json ?? []));
+        $pickupPhotos = (array) self::mediaAttribute($order, 'pickup_photos_json');
+        $leadImages = (array) self::mediaAttribute($order, 'lead_images_json');
+        $attachments = (array) self::mediaAttribute($order, 'attachments_json');
         $manual = (array) ($payload['manual'] ?? []);
         $inventory = (array) ($payload['inventory_detail'] ?? []);
         $currentStatuses = self::currentStatusesForSync($order, $payload);
         $classificationByType = self::classificationByType();
         $now = now();
 
-        DB::transaction(function () use ($order, $payload, $manual, $inventory, $currentStatuses, $classificationByType, $pickupPhotos, $attachments, $now): void {
+        DB::transaction(function () use ($order, $payload, $manual, $inventory, $currentStatuses, $classificationByType, $pickupPhotos, $leadImages, $attachments, $now): void {
             $preservedSummaryRowFields = self::capturePreservedSummaryRowFields((int) $order->id);
 
             self::deleteForOrder($order);
@@ -87,6 +88,7 @@ class OrderRelationalSyncService
             self::insertRoughSummaryLines($order, (array) data_get($inventory, 'rough_summary.lines', []), $classificationByType, $now);
             self::insertCertificates($order, (array) ($inventory['certificates'] ?? []), $now);
             self::insertOrderMedia($order, 'pickup_photo', $pickupPhotos, $now);
+            self::insertOrderMedia($order, 'lead_image', $leadImages, $now);
             self::insertOrderMedia($order, 'attachment', $attachments, $now);
             self::insertStatusTracks($order, $payload, $currentStatuses, $now);
         });
@@ -661,6 +663,29 @@ class OrderRelationalSyncService
         }
 
         return null;
+    }
+
+    /**
+     * Read media from virtual attributes or normalized `erp_order_media` rows.
+     *
+     * @return array<int, mixed>
+     */
+    private static function mediaAttribute(ErpOrder $order, string $key): array
+    {
+        if ($order->hasVirtualRelationalAttribute($key)) {
+            $virtual = $order->getAttribute($key);
+
+            return is_array($virtual) ? $virtual : [];
+        }
+
+        $fromRaw = self::rawJsonAttribute($order, $key);
+        if (is_array($fromRaw)) {
+            return $fromRaw;
+        }
+
+        $fromAccessor = $order->getAttribute($key);
+
+        return is_array($fromAccessor) ? $fromAccessor : [];
     }
 
     /**

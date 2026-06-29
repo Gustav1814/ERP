@@ -65,6 +65,7 @@ export function hydrateCompany(company: any): Company {
           ? Number(order.pickup_total_weight_lbs)
           : null,
       pickup_photos_json: Array.isArray(order?.pickup_photos_json) ? order.pickup_photos_json : [],
+      lead_images_json: Array.isArray(order?.lead_images_json) ? order.lead_images_json : [],
       pickup_notes:
         order?.pickup_notes != null && String(order.pickup_notes).trim() !== ''
           ? String(order.pickup_notes).trim()

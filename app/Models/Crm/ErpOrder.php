@@ -21,6 +21,7 @@ class ErpOrder extends Model
     private const VIRTUAL_RELATIONAL_ATTRIBUTES = [
         'attachments_json',
         'pickup_photos_json',
+        'lead_images_json',
         'crm_payload_json',
         'statuses',
         'current_statuses',
@@ -37,6 +38,7 @@ class ErpOrder extends Model
         'pickup_inbound_count',
         'pickup_total_weight_lbs',
         'pickup_photos_json',
+        'lead_images_json',
         'pickup_notes',
         'pickup_signature',
         'source_system',
@@ -138,6 +140,7 @@ class ErpOrder extends Model
         return match ($key) {
             'crm_payload_json' => OrderRelationalPayloadService::payloadForOrder($this),
             'pickup_photos_json' => $this->orderMediaRows('pickup_photo'),
+            'lead_images_json' => $this->orderMediaRows('lead_image'),
             'attachments_json' => $this->orderMediaRows('attachment'),
             'current_statuses' => $this->currentStatusRows(),
             'statuses' => array_values(array_filter(array_unique($this->currentStatusRows()))),
