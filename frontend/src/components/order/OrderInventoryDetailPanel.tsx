@@ -53,6 +53,7 @@ import {
   duplicateSerialNumbersInSummaries,
   formatSerialConflict,
   isSerializationTableSaveMessage,
+  parseSerialConflictsFromSaveMessage,
   serialNumberDuplicateKey,
 } from '@/src/lib/summaryTableValidation';
 import {
@@ -127,6 +128,7 @@ import {
   todayIsoLocal,
 } from '@/src/lib/erpOrderDates';
 import { PickupPhotosInteractiveStrip } from '@/src/components/order/PickupPhotosInteractiveStrip';
+import { LeadInformationSection } from '@/src/components/order/LeadInformationSection';
 import { SummaryRowPicturesModal } from '@/src/components/order/SummaryRowPicturesModal';
 import { normalizeManualServices, stripEquipmentOnlyServiceLabel } from '@/src/lib/crmManualServices';
 import {
@@ -937,12 +939,6 @@ function duplicateSummaryIdentifierError(
   const dupOrderIds = duplicateOrderIdsInSummaries(entries);
   if (dupOrderIds.length > 0) {
     return `Duplicate Order ID(s), each line must be unique: ${dupOrderIds.join(', ')}`;
-  }
-  const dupSerials = duplicateSerialNumbersInSummaries(entries);
-  if (dupSerials.length > 0) {
-    return `Duplicate serial number(s), each line must be unique: ${dupSerials
-      .map((row) => formatSerialConflict(row.serial, row.orderId))
-      .join(', ')}`;
   }
   return null;
 }
@@ -3730,6 +3726,72 @@ export function OrderInventoryDetailPanel({
     );
   }, [summaryTableSaveError, deviceEntries]);
 
+  const serializationTableSaveErrorContent = useMemo(() => {
+    if (!summaryTableSaveError) return null;
+    const lower = summaryTableSaveError.toLowerCase();
+
+    if (lower.includes('duplicate serial') || lower.includes('already exists on another row')) {
+      const fromTable = lower.includes('duplicate serial')
+        ? duplicateSerialNumbersInSummaries(deviceEntries)
+        : [];
+      const conflicts =
+        fromTable.length > 0 ? fromTable : parseSerialConflictsFromSaveMessage(summaryTableSaveError);
+      const intro = lower.includes('already exists on another row')
+        ? 'This serial number is already used on another order row. Update or remove the duplicate and try again.'
+        : 'Each row must have a unique serial number. Resolve the duplicates below and try again.';
+
+      return (
+        <>
+          <p>{intro}</p>
+          {conflicts.length > 0 ? (
+            <ul className="mt-2.5 flex flex-col gap-1.5" role="list">
+              {conflicts.map((row) => (
+                <li key={`${serialNumberDuplicateKey(row.serial)}::${row.orderId}`}>
+                  <code className="erp-serialization-error-chip">
+                    {formatSerialConflict(row.serial, row.orderId)}
+                  </code>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1.5">{summaryTableSaveError}</p>
+          )}
+        </>
+      );
+    }
+
+    if (lower.includes('duplicate order id')) {
+      const colonIdx = summaryTableSaveError.indexOf(':');
+      const orderIds =
+        colonIdx >= 0
+          ? summaryTableSaveError
+              .slice(colonIdx + 1)
+              .split(',')
+              .map((id) => id.trim())
+              .filter(Boolean)
+          : [];
+
+      return (
+        <>
+          <p>Each row must have a unique Order ID. Resolve the duplicates below and try again.</p>
+          {orderIds.length > 0 ? (
+            <ul className="mt-2.5 flex flex-col gap-1.5" role="list">
+              {orderIds.map((orderId) => (
+                <li key={orderId}>
+                  <code className="erp-serialization-error-chip">{orderId}</code>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1.5">{summaryTableSaveError}</p>
+          )}
+        </>
+      );
+    }
+
+    return <p>{summaryTableSaveError}</p>;
+  }, [summaryTableSaveError, deviceEntries]);
+
   const roughSummaryLocked = useMemo(
     () => isRoughSummaryLocked(inventoryDetail as Record<string, unknown>),
     [inventoryDetailSig],
@@ -3737,9 +3799,8 @@ export function OrderInventoryDetailPanel({
 
   const showSortingEntry = (servicesSelectionLocked || hasPersistedRoughSummaryRows || hasPersistedSummaryRows) && !isMarketplaceView;
   const showRoughWeightSection = showSortingEntry;
-  /** Summary table can be entered after services are locked and sorting has started. */
-  const showSummaryTableSection =
-    showSortingEntry && !inboundIsSummaryOnly;
+  /** Summary table is available for every order after services are locked and sorting has started. */
+  const showSummaryTableSection = showSortingEntry;
 
   const servicesSelectionLockedDetail = useMemo(
     () =>
@@ -4007,17 +4068,10 @@ export function OrderInventoryDetailPanel({
     onPushToMarketplace();
   };
 
-  const itadSerializationStatusSelected = useMemo(
-    () =>
-      selectedSerializationServices.length > 0 &&
-      !inboundProcessingIsSummaryOnly(selectedSerializationServices),
-    [selectedSerializationServices],
-  );
-
   const inhouseStatusRows = useMemo(
     () =>
       INHOUSE_STATUS_TRACKS.filter(({ key }) => {
-        if (key === 'itad_serialization') return itadSerializationStatusSelected;
+        if (key === 'itad_serialization') return true;
         return activeInhouseTracks.has(key);
       }).map(({ key, label }) => {
         const currentStatus = (order.current_statuses?.[key] ?? null) as ErpOrderStatus | null;
@@ -4035,7 +4089,7 @@ export function OrderInventoryDetailPanel({
             : null,
         };
       }),
-    [activeInhouseTracks, inhouseStatusActivity, itadSerializationStatusSelected, order.current_statuses, order.id],
+    [activeInhouseTracks, inhouseStatusActivity, order.current_statuses, order.id],
   );
 
   const inboundProcessingStage = useMemo(
@@ -5744,7 +5798,7 @@ export function OrderInventoryDetailPanel({
             statuses={order.statuses}
             activity={statusTimelineActivity}
             activeInhouseTracks={activeInhouseTracks}
-            showItadSerializationWorkflow={!inboundIsSummaryOnly}
+            showItadSerializationWorkflow
             itadWorkflowOrder={{
               current_statuses: order.current_statuses,
               statuses: order.statuses,
@@ -6295,6 +6349,8 @@ export function OrderInventoryDetailPanel({
       </div>
       ) : null}
 
+      {sectionAccess.view('pickup') ? <LeadInformationSection orderId={order.id} /> : null}
+
       {pickupNotesModalOpen && pickupNotesText ? (
         <ModalFrame onBackdropClick={() => setPickupNotesModalOpen(false)} panelClassName="max-w-lg p-0">
           <div className="border-b border-divider px-6 py-5">
@@ -6835,16 +6891,15 @@ export function OrderInventoryDetailPanel({
 
         {inhouseStatusRows.length === 0 ? (
           <StatusNotice tone="neutral" className="mt-4" title="No applicable ITAD services">
-            No ITAD processing center services apply to this order. Select inbound asset processing (serial summary) or Data
-            Wipe, Physical Destruction, or Buyback in
+            No ITAD processing center services apply to this order. Select Data Wipe, Physical Destruction, or
+            Buyback in
             <span className="font-semibold text-fg"> Services </span>
-            above to enable status tracking here.
+            above to enable those status tracks. ITAD Serialization applies to every order.
           </StatusNotice>
         ) : !serializationCompleted ? (
           <StatusNotice tone="warning" className="mt-4" title="Complete inbound sorting first">
-            {inboundIsSummaryOnly
-              ? 'Lock rough weight below before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'
-              : 'Lock rough weight before marking sorting complete from the inbound stage above. ITAD Processing Center status tracking unlocks once sorting is marked completed.'}
+            Lock rough weight before marking sorting complete from the inbound stage above. ITAD Processing Center
+            status tracking unlocks once sorting is marked completed.
           </StatusNotice>
         ) : null}
 
@@ -7436,14 +7491,6 @@ export function OrderInventoryDetailPanel({
             {marketplacePkSaveError ? (
               <p className="mt-2 text-[11px] font-medium text-rose">{marketplacePkSaveError}</p>
             ) : null}
-            {summaryTableSaveError && !isMarketplaceView ? (
-              <ErpCardActivityLog
-                variant="error"
-                className="mt-3"
-                title="Could not save"
-                message={summaryTableSaveError}
-              />
-            ) : null}
             {summaryTableLocked && !isMarketplaceView ? (
               <ErpCardActivityLog
                 variant="milestone"
@@ -7463,7 +7510,6 @@ export function OrderInventoryDetailPanel({
             ) : null}
             {summaryTableLocked &&
             !isMarketplaceView &&
-            !inboundIsSummaryOnly &&
             serializationCompleted &&
             !marketplaceWorkflowReady &&
             activeInhouseTracks.size > 0 &&
@@ -7625,6 +7671,11 @@ export function OrderInventoryDetailPanel({
             ) : null}
           </div>
         </div>
+        {summaryTableSaveError && !isMarketplaceView ? (
+          <StatusNotice tone="error" className="mt-[10px] mb-5" title="Could not save serialization table">
+            {serializationTableSaveErrorContent}
+          </StatusNotice>
+        ) : null}
         {!isSimpleInventoryView && summaryRows.length > 0 && (isMarketplaceView || canViewSummaryTableSection) ? (
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
             <label className="input-surface group flex h-10 min-w-0 flex-1 items-center gap-2.5 !px-3 !py-0 transition-[border-color,box-shadow] duration-200 focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_15%,transparent)]">
@@ -9496,10 +9547,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="inhouse-status-alert-title">
-            <p id="inhouse-status-alert-title" className="text-base font-semibold text-primary">
+            <p id="inhouse-status-alert-title" className="text-base font-semibold text-fg">
               Cannot update ITAD status
             </p>
-            <p className="mt-2 text-sm text-secondary">{inhouseStatusAlert}</p>
+            <p className="mt-2 text-sm text-muted">{inhouseStatusAlert}</p>
             <div className="mt-6 flex justify-end">
               <button
                 type="button"
@@ -9519,10 +9570,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="inbound-stage-alert-title">
-            <p id="inbound-stage-alert-title" className="text-base font-semibold text-primary">
+            <p id="inbound-stage-alert-title" className="text-base font-semibold text-fg">
               Cannot update inbound stage
             </p>
-            <p className="mt-2 text-sm text-secondary">{inboundStageAlert}</p>
+            <p className="mt-2 text-sm text-muted">{inboundStageAlert}</p>
             <div className="mt-6 flex justify-end">
               <button
                 type="button"
@@ -9542,10 +9593,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="rough-required-sorting-title">
-            <p id="rough-required-sorting-title" className="text-base font-semibold text-primary">
+            <p id="rough-required-sorting-title" className="text-base font-semibold text-fg">
               Lock rough weight first
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               Rough Weight Estimate must be locked before this order can move to Sorting Complete.
             </p>
             <div className="mt-6 flex justify-end">
@@ -9571,12 +9622,12 @@ export function OrderInventoryDetailPanel({
             aria-labelledby="inbound-complete-confirm-title"
             aria-describedby="inbound-complete-confirm-desc"
           >
-            <p id="inbound-complete-confirm-title" className="text-base font-semibold text-primary">
+            <p id="inbound-complete-confirm-title" className="text-base font-semibold text-fg">
               Mark sorting complete?
             </p>
-            <div id="inbound-complete-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
+            <div id="inbound-complete-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-muted">
               <p>
-                The order will move to <span className="font-semibold text-primary">Sorting Complete</span>. Rough weight
+                The order will move to <span className="font-semibold text-fg">Sorting Complete</span>. Rough weight
                 must already be locked before this action.
               </p>
               <p>
@@ -9612,10 +9663,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="rough-lock-confirm-title">
-            <p id="rough-lock-confirm-title" className="text-base font-semibold text-primary">
+            <p id="rough-lock-confirm-title" className="text-base font-semibold text-fg">
               Lock rough weight?
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               After locking, rough weight cannot be edited. Mark sorting complete separately from the inbound stage when
               ready.
             </p>
@@ -9678,10 +9729,12 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-lg p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="csv-import-error-title">
-            <p id="csv-import-error-title" className="text-base font-semibold text-primary">
+            <p id="csv-import-error-title" className="text-base font-semibold text-fg">
               CSV import failed
             </p>
-            <p className="mt-2 text-sm text-secondary">{csvImportError}</p>
+            <div className="mt-3 rounded-xl border border-rose/30 bg-rose/10 px-4 py-3">
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">{csvImportError}</p>
+            </div>
             <div className="mt-6 flex justify-end">
               <button
                 type="button"
@@ -9701,10 +9754,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-lg p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="csv-import-conflict-title">
-            <p id="csv-import-conflict-title" className="text-base font-semibold text-primary">
+            <p id="csv-import-conflict-title" className="text-base font-semibold text-fg">
               Order ID already in summary table
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               {csvImportConflict.conflictingOrderIds.length === 1
                 ? 'This order ID from your file already exists:'
                 : `${csvImportConflict.conflictingOrderIds.length} order IDs from your file already exist:`}
@@ -9715,7 +9768,7 @@ export function OrderInventoryDetailPanel({
                 ? ` … +${csvImportConflict.conflictingOrderIds.length - 12} more`
                 : ''}
             </p>
-            <p className="mt-3 text-sm text-secondary">
+            <p className="mt-3 text-sm text-muted">
               New rows will be appended. Choose how to handle matching order IDs:
             </p>
             <div className="mt-6 flex flex-col gap-2">
@@ -9735,7 +9788,7 @@ export function OrderInventoryDetailPanel({
                 onClick={() => confirmCsvImport('merge-notes')}
               >
                 <span className="block font-medium">Overwrite and merge notes</span>
-                <span className="mt-0.5 block text-xs font-normal text-secondary">
+                <span className="mt-0.5 block text-xs font-normal text-muted">
                   This will overwrite all fields and merge notes (existing and new)
                 </span>
               </button>
@@ -9745,7 +9798,7 @@ export function OrderInventoryDetailPanel({
                 onClick={() => confirmCsvImport('fill-empty-merge-notes')}
               >
                 <span className="block font-medium">Fill all the empty spaces and merge notes</span>
-                <span className="mt-0.5 block text-xs font-normal text-secondary">
+                <span className="mt-0.5 block text-xs font-normal text-muted">
                   Only fills blank fields in ERP; merges notes with existing text without overwriting
                 </span>
               </button>
@@ -9767,10 +9820,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="summary-delete-confirm-title">
-            <p id="summary-delete-confirm-title" className="text-base font-semibold text-primary">
+            <p id="summary-delete-confirm-title" className="text-base font-semibold text-fg">
               Delete this row?
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               Are you sure you want to delete this summary row? Click Save Table or Save Changes to apply
               the deletion on the server.
             </p>
@@ -9800,10 +9853,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="clear-table-confirm-title">
-            <p id="clear-table-confirm-title" className="text-base font-semibold text-primary">
+            <p id="clear-table-confirm-title" className="text-base font-semibold text-fg">
               Clear summary table?
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               Are you sure you want to clear the table? All rows will be removed from this view. Save the table to
               persist the change.
             </p>
@@ -9833,10 +9886,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="summary-lock-confirm-title">
-            <p id="summary-lock-confirm-title" className="text-base font-semibold text-primary">
+            <p id="summary-lock-confirm-title" className="text-base font-semibold text-fg">
               Lock summary table?
             </p>
-            <p className="mt-2 text-sm text-secondary">
+            <p className="mt-2 text-sm text-muted">
               Are you sure serialization is completed? The summary table will be locked and the order will move to ITAD
               Serialization · Completed.
             </p>
@@ -9868,10 +9921,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="services-lock-confirm-title" aria-describedby="services-lock-confirm-desc">
-            <p id="services-lock-confirm-title" className="text-base font-semibold text-primary">
+            <p id="services-lock-confirm-title" className="text-base font-semibold text-fg">
               Lock service selections?
             </p>
-            <div id="services-lock-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
+            <div id="services-lock-confirm-desc" className="mt-3 space-y-2 text-sm leading-relaxed text-muted">
               <p>
                 This locks ITAD services and inbound asset processing options for this order. You will not be able to
                 change them afterward.
@@ -9881,10 +9934,7 @@ export function OrderInventoryDetailPanel({
                 Change status when ready in <span className="font-medium text-fg">Inbound asset processing</span>.
               </p>
               <p>
-                Sorting will be enabled
-                {selectedSerializationServices.includes(SUMMARY_ONLY_SERIALIZATION_SERVICE)
-                  ? ', including rough weight entry. A summary table is not used for Summary Only orders.'
-                  : ', including rough weight and the summary table.'}
+                Sorting will be enabled, including rough weight and the summary table.
               </p>
             </div>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
@@ -9915,10 +9965,10 @@ export function OrderInventoryDetailPanel({
           panelClassName="max-w-md p-6 shadow-xl"
         >
           <div role="alertdialog" aria-labelledby="services-update-confirm-title">
-            <p id="services-update-confirm-title" className="text-base font-semibold text-primary">
+            <p id="services-update-confirm-title" className="text-base font-semibold text-fg">
               Update services?
             </p>
-            <p className="mt-2 text-sm text-secondary">Save selections without locking. Use Lock when ready to start sorting.</p>
+            <p className="mt-2 text-sm text-muted">Save selections without locking. Use Lock when ready to start sorting.</p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
                 type="button"

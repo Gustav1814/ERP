@@ -5,7 +5,6 @@ import {
   normalizeErpOrderStatuses,
 } from './erpOrderStatus';
 import { tracksForServices, type InhouseStatusTrack } from './inhouseServiceTracks';
-import { inboundProcessingIsSummaryOnly, normalizeSerializationServices } from './serializationServices';
 
 export const ERP_ORDER_WORKFLOW_TRACKS = [
   'scheduled',
@@ -99,10 +98,9 @@ const INHOUSE_STATUS_TRACKS: InhouseStatusTrack[] = [
 ];
 
 function requiresItadSerializationWorkflow(
-  crmPayloadJson?: Record<string, unknown> | null,
+  _crmPayloadJson?: Record<string, unknown> | null,
 ): boolean {
-  const serializationServices = normalizeSerializationServices(crmPayloadJson ?? null);
-  return serializationServices.length > 0 && !inboundProcessingIsSummaryOnly(serializationServices);
+  return true;
 }
 
 /** Drop inhouse workflow statuses that do not match the order's selected CRM services. */

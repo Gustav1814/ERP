@@ -47,7 +47,7 @@ class ItadDashboardClassifierTest extends TestCase
         $this->assertFalse($matches);
     }
 
-    public function test_itad_serialization_is_counted_only_when_serial_summary_work_is_required(): void
+    public function test_itad_serialization_applies_to_every_order_type(): void
     {
         $summaryOnly = $this->classifier->orderMatchesServiceStage(
             'itad_serialization',
@@ -69,8 +69,27 @@ class ItadDashboardClassifierTest extends TestCase
             false,
         );
 
-        $this->assertFalse($summaryOnly);
+        $defaultSerialization = $this->classifier->orderMatchesServiceStage(
+            'itad_serialization',
+            'pending',
+            ['serialization' => 'serialization_completed', 'itad_serialization' => 'itad_serialization_pending'],
+            ['Data Wipe'],
+            [],
+            false,
+            false,
+        );
+
+        $this->assertTrue($summaryOnly);
         $this->assertTrue($serialSummary);
+        $this->assertTrue($defaultSerialization);
+    }
+
+    public function test_itad_serialization_workflow_is_required_for_all_orders(): void
+    {
+        $statusService = new ErpOrderStatusService;
+
+        $this->assertTrue($statusService->requiresItadSerializationWorkflow([]));
+        $this->assertTrue($statusService->requiresItadSerializationWorkflow(['Summary Only']));
     }
 
     public function test_sla_rows_use_track_activity_and_exclude_completed_work(): void

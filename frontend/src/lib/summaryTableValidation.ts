@@ -40,6 +40,30 @@ export function formatSerialConflict(serial: string, orderId = ''): string {
   return trimmedSerial;
 }
 
+const SERIAL_CONFLICT_DETAIL_RE = /^(.+?)\s*\(Order ID:\s*(.+?)\)\s*$/;
+
+/** Parses serial conflict chips from serialization table save error messages. */
+export function parseSerialConflictsFromSaveMessage(message: string): DuplicateSerialSummary[] {
+  const normalized = String(message ?? '').trim();
+  if (!normalized) return [];
+
+  const colonIdx = normalized.indexOf(':');
+  const detail = colonIdx >= 0 ? normalized.slice(colonIdx + 1).trim() : normalized;
+  if (!detail) return [];
+
+  return detail
+    .split(',')
+    .map((part) => {
+      const trimmed = part.trim();
+      const match = trimmed.match(SERIAL_CONFLICT_DETAIL_RE);
+      if (match) {
+        return { serial: match[1].trim(), orderId: match[2].trim() };
+      }
+      return { serial: trimmed, orderId: '' };
+    })
+    .filter((row) => row.serial);
+}
+
 export function duplicateSerialNumbersInSummaries(
   entries: Array<{ summaries: Array<{ serial_number?: string; order_id?: string }> }>,
 ): DuplicateSerialSummary[] {
