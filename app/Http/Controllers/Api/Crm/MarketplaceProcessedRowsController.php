@@ -77,6 +77,8 @@ class MarketplaceProcessedRowsController extends Controller
                 'rows.secondary_hdd_model',
                 'rows.secondary_hdd_serial_number',
                 'rows.next_step',
+                'rows.returns_next_step',
+                'rows.returns_notes',
                 'rows.pk_status',
                 'rows.pk_date',
                 'rows.asin',
@@ -92,6 +94,7 @@ class MarketplaceProcessedRowsController extends Controller
                 'rows.marketplace_listed_at',
                 'rows.returned',
                 'rows.returned_date',
+                'rows.return_count',
                 'rows.pulled',
                 'orders.source_order_id as order_source_order_id',
                 'orders.title as order_title',
@@ -145,6 +148,7 @@ class MarketplaceProcessedRowsController extends Controller
 
         if ($stage === 'listed') {
             $query->whereRaw("LOWER(TRIM(rows.marketplace_listing_status)) = 'active listing'");
+            $this->excludeActiveReturns($query);
 
             return;
         }
@@ -152,6 +156,17 @@ class MarketplaceProcessedRowsController extends Controller
         if ($stage === 'sold') {
             $query->whereRaw("LOWER(TRIM(rows.marketplace_listing_status)) = 'sold'");
         }
+    }
+
+    private function excludeActiveReturns(Builder $query): void
+    {
+        if (! Schema::hasColumn('erp_order_inventory_summary_rows', 'returned')) {
+            return;
+        }
+
+        $query->where(function ($builder): void {
+            $builder->where('rows.returned', 0)->orWhereNull('rows.returned');
+        });
     }
 
     private function applySearchFilter(Builder $query, string $search): void
@@ -256,6 +271,8 @@ class MarketplaceProcessedRowsController extends Controller
                 'secondary_hdd_model' => $row->secondary_hdd_model ?? '',
                 'secondary_hdd_serial_number' => $row->secondary_hdd_serial_number ?? '',
                 'next_step' => $row->next_step ?? '',
+                'returns_next_step' => $row->returns_next_step ?? '',
+                'returns_notes' => $row->returns_notes ?? '',
                 'pk_status' => $row->pk_status ?? '',
                 'pk_date' => $row->pk_date ?? '',
                 'asin' => $row->asin ?? '',
@@ -271,6 +288,7 @@ class MarketplaceProcessedRowsController extends Controller
                 'marketplace_listed_at' => $row->marketplace_listed_at ?? '',
                 'returned' => (int) ($row->returned ?? 0),
                 'returned_date' => $row->returned_date ?? '',
+                'return_count' => (int) ($row->return_count ?? 0),
                 'pulled' => (int) ($row->pulled ?? 0),
             ],
             'inventory_type' => $row->inventory_type ?? '',

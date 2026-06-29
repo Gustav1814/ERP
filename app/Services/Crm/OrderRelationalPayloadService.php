@@ -3,6 +3,7 @@
 namespace App\Services\Crm;
 
 use App\Models\Crm\ErpOrder;
+use App\Support\MarketplaceReturnProcessing;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -246,6 +247,7 @@ class OrderRelationalPayloadService
             ->where('source_kind', 'summary_table')
             ->orderBy('row_index')
             ->get()
+            ->filter(fn ($row) => ! MarketplaceReturnProcessing::isReturnProcessingOrderId((string) ($row->order_id ?? '')))
             ->map(fn ($row) => [
                 'inventory_type' => $row->inventory_type,
                 'inventory_number' => $row->inventory_number,
@@ -263,7 +265,9 @@ class OrderRelationalPayloadService
             ->orderBy('row_index')
             ->first();
 
-        return $row ? self::summaryRowPayload($row) : [];
+        return $row && ! MarketplaceReturnProcessing::isReturnProcessingOrderId((string) ($row->order_id ?? ''))
+            ? self::summaryRowPayload($row)
+            : [];
     }
 
     private static function summaryRowPayload(object $row): array
@@ -323,6 +327,9 @@ class OrderRelationalPayloadService
                     'returned' => (int) ($row->returned ?? 0),
                     'returned_date' => $row->returned_date ?? '',
                 ]
+                : []),
+            ...(self::hasSummaryColumn('return_count')
+                ? ['return_count' => (int) ($row->return_count ?? 0)]
                 : []),
             'marketplace_adjustments' => self::marketplaceAdjustments((int) $row->id),
             'pictures' => self::summaryRowMedia((int) $row->id),

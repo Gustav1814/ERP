@@ -34,6 +34,85 @@ export type MarketplaceSummaryRowPatchBody = {
   mark_pulled?: boolean;
 };
 
+export type ReturnsSummaryRowPatchBody = {
+  lookup_serial_number?: string;
+  lookup_order_id?: string;
+  device_type?: string;
+  location?: string;
+  part_number?: string;
+  serial_number?: string;
+  model_type?: string;
+  processor?: string;
+  gpu?: string;
+  ram?: string;
+  storage?: string;
+  os?: string;
+  battery_health?: string;
+  display?: string;
+  touch?: string;
+  cosmetic_condition_grade?: string;
+  data_wipe_enabled?: boolean;
+  data_wipe_calendar?: string;
+  hdd_model?: string;
+  hdd_serial_number?: string;
+  secondary_hdd_model?: string;
+  secondary_hdd_serial_number?: string;
+  cmos_test_result?: string;
+  speaker_test_result?: string;
+  lcd_test_result?: string;
+  keyboard_test_result?: string;
+  touchpad_test_result?: string;
+  wifi_test_result?: string;
+  battery_test_result?: string;
+  webcam_test_result?: string;
+  returns_next_step?: string;
+  returns_notes?: string;
+  return_to_processed?: boolean;
+};
+
+export async function patchReturnsSummaryRow(
+  orderId: number,
+  body: ReturnsSummaryRowPatchBody,
+): Promise<{ summary: Record<string, unknown> }> {
+  const res = await fetchWithFallback(`/api/v1/crm/orders/${orderId}/returns-summary-row`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(extractApiErrorMessage(json, 'Unable to update returns row.'));
+  }
+  const data =
+    json?.data && typeof json.data === 'object' ? (json.data as Record<string, unknown>) : {};
+  const summary =
+    data.returns_summary && typeof data.returns_summary === 'object'
+      ? (data.returns_summary as Record<string, unknown>)
+      : {};
+  return { summary };
+}
+
+export async function returnMarketplaceRowToProcessed(
+  orderId: number,
+  body: Pick<ReturnsSummaryRowPatchBody, 'lookup_serial_number' | 'lookup_order_id'>,
+): Promise<{ serial_number: string; order_id: string }> {
+  const res = await fetchWithFallback(`/api/v1/crm/orders/${orderId}/returns-summary-row`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ ...body, return_to_processed: true }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(extractApiErrorMessage(json, 'Unable to push row to Processed.'));
+  }
+  const data =
+    json?.data && typeof json.data === 'object' ? (json.data as Record<string, unknown>) : {};
+  return {
+    serial_number: String(data.serial_number ?? ''),
+    order_id: String(data.order_id ?? ''),
+  };
+}
+
 export async function patchMarketplaceSummaryRow(
   orderId: number,
   body: MarketplaceSummaryRowPatchBody,

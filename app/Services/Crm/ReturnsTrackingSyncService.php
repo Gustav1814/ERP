@@ -42,19 +42,26 @@ class ReturnsTrackingSyncService
             throw new \RuntimeException('Serialization table is not ready for returns sync.');
         }
 
+        $hasReturnCount = Schema::hasColumn('erp_order_inventory_summary_rows', 'return_count');
+
         $returnedFlag = $returned > 0 ? 1 : 0;
         $date = $this->resolveReturnedDate($returnedDate);
         $now = now();
 
         $matchingIds = $this->matchingSummaryRowIds($orderId);
         if ($matchingIds !== []) {
+            $updatePayload = [
+                'returned' => $returnedFlag,
+                'returned_date' => $returnedFlag ? $date : null,
+                'updated_at' => $now,
+            ];
+            if ($returnedFlag > 0 && $hasReturnCount) {
+                $updatePayload['return_count'] = DB::raw('COALESCE(return_count, 0) + 1');
+            }
+
             $updated = DB::table('erp_order_inventory_summary_rows')
                 ->whereIn('id', $matchingIds)
-                ->update([
-                    'returned' => $returnedFlag,
-                    'returned_date' => $returnedFlag ? $date : null,
-                    'updated_at' => $now,
-                ]);
+                ->update($updatePayload);
 
             if ($returnedFlag > 0 && $updated > 0) {
                 $this->notificationScanner->notifyReturnAdded($orderId);
@@ -83,7 +90,7 @@ class ReturnsTrackingSyncService
             ->where('source_kind', 'summary_table')
             ->max('row_index');
 
-        DB::table('erp_order_inventory_summary_rows')->insert([
+        $insertPayload = [
             'erp_order_id' => $erpOrder->id,
             'company_id' => $erpOrder->company_id,
             'source_order_id' => $erpOrder->source_order_id,
@@ -97,7 +104,12 @@ class ReturnsTrackingSyncService
             'returned_date' => $returnedFlag ? $date : null,
             'created_at' => $now,
             'updated_at' => $now,
-        ]);
+        ];
+        if ($hasReturnCount) {
+            $insertPayload['return_count'] = $returnedFlag > 0 ? 1 : 0;
+        }
+
+        DB::table('erp_order_inventory_summary_rows')->insert($insertPayload);
 
         if ($returnedFlag > 0) {
             $this->notificationScanner->notifyReturnAdded($orderId);

@@ -163,8 +163,9 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     });
 
     // Orders
-    Route::middleware('permission:orders.detail.marketplace.edit,sanctum')->group(function () {
+    Route::middleware('permission:orders.detail.marketplace.edit|orders.detail.summary_table.edit,sanctum')->group(function () {
         Route::patch('/orders/{order}/marketplace-summary-row', [OrderIngestController::class, 'patchMarketplaceSummaryRow']);
+        Route::patch('/orders/{order}/returns-summary-row', [OrderIngestController::class, 'patchReturnsSummaryRow']);
     });
     Route::middleware(ErpOrderViewPermissions::middleware())->group(function () {
         Route::get('/orders/{order}', [OrderIngestController::class, 'show']);

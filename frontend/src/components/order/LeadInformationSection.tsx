@@ -99,10 +99,7 @@ export function LeadInformationSection({ orderId, message, images, canEdit, onSa
   }, [persistedMessage, isEditingMessage]);
 
   useEffect(() => {
-    const normalized = normalizeLeadImages(Array.isArray(images) ? images : []);
-    if (normalized.length > 0) {
-      setLeadImages(normalized);
-    }
+    setLeadImages(normalizeLeadImages(Array.isArray(images) ? images : []));
   }, [imagesSig, orderId]);
 
   useEffect(() => {
@@ -345,7 +342,7 @@ export function LeadInformationSection({ orderId, message, images, canEdit, onSa
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="label-mono">Lead information</p>
-          <p className="mt-1 text-sm text-muted">Client message and photos from CRM.</p>
+          <p className="mt-1 text-sm text-muted">Client message and photos stored on this ERP order.</p>
         </div>
         {canEdit ? (
           isEditingMessage ? (

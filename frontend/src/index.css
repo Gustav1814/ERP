@@ -6919,6 +6919,19 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
   background: color-mix(in srgb, var(--accent) 8%, var(--card)) !important;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
+.erp-mkt-serialization-readonly {
+  background: color-mix(in srgb, var(--subtle) 65%, var(--card)) !important;
+}
+.erp-mkt-col-returns_next_step {
+  min-width: 18rem;
+  width: 18rem;
+}
+.erp-mkt-col-push-processed {
+  min-width: 5.5rem;
+}
+.erp-mkt-col-returns_notes {
+  min-width: 16rem;
+}
 .erp-marketplace-inline-field {
   width: 100%;
   min-width: 0;

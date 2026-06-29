@@ -27,6 +27,19 @@ function textValue(value: unknown): string {
   return String(value ?? '').trim();
 }
 
+export function isMarketplaceReturnProcessingOrderId(orderId: unknown): boolean {
+  return /-R\d+$/i.test(textValue(orderId));
+}
+
+/** Returns tab display: `HB037072-2` + return count → `HB037072-2-R1`. */
+export function formatReturnedOrderIdDisplay(orderId: unknown, returnCount?: unknown): string {
+  const base = textValue(orderId);
+  if (!base) return '';
+  if (/-R\d+$/i.test(base)) return base;
+  const count = Math.max(1, Number(returnCount) || 0);
+  return `${base}-R${count}`;
+}
+
 function deviceSummaries(device: Record<string, unknown>): Record<string, unknown>[] {
   const summaries = device.summaries;
   if (Array.isArray(summaries) && summaries.length > 0) {
@@ -202,7 +215,12 @@ export function marketplaceRowsForStage(
     );
   }
   if (stage === 'listed') {
-    return all.filter((row) => marketplaceRowIsProcessed(row.summary) && marketplaceRowIsListed(row.summary));
+    return all.filter(
+      (row) =>
+        marketplaceRowIsProcessed(row.summary) &&
+        marketplaceRowIsListed(row.summary) &&
+        !marketplaceRowIsReturned(row.summary),
+    );
   }
   if (stage === 'sold') {
     return all.filter((row) => marketplaceRowIsSold(row.summary));
@@ -243,6 +261,18 @@ export function marketplaceRowCanMoveToListed(
   return true;
 }
 
+export function marketplaceDisplayNextStep(summary: Record<string, unknown>): string {
+  const returnsNextStep = textValue(summary.returns_next_step);
+  if (returnsNextStep !== '') return returnsNextStep;
+  return textValue(summary.next_step);
+}
+
+export function marketplaceDisplayNotes(summary: Record<string, unknown>): string {
+  const returnsNotes = textValue(summary.returns_notes);
+  if (returnsNotes !== '') return returnsNotes;
+  return textValue(summary.notes);
+}
+
 export function marketplaceRowSearchBlob(row: MarketplaceInventoryRow): string {
   return [
     row.order.source_order_id,
@@ -256,6 +286,10 @@ export function marketplaceRowSearchBlob(row: MarketplaceInventoryRow): string {
     row.summary.asin,
     row.summary.pk_status,
     row.summary.pk_team_notes,
+    row.summary.next_step,
+    row.summary.notes,
+    row.summary.returns_next_step,
+    row.summary.returns_notes,
     row.summary.pk_date,
     row.summary.marketplace_shipment_id,
     row.summary.marketplace_shipment_date,

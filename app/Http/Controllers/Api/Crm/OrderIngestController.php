@@ -27,6 +27,7 @@ use App\Services\Crm\SummarySerialNumberValidator;
 use App\Services\Notifications\NotificationSlaScanner;
 use App\Support\MarketplaceListedType;
 use App\Support\MarketplaceListingStatus;
+use App\Support\MarketplaceReturnProcessing;
 use App\Support\MarketplaceServiceExclusion;
 use App\Support\MarketplacePkStatus;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -58,6 +59,11 @@ class OrderIngestController extends Controller
         'marketplace_listed_at',
         'marketplace_listed_type',
         'pulled',
+    ];
+
+    /** MySQL generated columns — must never be written directly. */
+    private const SUMMARY_ROW_GENERATED_COLUMNS = [
+        'serial_number_norm',
     ];
 
     public function __construct(
@@ -98,6 +104,7 @@ class OrderIngestController extends Controller
             'data' => [
                 'found' => true,
                 'lead_message' => trim((string) ($order->message ?? '')),
+                'lead_images_json' => $order->lead_images_json ?? [],
             ],
         ]);
     }
@@ -268,16 +275,38 @@ class OrderIngestController extends Controller
         $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
         $devices = (array) ($inventoryDetail['devices'] ?? []);
         $rowRef = $this->findMarketplaceSummaryRowRef($devices, $serial, $orderId);
+        $relationalOnlyPatch = false;
+        $summary = [];
+        $device = [];
 
         if ($rowRef === null) {
+            $relationalRow = $this->findRelationalSummaryRow($order->id, $serial, $orderId);
+            if ($relationalRow !== null) {
+                if (MarketplaceReturnProcessing::isReturnProcessingOrderId((string) ($relationalRow->order_id ?? ''))) {
+                    $relationalOnlyPatch = true;
+                    $summary = $this->relationalRowToSummaryArray($relationalRow);
+                    $device = ['inventory_type' => (string) ($relationalRow->inventory_type ?? '')];
+                } else {
+                    $rowRef = $this->ensureCrmSummaryRowFromRelational($devices, $relationalRow);
+                    if ($rowRef !== null) {
+                        $inventoryDetail['devices'] = $devices;
+                        $payload['inventory_detail'] = $inventoryDetail;
+                    }
+                }
+            }
+        }
+
+        if ($rowRef === null && ! $relationalOnlyPatch) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Could not find a matching summary row for this order.',
             ], 404);
         }
 
-        $summary = $this->readMarketplaceSummaryRow($devices, $rowRef);
-        $device = (array) ($devices[$rowRef['device']] ?? []);
+        if (! $relationalOnlyPatch) {
+            $summary = $this->readMarketplaceSummaryRow($devices, $rowRef);
+            $device = (array) ($devices[$rowRef['device']] ?? []);
+        }
         $inventoryType = trim((string) ($summary['device_type'] ?? $device['inventory_type'] ?? ''));
         $dataClassification = MarketplaceServiceExclusion::resolveRowDataClassification(
             $inventoryType,
@@ -507,15 +536,46 @@ class OrderIngestController extends Controller
             'pulled' => (int) ($summary['pulled'] ?? 0),
         ];
 
+        $activityAction = 'order.marketplace_summary_row_updated';
+        if ($pushToMarketplace) {
+            $activityAction = 'order.marketplace_summary_row_pushed';
+        } elseif ($moveToProcessed) {
+            $activityAction = 'order.marketplace_summary_row_processed';
+        } elseif ($markPulled) {
+            $activityAction = 'order.marketplace_summary_row_pulled';
+        }
+
+        if ($relationalOnlyPatch) {
+            $this->persistRelationalMarketplaceSummaryRow($order, $summary);
+
+            ActivityLogger::record(
+                $activityAction,
+                'erp_order',
+                (int) $order->id,
+                [
+                    'source_order_id' => (string) ($order->source_order_id ?? ''),
+                    'serial_number' => (string) ($summary['serial_number'] ?? ''),
+                    'order_id' => (string) ($summary['order_id'] ?? ''),
+                    'before' => $summaryBefore,
+                    'after' => $summaryAfter,
+                ],
+                $request,
+                $request->user()?->id,
+            );
+
+            return response()->json([
+                'status' => 'ok',
+                'data' => $this->orderForResponse($order),
+            ]);
+        }
+
         $this->writeMarketplaceSummaryRow($devices, $rowRef, $summary);
         $inventoryDetail['devices'] = $devices;
         $payload['inventory_detail'] = $inventoryDetail;
         $order->crm_payload_json = $payload;
         $order->save();
 
-        if ($markPulled) {
-            $this->persistRelationalSummaryRowPulled($order, $summary, 1);
-        }
+        $this->persistRelationalMarketplaceSummaryRow($order, $summary);
 
         $resolvedPkStatus = (string) ($summary['pk_status'] ?? '');
         $resolvedAsin = (string) ($summary['asin'] ?? '');
@@ -539,15 +599,6 @@ class OrderIngestController extends Controller
             ])->save();
         }
 
-        $activityAction = 'order.marketplace_summary_row_updated';
-        if ($pushToMarketplace) {
-            $activityAction = 'order.marketplace_summary_row_pushed';
-        } elseif ($moveToProcessed) {
-            $activityAction = 'order.marketplace_summary_row_processed';
-        } elseif ($markPulled) {
-            $activityAction = 'order.marketplace_summary_row_pulled';
-        }
-
         ActivityLogger::record(
             $activityAction,
             'erp_order',
@@ -567,6 +618,522 @@ class OrderIngestController extends Controller
             'status' => 'ok',
             'data' => $this->orderForResponse($order->fresh() ?? $order),
         ]);
+    }
+
+    /**
+     * Update serialization summary fields on a returned inventory row (Marketplace → Returns).
+     */
+    public function patchReturnsSummaryRow(Request $request, ErpOrder $order)
+    {
+        $user = $request->user();
+        if (
+            ! $user
+            || (
+                ! $user->can('orders.detail.marketplace.edit')
+                && ! $user->can(ErpOrderDetailEditPermissions::SUMMARY_TABLE_EDIT)
+                && ! $user->can('orders.detail.summary.edit')
+            )
+        ) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'You do not have permission to edit returns summary fields.',
+            ], 403);
+        }
+
+        $stringFieldRules = [
+            'device_type' => ['nullable', 'string', 'max:120'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'part_number' => ['nullable', 'string', 'max:120'],
+            'serial_number' => ['nullable', 'string', 'max:150'],
+            'model_type' => ['nullable', 'string', 'max:255'],
+            'processor' => ['nullable', 'string', 'max:255'],
+            'gpu' => ['nullable', 'string', 'max:255'],
+            'ram' => ['nullable', 'string', 'max:120'],
+            'storage' => ['nullable', 'string', 'max:255'],
+            'os' => ['nullable', 'string', 'max:255'],
+            'battery_health' => ['nullable', 'string', 'max:120'],
+            'display' => ['nullable', 'string', 'max:255'],
+            'touch' => ['nullable', 'string', 'max:120'],
+            'cosmetic_condition_grade' => ['nullable', 'string', 'max:120'],
+            'data_wipe_calendar' => ['nullable', 'string', 'max:64'],
+            'hdd_model' => ['nullable', 'string', 'max:255'],
+            'hdd_serial_number' => ['nullable', 'string', 'max:150'],
+            'secondary_hdd_model' => ['nullable', 'string', 'max:255'],
+            'secondary_hdd_serial_number' => ['nullable', 'string', 'max:150'],
+            'returns_next_step' => ['nullable', 'string', 'max:255'],
+            'returns_notes' => ['nullable', 'string', 'max:5000'],
+        ];
+        foreach (SummaryTestResultFields::KEYS as $testKey) {
+            $stringFieldRules[$testKey] = ['nullable', 'string', 'max:120'];
+        }
+
+        $data = $request->validate(array_merge([
+            'lookup_serial_number' => ['nullable', 'string', 'max:150'],
+            'lookup_order_id' => ['nullable', 'string', 'max:100'],
+            'return_to_processed' => ['nullable', 'boolean'],
+            'data_wipe_enabled' => ['nullable', 'boolean'],
+        ], $stringFieldRules));
+
+        $lookupSerial = strtolower(trim((string) ($data['lookup_serial_number'] ?? $data['serial_number'] ?? '')));
+        $lookupOrderId = strtolower(trim((string) ($data['lookup_order_id'] ?? $data['order_id'] ?? '')));
+        if ($lookupSerial === '' && $lookupOrderId === '') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'serial_number or order_id is required to identify the row.',
+            ], 422);
+        }
+
+        if (! $this->summaryRowIsReturned($order, $lookupSerial, $lookupOrderId)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'This row is not marked as returned.',
+            ], 422);
+        }
+
+        $payload = (array) ($order->crm_payload_json ?? []);
+        $inventoryDetail = (array) ($payload['inventory_detail'] ?? []);
+        $devices = (array) ($inventoryDetail['devices'] ?? []);
+        $rowRef = $this->findMarketplaceSummaryRowRef($devices, $lookupSerial, $lookupOrderId);
+        $summary = $rowRef !== null
+            ? $this->readMarketplaceSummaryRow($devices, $rowRef)
+            : [];
+
+        if (! empty($data['return_to_processed'])) {
+            return $this->returnSummaryRowToProcessed(
+                $request,
+                $order,
+                $user,
+                $lookupSerial,
+                $lookupOrderId,
+                $rowRef,
+                $devices,
+                $inventoryDetail,
+                $payload,
+                $summary,
+            );
+        }
+
+        $summaryBefore = $summary;
+        $updates = [];
+        foreach ($stringFieldRules as $field => $_rule) {
+            if (! array_key_exists($field, $data)) {
+                continue;
+            }
+            $value = trim((string) ($data[$field] ?? ''));
+            $updates[$field] = $value;
+            if ($rowRef !== null) {
+                $summary[$field] = $value;
+            }
+        }
+        if (array_key_exists('data_wipe_enabled', $data)) {
+            $enabled = (bool) $data['data_wipe_enabled'];
+            $updates['data_wipe_enabled'] = $enabled;
+            if ($rowRef !== null) {
+                $summary['data_wipe_enabled'] = $enabled;
+            }
+        }
+
+        if ($updates === []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'No summary fields were provided to update.',
+            ], 422);
+        }
+
+        if ($rowRef !== null) {
+            $this->writeMarketplaceSummaryRow($devices, $rowRef, $summary);
+            $inventoryDetail['devices'] = $devices;
+            $payload['inventory_detail'] = $inventoryDetail;
+            $order->crm_payload_json = $payload;
+            $order->save();
+        }
+
+        $this->persistReturnsSummaryRowFields($order, $lookupSerial, $lookupOrderId, $updates);
+
+        ActivityLogger::record(
+            'order.returns_summary_row_updated',
+            'erp_order',
+            (int) $order->id,
+            [
+                'source_order_id' => (string) ($order->source_order_id ?? ''),
+                'serial_number' => (string) ($updates['serial_number'] ?? $summary['serial_number'] ?? ''),
+                'order_id' => (string) ($updates['order_id'] ?? $summary['order_id'] ?? $data['order_id'] ?? ''),
+                'before' => $summaryBefore,
+                'after' => $updates,
+            ],
+            $request,
+            $user->id,
+        );
+
+        $relationalSummary = $this->readReturnedSummaryRowFields($order, $lookupSerial, $lookupOrderId);
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => [
+                'returns_summary' => $relationalSummary,
+                'serial_number' => (string) ($relationalSummary['serial_number'] ?? ''),
+                'order_id' => (string) ($relationalSummary['order_id'] ?? ''),
+            ],
+        ]);
+    }
+
+    /**
+     * Push a returned row back to Processed while keeping the original sold line intact.
+     *
+     * Example: sold row HB057929-28 stays on Sold; return push creates HB057929-28-R1 on Processed.
+     *
+     * @param  array<int, mixed>  $devices
+     * @param  array<string, mixed>  $summary
+     */
+    private function returnSummaryRowToProcessed(
+        Request $request,
+        ErpOrder $order,
+        User $user,
+        string $lookupSerial,
+        string $lookupOrderId,
+        ?array $rowRef,
+        array &$devices,
+        array $inventoryDetail,
+        array $payload,
+        array $summary,
+    ) {
+        $relationalRow = $this->returnedSummaryRowQuery($order->id, $lookupSerial, $lookupOrderId)->first();
+        if (! $relationalRow) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Returned row was not found.',
+            ], 404);
+        }
+
+        $processedStamp = now()->toIso8601String();
+        $processedBy = (string) ($user->name ?? $user->email ?? 'User #'.$user->id);
+
+        $sourceOrderLineId = trim((string) ($relationalRow->order_id ?? $summary['order_id'] ?? ''));
+        $baseOrderId = $this->stripReturnOrderIdSuffix($sourceOrderLineId);
+        $returnCount = max(1, (int) ($relationalRow->return_count ?? $summary['return_count'] ?? 1));
+        $processedOrderId = $this->buildReturnProcessedOrderId($baseOrderId, $returnCount);
+
+        $soldListingStatus = trim((string) ($relationalRow->marketplace_listing_status ?? $summary['marketplace_listing_status'] ?? ''));
+        $soldListedAt = (string) ($relationalRow->marketplace_listed_at ?? $summary['marketplace_listed_at'] ?? '');
+        $soldListedType = (string) ($relationalRow->marketplace_listed_type ?? $summary['marketplace_listed_type'] ?? '');
+
+        $summaryBefore = [
+            'returned' => (int) ($relationalRow->returned ?? 1),
+            'returned_date' => (string) ($relationalRow->returned_date ?? ''),
+            'return_count' => $returnCount,
+            'order_id' => $sourceOrderLineId,
+            'marketplace_listing_status' => $soldListingStatus,
+        ];
+
+        $processedSummaryPayload = $this->buildProcessedReturnSummaryPayload(
+            $relationalRow,
+            $summary,
+            $processedOrderId,
+            $processedStamp,
+            $processedBy,
+            $returnCount,
+        );
+
+        $this->restoreSoldRowAfterReturnPush((int) $relationalRow->id, $baseOrderId);
+        $this->insertOrUpdateProcessedReturnSummaryRow($order, $relationalRow, $processedSummaryPayload);
+
+        if ($rowRef === null) {
+            $rowRef = $this->findMarketplaceSummaryRowRef($devices, $lookupSerial, strtolower($baseOrderId));
+        }
+
+        if ($rowRef !== null) {
+            $originalSummary = $this->readMarketplaceSummaryRow($devices, $rowRef);
+            $originalSummary['returned'] = 0;
+            $originalSummary['returned_date'] = '';
+            $originalSummary['order_id'] = $baseOrderId;
+            $originalSummary['returns_next_step'] = '';
+            $originalSummary['returns_notes'] = '';
+            if ($soldListingStatus !== '') {
+                $originalSummary['marketplace_listing_status'] = $soldListingStatus;
+            }
+            if ($soldListedAt !== '') {
+                $originalSummary['marketplace_listed_at'] = $soldListedAt;
+            }
+            if ($soldListedType !== '') {
+                $originalSummary['marketplace_listed_type'] = $soldListedType;
+            }
+            $this->writeMarketplaceSummaryRow($devices, $rowRef, $originalSummary);
+
+            $inventoryDetail['devices'] = $devices;
+            $payload['inventory_detail'] = $inventoryDetail;
+            $order->crm_payload_json = $payload;
+            $order->save();
+        }
+
+        ActivityLogger::record(
+            'order.returns_summary_row_returned_to_processed',
+            'erp_order',
+            (int) $order->id,
+            [
+                'source_order_id' => (string) ($order->source_order_id ?? ''),
+                'serial_number' => (string) ($summary['serial_number'] ?? $relationalRow->serial_number ?? ''),
+                'order_id' => $baseOrderId,
+                'processed_order_id' => $processedOrderId,
+                'before' => $summaryBefore,
+                'after' => [
+                    'sold_order_id' => $baseOrderId,
+                    'processed_order_id' => $processedOrderId,
+                    'returned' => 0,
+                    'marketplace_listing_status' => $soldListingStatus,
+                    'marketplace_processed_at' => $processedStamp,
+                ],
+            ],
+            $request,
+            $user->id,
+        );
+
+        return response()->json([
+            'status' => 'ok',
+            'data' => [
+                'returns_return_to_processed' => true,
+                'serial_number' => (string) ($summary['serial_number'] ?? $relationalRow->serial_number ?? ''),
+                'order_id' => $baseOrderId,
+                'processed_order_id' => $processedOrderId,
+            ],
+        ]);
+    }
+
+    private function stripReturnOrderIdSuffix(string $orderId): string
+    {
+        $trimmed = trim($orderId);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        return preg_replace('/-R\d+$/i', '', $trimmed) ?? $trimmed;
+    }
+
+    private function buildReturnProcessedOrderId(string $baseOrderId, int $returnCount): string
+    {
+        return $baseOrderId.'-R'.max(1, $returnCount);
+    }
+
+    private function restoreSoldRowAfterReturnPush(int $rowId, string $baseOrderId): void
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return;
+        }
+
+        $payload = [
+            'returned' => 0,
+            'returned_date' => null,
+            'order_id' => $baseOrderId,
+            'updated_at' => now(),
+        ];
+
+        if (Schema::hasColumn('erp_order_inventory_summary_rows', 'returns_next_step')) {
+            $payload['returns_next_step'] = null;
+        }
+        if (Schema::hasColumn('erp_order_inventory_summary_rows', 'returns_notes')) {
+            $payload['returns_notes'] = null;
+        }
+
+        DB::table('erp_order_inventory_summary_rows')->where('id', $rowId)->update($payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $sourceSummary
+     * @return array<string, mixed>
+     */
+    private function buildProcessedReturnSummaryPayload(
+        object $relationalRow,
+        array $sourceSummary,
+        string $processedOrderId,
+        string $processedStamp,
+        string $processedBy,
+        int $returnCount,
+    ): array {
+        $payload = $sourceSummary !== [] ? $sourceSummary : [];
+        foreach ((array) $relationalRow as $key => $value) {
+            if ($key === 'id' || is_array($value)) {
+                continue;
+            }
+            if (! array_key_exists($key, $payload) || trim((string) ($payload[$key] ?? '')) === '') {
+                $payload[$key] = $value;
+            }
+        }
+
+        $returnsNextStep = trim((string) ($relationalRow->returns_next_step ?? $payload['returns_next_step'] ?? ''));
+        $returnsNotes = trim((string) ($relationalRow->returns_notes ?? $payload['returns_notes'] ?? ''));
+
+        $payload['order_id'] = $processedOrderId;
+        $payload['returned'] = 0;
+        $payload['returned_date'] = '';
+        $payload['return_count'] = max(1, $returnCount);
+        $payload['marketplace_listing_status'] = '';
+        $payload['marketplace_listed_at'] = '';
+        $payload['marketplace_shipment_id'] = '';
+        $payload['marketplace_shipment_date'] = '';
+        $payload['marketplace_processed_at'] = $processedStamp;
+        $payload['marketplace_processed_by'] = $processedBy;
+        $payload['pulled'] = 0;
+
+        if ($returnsNextStep !== '') {
+            $payload['next_step'] = $returnsNextStep;
+            $payload['returns_next_step'] = $returnsNextStep;
+        }
+        if ($returnsNotes !== '') {
+            $payload['notes'] = $returnsNotes;
+            $payload['returns_notes'] = $returnsNotes;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * @param  array<string, mixed>  $processedSummary
+     */
+    private function insertOrUpdateProcessedReturnSummaryRow(
+        ErpOrder $order,
+        object $sourceRow,
+        array $processedSummary,
+    ): void {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return;
+        }
+
+        $processedOrderId = trim((string) ($processedSummary['order_id'] ?? ''));
+        if ($processedOrderId === '') {
+            return;
+        }
+
+        $normalized = strtolower($processedOrderId);
+        $existing = DB::table('erp_order_inventory_summary_rows')
+            ->where('erp_order_id', $order->id)
+            ->whereIn('source_kind', ['summary_table', 'legacy_summary'])
+            ->whereRaw('LOWER(order_id) = ?', [$normalized])
+            ->first();
+
+        $now = now();
+        $payload = $this->relationalSummaryRowToInsertPayload($order, $sourceRow, $processedSummary, $now);
+
+        if ($existing) {
+            unset($payload['created_at'], $payload['row_index']);
+            DB::table('erp_order_inventory_summary_rows')->where('id', (int) $existing->id)->update($payload);
+
+            return;
+        }
+
+        $nextIndex = (int) DB::table('erp_order_inventory_summary_rows')
+            ->where('erp_order_id', $order->id)
+            ->max('row_index');
+        $payload['row_index'] = $nextIndex + 1;
+        $payload['created_at'] = $now;
+        DB::table('erp_order_inventory_summary_rows')->insert($payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $processedSummary
+     * @return array<string, mixed>
+     */
+    private function relationalSummaryRowToInsertPayload(
+        ErpOrder $order,
+        object $sourceRow,
+        array $processedSummary,
+        \DateTimeInterface $now,
+    ): array {
+        $source = (array) $sourceRow;
+        unset($source['id']);
+
+        $payload = [];
+        foreach ($source as $column => $value) {
+            if (in_array($column, self::SUMMARY_ROW_GENERATED_COLUMNS, true)) {
+                continue;
+            }
+            if (! Schema::hasColumn('erp_order_inventory_summary_rows', (string) $column)) {
+                continue;
+            }
+            $payload[$column] = $value;
+        }
+
+        $payload['erp_order_id'] = $order->id;
+        $payload['company_id'] = $order->company_id;
+        $payload['source_order_id'] = $source['source_order_id'] ?? $order->source_order_id;
+        $payload['source_kind'] = $source['source_kind'] ?? 'summary_table';
+        $payload['updated_at'] = $now;
+
+        foreach ($processedSummary as $column => $value) {
+            if (in_array($column, self::SUMMARY_ROW_GENERATED_COLUMNS, true)) {
+                continue;
+            }
+            if (! Schema::hasColumn('erp_order_inventory_summary_rows', (string) $column)) {
+                continue;
+            }
+            if ($column === 'data_wipe_enabled') {
+                $payload[$column] = $value ? 1 : 0;
+            } elseif (in_array($column, ['returned', 'pulled'], true)) {
+                $payload[$column] = (int) (bool) $value;
+            } elseif (in_array($column, ['return_count'], true)) {
+                $payload[$column] = max(0, (int) $value);
+            } elseif (in_array($column, ['returned_date', 'marketplace_shipment_date', 'pk_date', 'data_wipe_calendar'], true)) {
+                $payload[$column] = trim((string) $value) !== '' ? $value : null;
+            } elseif (in_array($column, ['marketplace_listing_status', 'marketplace_listed_at', 'returns_next_step', 'returns_notes'], true)) {
+                $payload[$column] = trim((string) $value) !== '' ? $value : null;
+            } else {
+                $payload[$column] = is_scalar($value) || $value === null ? $value : (string) $value;
+            }
+        }
+
+        foreach (self::SUMMARY_ROW_GENERATED_COLUMNS as $column) {
+            unset($payload[$column]);
+        }
+
+        return $payload;
+    }
+
+    /**
+     * @param  array<int, mixed>  $devices
+     */
+    private function appendMarketplaceSummaryRow(array &$devices, int $deviceIndex, array $newSummary): void
+    {
+        $device = (array) ($devices[$deviceIndex] ?? []);
+        $summaries = $device['summaries'] ?? null;
+        if (is_array($summaries) && $summaries !== []) {
+            $summaries[] = $newSummary;
+            $device['summaries'] = $summaries;
+        } elseif (isset($device['summary']) && is_array($device['summary']) && $device['summary'] !== []) {
+            $device['summaries'] = [$device['summary'], $newSummary];
+            unset($device['summary']);
+        } else {
+            $device['summaries'] = [$newSummary];
+        }
+        $devices[$deviceIndex] = $device;
+    }
+
+    /**
+     * @param  array<int, mixed>  $devices
+     */
+    private function crmPayloadHasSummaryOrderId(array $devices, string $orderId): bool
+    {
+        $needle = strtolower(trim($orderId));
+        if ($needle === '') {
+            return false;
+        }
+
+        foreach ($devices as $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $summaries = $device['summaries'] ?? null;
+            $summaryRows = is_array($summaries) && $summaries !== []
+                ? $summaries
+                : [($device['summary'] ?? [])];
+            foreach ($summaryRows as $summary) {
+                if (! is_array($summary)) {
+                    continue;
+                }
+                if (strtolower(trim((string) ($summary['order_id'] ?? ''))) === $needle) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private function stampAllMarketplaceSummaryRowsPushed(ErpOrder $order, \DateTimeInterface $pushedAt, ?User $user): void
@@ -716,9 +1283,21 @@ class OrderIngestController extends Controller
     {
         $summarySerial = strtolower(trim((string) ($summary['serial_number'] ?? '')));
         $summaryOrderId = strtolower(trim((string) ($summary['order_id'] ?? '')));
+
+        if ($orderId !== '') {
+            if ($summaryOrderId === $orderId) {
+                return true;
+            }
+
+            if ($summaryOrderId !== '') {
+                return false;
+            }
+        }
+
         if ($serial !== '' && $summarySerial === $serial) {
             return true;
         }
+
         if ($orderId !== '' && $summaryOrderId !== '') {
             return $summaryOrderId === $orderId
                 || str_ends_with($summaryOrderId, $orderId)
@@ -764,12 +1343,9 @@ class OrderIngestController extends Controller
     /**
      * @param  array<string, mixed>  $summary
      */
-    private function persistRelationalSummaryRowPulled(ErpOrder $order, array $summary, int $pulled): void
+    private function persistRelationalMarketplaceSummaryRow(ErpOrder $order, array $summary): void
     {
-        if (
-            ! Schema::hasTable('erp_order_inventory_summary_rows')
-            || ! Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
-        ) {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
             return;
         }
 
@@ -779,23 +1355,302 @@ class OrderIngestController extends Controller
             return;
         }
 
+        $row = $this->relationalSummaryRowQuery($order->id, $serial, $orderLineId)->first();
+        if (! $row) {
+            return;
+        }
+
+        $payload = ['updated_at' => now()];
+        $columns = [
+            'pk_status',
+            'pk_date',
+            'asin',
+            'pk_team_notes',
+            'marketplace_pushed_at',
+            'marketplace_pushed_by',
+            'marketplace_processed_at',
+            'marketplace_processed_by',
+            'marketplace_shipment_id',
+            'marketplace_shipment_date',
+            'marketplace_listing_status',
+            'marketplace_listed_type',
+            'marketplace_listed_at',
+            'pulled',
+            'next_step',
+            'notes',
+        ];
+
+        foreach ($columns as $column) {
+            if (! Schema::hasColumn('erp_order_inventory_summary_rows', $column)) {
+                continue;
+            }
+            if (! array_key_exists($column, $summary)) {
+                continue;
+            }
+            $value = $summary[$column];
+            if ($column === 'pulled') {
+                $payload[$column] = (int) (bool) $value;
+            } elseif (in_array($column, ['marketplace_shipment_date', 'pk_date'], true)) {
+                $payload[$column] = trim((string) $value) !== '' ? $value : null;
+            } elseif (in_array($column, ['marketplace_listing_status', 'marketplace_listed_at'], true)) {
+                $payload[$column] = trim((string) $value) !== '' ? $value : null;
+            } else {
+                $payload[$column] = is_scalar($value) || $value === null ? $value : (string) $value;
+            }
+        }
+
+        if (count($payload) === 1) {
+            return;
+        }
+
+        DB::table('erp_order_inventory_summary_rows')->where('id', (int) $row->id)->update($payload);
+    }
+
+    private function findRelationalSummaryRow(int $erpOrderId, string $serial, string $orderId): ?object
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return null;
+        }
+
+        return $this->relationalSummaryRowQuery($erpOrderId, $serial, $orderId)->first();
+    }
+
+    private function relationalSummaryRowQuery(int $erpOrderId, string $serial, string $orderId)
+    {
         $query = DB::table('erp_order_inventory_summary_rows')
-            ->where('erp_order_id', $order->id)
+            ->where('erp_order_id', $erpOrderId)
             ->whereIn('source_kind', ['summary_table', 'legacy_summary']);
+
+        if ($orderId !== '') {
+            $query->whereRaw('LOWER(order_id) = ?', [$orderId]);
+        } elseif ($serial !== '') {
+            $query->whereRaw('LOWER(serial_number) = ?', [$serial]);
+        }
+
+        return $query;
+    }
+
+    /**
+     * @param  array<int, mixed>  $devices
+     * @return array{device:int,summary:int|null,mode:'summary'|'summaries'}|null
+     */
+    private function ensureCrmSummaryRowFromRelational(array &$devices, object $relationalRow): ?array
+    {
+        $orderLineId = strtolower(trim((string) ($relationalRow->order_id ?? '')));
+        if (MarketplaceReturnProcessing::isReturnProcessingOrderId($orderLineId)) {
+            return null;
+        }
+
+        $serial = strtolower(trim((string) ($relationalRow->serial_number ?? '')));
+        $existing = $this->findMarketplaceSummaryRowRef($devices, $serial, $orderLineId);
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $deviceIndex = $this->findDeviceIndexForSerial($devices, $serial);
+        if ($deviceIndex === null) {
+            return null;
+        }
+
+        $this->appendMarketplaceSummaryRow($devices, $deviceIndex, $this->relationalRowToSummaryArray($relationalRow));
+
+        return $this->findMarketplaceSummaryRowRef($devices, $serial, $orderLineId);
+    }
+
+    /**
+     * @param  array<int, mixed>  $devices
+     */
+    private function findDeviceIndexForSerial(array $devices, string $serial): ?int
+    {
+        $needle = strtolower(trim($serial));
+        if ($needle === '') {
+            return $devices !== [] ? 0 : null;
+        }
+
+        foreach ($devices as $deviceIndex => $device) {
+            if (! is_array($device)) {
+                continue;
+            }
+            $summaries = $device['summaries'] ?? null;
+            $summaryRows = is_array($summaries) && $summaries !== []
+                ? $summaries
+                : [($device['summary'] ?? [])];
+            foreach ($summaryRows as $summary) {
+                if (! is_array($summary)) {
+                    continue;
+                }
+                if (strtolower(trim((string) ($summary['serial_number'] ?? ''))) === $needle) {
+                    return (int) $deviceIndex;
+                }
+            }
+        }
+
+        return $devices !== [] ? 0 : null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function relationalRowToSummaryArray(object $relationalRow): array
+    {
+        $summary = [];
+        foreach ((array) $relationalRow as $column => $value) {
+            if (in_array($column, ['id', ...self::SUMMARY_ROW_GENERATED_COLUMNS], true)) {
+                continue;
+            }
+            if (is_scalar($value) || $value === null) {
+                $summary[$column] = $value;
+            }
+        }
+
+        return $summary;
+    }
+
+    private function summaryRowIsReturned(ErpOrder $order, string $serial, string $orderId): bool
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')
+            || ! Schema::hasColumn('erp_order_inventory_summary_rows', 'returned')) {
+            return false;
+        }
+
+        return $this->returnedSummaryRowQuery($order->id, $serial, $orderId)->exists();
+    }
+
+    /**
+     * @param  array<string, mixed>  $updates
+     */
+    private function persistReturnsSummaryRowFields(ErpOrder $order, string $serial, string $orderId, array $updates): void
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return;
+        }
+
+        $payload = ['updated_at' => now()];
+        $allowed = [
+            'device_type',
+            'location',
+            'part_number',
+            'serial_number',
+            'model_type',
+            'processor',
+            'gpu',
+            'ram',
+            'storage',
+            'os',
+            'battery_health',
+            'display',
+            'touch',
+            'cosmetic_condition_grade',
+            'data_wipe_enabled',
+            'data_wipe_calendar',
+            'hdd_model',
+            'hdd_serial_number',
+            'secondary_hdd_model',
+            'secondary_hdd_serial_number',
+            ...SummaryTestResultFields::KEYS,
+            'returns_next_step',
+            'returns_notes',
+        ];
+        foreach ($allowed as $column) {
+            if (! array_key_exists($column, $updates) || ! Schema::hasColumn('erp_order_inventory_summary_rows', $column)) {
+                continue;
+            }
+            $value = $updates[$column];
+            if ($column === 'data_wipe_enabled') {
+                $payload[$column] = $value ? 1 : 0;
+            } else {
+                $payload[$column] = is_string($value) ? $value : (string) $value;
+            }
+        }
+
+        if (count($payload) === 1) {
+            return;
+        }
+
+        $this->returnedSummaryRowQuery($order->id, $serial, $orderId)->update($payload);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function readReturnedSummaryRowFields(ErpOrder $order, string $serial, string $orderId): array
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return [];
+        }
+
+        $columns = [
+            'order_id',
+            'device_type',
+            'location',
+            'part_number',
+            'serial_number',
+            'model_type',
+            'processor',
+            'gpu',
+            'ram',
+            'storage',
+            'os',
+            'battery_health',
+            'display',
+            'touch',
+            'cosmetic_condition_grade',
+            'data_wipe_enabled',
+            'data_wipe_calendar',
+            'hdd_model',
+            'hdd_serial_number',
+            'secondary_hdd_model',
+            'secondary_hdd_serial_number',
+            ...SummaryTestResultFields::KEYS,
+            'returns_next_step',
+            'returns_notes',
+            'return_count',
+        ];
+        $select = array_values(array_filter(
+            $columns,
+            static fn (string $column) => Schema::hasColumn('erp_order_inventory_summary_rows', $column),
+        ));
+
+        $row = $this->returnedSummaryRowQuery($order->id, $serial, $orderId)
+            ->select($select)
+            ->first();
+
+        if (! $row) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($select as $column) {
+            $value = $row->{$column} ?? null;
+            if ($column === 'data_wipe_enabled') {
+                $out[$column] = (bool) $value;
+            } elseif ($column === 'return_count') {
+                $out[$column] = (int) ($value ?? 0);
+            } else {
+                $out[$column] = $value === null ? '' : (string) $value;
+            }
+        }
+
+        return $out;
+    }
+
+    private function returnedSummaryRowQuery(int $erpOrderId, string $serial, string $orderId)
+    {
+        $query = DB::table('erp_order_inventory_summary_rows')
+            ->where('erp_order_id', $erpOrderId)
+            ->whereIn('source_kind', ['summary_table', 'legacy_summary'])
+            ->where('returned', 1);
 
         if ($serial !== '') {
             $query->whereRaw('LOWER(serial_number) = ?', [$serial]);
-        } else {
-            $query->where(function ($builder) use ($orderLineId) {
-                $builder->whereRaw('LOWER(order_id) = ?', [$orderLineId])
-                    ->orWhereRaw('LOWER(order_id) LIKE ?', ['%'.$orderLineId]);
+        } elseif ($orderId !== '') {
+            $query->where(function ($builder) use ($orderId) {
+                $builder->whereRaw('LOWER(order_id) = ?', [$orderId])
+                    ->orWhereRaw('LOWER(order_id) LIKE ?', ['%'.$orderId]);
             });
         }
 
-        $query->update([
-            'pulled' => $pulled > 0 ? 1 : 0,
-            'updated_at' => now(),
-        ]);
+        return $query;
     }
 
     public function update(Request $request, ErpOrder $order)

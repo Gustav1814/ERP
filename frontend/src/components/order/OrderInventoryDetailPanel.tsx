@@ -214,6 +214,7 @@ import {
   marketplaceRowCanMoveToProcessed,
   marketplaceRowCanPushToMarketplace,
   marketplaceRowIsPushed,
+  isMarketplaceReturnProcessingOrderId,
   orderMarketplacePushedAtOrderLevel,
   marketplaceRowIsProcessed,
   type MarketplaceStageRowFilter,
@@ -1393,6 +1394,7 @@ export function OrderInventoryDetailPanel({
 
       for (const summaryRaw of summarySources) {
         if (!summaryRaw || typeof summaryRaw !== 'object') continue;
+        if (isMarketplaceReturnProcessingOrderId(summaryRaw.order_id)) continue;
         const fromType = String(device.inventory_type ?? '').trim();
         const summaryType = String(summaryRaw.device_type ?? '').trim();
         const inventoryType = fromType || summaryType;

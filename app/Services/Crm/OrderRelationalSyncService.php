@@ -4,6 +4,7 @@ namespace App\Services\Crm;
 
 use App\Models\Crm\ErpOrder;
 use App\Models\Crm\InventoryType;
+use App\Support\MarketplaceReturnProcessing;
 use App\Support\SummaryTestResultFields;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +36,7 @@ class OrderRelationalSyncService
 
         DB::transaction(function () use ($order, $payload, $manual, $inventory, $currentStatuses, $classificationByType, $pickupPhotos, $leadImages, $attachments, $now): void {
             $preservedSummaryRowFields = self::capturePreservedSummaryRowFields((int) $order->id);
+            $returnProcessingRows = self::captureReturnProcessingRows((int) $order->id);
 
             self::deleteForOrder($order);
 
@@ -84,6 +86,7 @@ class OrderRelationalSyncService
             ]);
 
             self::insertSummaryRows($order, $inventory, $classificationByType, $now, $preservedSummaryRowFields);
+            self::reinsertReturnProcessingRows($order, $returnProcessingRows, $now);
             self::insertSimpleSummaryRows($order, (array) ($inventory['simple_summary'] ?? []), $classificationByType, $now);
             self::insertRoughSummaryLines($order, (array) data_get($inventory, 'rough_summary.lines', []), $classificationByType, $now);
             self::insertCertificates($order, (array) ($inventory['certificates'] ?? []), $now);
@@ -119,6 +122,48 @@ class OrderRelationalSyncService
     }
 
     /**
+     * Return-processing rows (HB123-1-R1) live only in marketplace workflow, not serialization.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function captureReturnProcessingRows(int $erpOrderId): array
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return [];
+        }
+
+        return DB::table('erp_order_inventory_summary_rows')
+            ->where('erp_order_id', $erpOrderId)
+            ->whereIn('source_kind', ['summary_table', 'legacy_summary'])
+            ->orderBy('row_index')
+            ->get()
+            ->filter(fn ($row) => MarketplaceReturnProcessing::isReturnProcessingOrderId((string) ($row->order_id ?? '')))
+            ->map(fn ($row) => (array) $row)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private static function reinsertReturnProcessingRows(ErpOrder $order, array $rows, Carbon $now): void
+    {
+        if ($rows === [] || ! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return;
+        }
+
+        foreach ($rows as $row) {
+            unset($row['id'], $row['serial_number_norm']);
+            $row['erp_order_id'] = $order->id;
+            $row['updated_at'] = $now;
+            if (! array_key_exists('created_at', $row) || $row['created_at'] === null) {
+                $row['created_at'] = $now;
+            }
+            DB::table('erp_order_inventory_summary_rows')->insert($row);
+        }
+    }
+
+    /**
      * Row-level flags updated outside the serialization editor (e.g. returns / pulled) must
      * survive the replace-for-order sync when another user saves the summary table.
      *
@@ -133,12 +178,21 @@ class OrderRelationalSyncService
         $columns = ['id', 'order_id', 'created_at'];
         $hasPulled = Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled');
         $hasReturned = Schema::hasColumn('erp_order_inventory_summary_rows', 'returned');
+        $hasReturnCount = Schema::hasColumn('erp_order_inventory_summary_rows', 'return_count');
         if ($hasPulled) {
             $columns[] = 'pulled';
         }
         if ($hasReturned) {
             $columns[] = 'returned';
             $columns[] = 'returned_date';
+        }
+        if ($hasReturnCount) {
+            $columns[] = 'return_count';
+        }
+        foreach (['returns_next_step', 'returns_notes'] as $returnsColumn) {
+            if (Schema::hasColumn('erp_order_inventory_summary_rows', $returnsColumn)) {
+                $columns[] = $returnsColumn;
+            }
         }
 
         $marketplaceColumns = [
@@ -171,6 +225,18 @@ class OrderRelationalSyncService
             if ($hasReturned) {
                 $preserved['returned'] = self::bool($row->returned ?? false);
                 $preserved['returned_date'] = self::nullableString($row->returned_date ?? null);
+            }
+            if ($hasReturnCount) {
+                $preserved['return_count'] = (int) ($row->return_count ?? 0);
+            }
+            foreach (['returns_next_step', 'returns_notes'] as $returnsColumn) {
+                if (! in_array($returnsColumn, $columns, true)) {
+                    continue;
+                }
+                $value = self::nullableString($row->{$returnsColumn} ?? null);
+                if ($value !== null) {
+                    $preserved[$returnsColumn] = $value;
+                }
             }
             $createdAt = self::nullableString($row->created_at ?? null);
             if ($createdAt !== null) {
@@ -370,6 +436,9 @@ class OrderRelationalSyncService
 
             foreach ($summaryRows as $summary) {
                 $summary = (array) $summary;
+                if (MarketplaceReturnProcessing::isReturnProcessingOrderId((string) ($summary['order_id'] ?? ''))) {
+                    continue;
+                }
                 if (! self::hasSummarySignal((array) $device, $summary)) {
                     continue;
                 }
@@ -471,6 +540,23 @@ class OrderRelationalSyncService
                         'returned_date' => array_key_exists('returned_date', $summary)
                             ? self::date($summary['returned_date'] ?? null)
                             : self::date($preserved['returned_date'] ?? null),
+                    ]
+                    : [],
+                Schema::hasColumn('erp_order_inventory_summary_rows', 'return_count')
+                    ? [
+                        'return_count' => array_key_exists('return_count', $summary)
+                            ? max(0, (int) ($summary['return_count'] ?? 0))
+                            : max(0, (int) ($preserved['return_count'] ?? 0)),
+                    ]
+                    : [],
+                Schema::hasColumn('erp_order_inventory_summary_rows', 'returns_next_step')
+                    ? [
+                        'returns_next_step' => self::summaryStringOrPreserved($summary, $preserved, 'returns_next_step'),
+                    ]
+                    : [],
+                Schema::hasColumn('erp_order_inventory_summary_rows', 'returns_notes')
+                    ? [
+                        'returns_notes' => self::summaryStringOrPreserved($summary, $preserved, 'returns_notes'),
                     ]
                     : [],
             )));

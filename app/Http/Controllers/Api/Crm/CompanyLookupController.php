@@ -172,6 +172,7 @@ class CompanyLookupController extends Controller
                     'pulled',
                     'returned',
                     'returned_date',
+                    'return_count',
                     'pk_status',
                     'pk_date',
                     'asin',
@@ -276,7 +277,7 @@ class CompanyLookupController extends Controller
                 'marketplace_pushed_at', 'marketplace_pushed_by',
                 'marketplace_processed_at', 'marketplace_shipment_id', 'marketplace_shipment_date',
                 'marketplace_listing_status', 'marketplace_listed_type', 'marketplace_listed_at',
-                'pulled', 'returned', 'returned_date',
+                'pulled', 'returned', 'returned_date', 'return_count',
                 'pk_status', 'pk_date', 'asin', 'pk_team_notes',
             ])
             ->orderBy('row_index')
@@ -567,6 +568,7 @@ class CompanyLookupController extends Controller
                             'marketplace_listed_type' => $row->marketplace_listed_type ?? '',
                             'pulled' => (int) ($row->pulled ?? 0),
                             'returned' => (int) ($row->returned ?? 0),
+                            'return_count' => (int) ($row->return_count ?? 0),
                         ],
                     ];
                 })
@@ -665,6 +667,7 @@ class CompanyLookupController extends Controller
             'pulled' => (int) ($row->pulled ?? 0),
             'returned' => (int) ($row->returned ?? 0),
             'returned_date' => $row->returned_date ?? '',
+            'return_count' => (int) ($row->return_count ?? 0),
             'pk_status' => $row->pk_status ?? '',
             'pk_date' => $row->pk_date ?? '',
             'asin' => $row->asin ?? '',

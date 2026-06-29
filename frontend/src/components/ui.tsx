@@ -708,6 +708,8 @@ export const ThemedSelect = forwardRef<
     /** Borderless trigger inside pagination / compact toolbars. */
     ghost?: boolean;
     placeholder?: string;
+    /** Minimum width of the portaled menu (defaults to trigger width, at least 160px). */
+    menuMinWidth?: number;
   }
 >(function ThemedSelect(
   {
@@ -724,6 +726,7 @@ export const ThemedSelect = forwardRef<
     name,
     'aria-label': ariaLabel,
     placeholder = 'Select…',
+    menuMinWidth,
     ...rest
   },
   ref,
@@ -846,7 +849,7 @@ export const ThemedSelect = forwardRef<
         open={open}
         anchor={triggerRef.current}
         estimatedHeight={Math.min(320, options.length * 44 + 16)}
-        minWidth={triggerRef.current?.offsetWidth ?? 160}
+        minWidth={Math.max(menuMinWidth ?? 0, triggerRef.current?.offsetWidth ?? 160)}
         aria-label={ariaLabel ?? 'Select option'}
         onClose={() => setOpen(false)}
       >

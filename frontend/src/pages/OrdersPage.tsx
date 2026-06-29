@@ -933,6 +933,30 @@ export default function OrdersPage({
     patch: OrderSavedPatch,
     apiData?: Record<string, unknown>,
   ) => {
+    if (marketplaceStage === 'returns' && apiData?.returns_return_to_processed) {
+      const rowKey = typeof apiData.returns_row_key === 'string' ? apiData.returns_row_key : '';
+      setReturnsRows((prev) =>
+        prev.filter((row) => (rowKey ? row.key !== rowKey : true)),
+      );
+      setReturnsRowsTotal((prev) => Math.max(0, prev - 1));
+      setServerProcessedRefreshTick((prev) => prev + 1);
+      return;
+    }
+    if (marketplaceStage === 'returns' && apiData?.returns_summary && typeof apiData.returns_summary === 'object') {
+      const rowKey = typeof apiData.returns_row_key === 'string' ? apiData.returns_row_key : '';
+      const summaryPatch = apiData.returns_summary as Record<string, unknown>;
+      setReturnsRows((prev) =>
+        prev.map((row) => {
+          if (rowKey && row.key !== rowKey) return row;
+          if (!rowKey && !orderIdsMatch(row.order.id, orderId)) return row;
+          return {
+            ...row,
+            inventoryType: String(summaryPatch.device_type ?? row.inventoryType),
+            summary: { ...row.summary, ...summaryPatch },
+          };
+        }),
+      );
+    }
     if (useServerProcessedApi) {
       // Server-backed rows are not derived from companies cache; refresh after row updates.
       setServerProcessedRefreshTick((prev) => prev + 1);
