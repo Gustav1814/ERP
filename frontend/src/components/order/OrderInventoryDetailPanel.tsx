@@ -940,12 +940,6 @@ function duplicateSummaryIdentifierError(
   if (dupOrderIds.length > 0) {
     return `Duplicate Order ID(s), each line must be unique: ${dupOrderIds.join(', ')}`;
   }
-  const dupSerials = duplicateSerialNumbersInSummaries(entries);
-  if (dupSerials.length > 0) {
-    return `Duplicate serial number(s), each line must be unique: ${dupSerials
-      .map((row) => formatSerialConflict(row.serial, row.orderId))
-      .join(', ')}`;
-  }
   return null;
 }
 
