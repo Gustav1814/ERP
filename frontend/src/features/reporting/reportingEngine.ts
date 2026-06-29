@@ -10,6 +10,8 @@ export type ReportFilterOperator =
   | 'contains'
   | 'before'
   | 'after'
+  | 'on_or_before'
+  | 'on_or_after'
   | 'greater_than'
   | 'less_than';
 
@@ -122,6 +124,7 @@ export const REPORT_DIMENSIONS: ReportDimension[] = [
 
   textDimension('scheduled_status', 'Scheduled status', 'Workflow'),
   textDimension('serialization_status', 'Serialization status', 'Workflow'),
+  textDimension('itad_serialization_status', 'ITAD serialization status', 'Workflow'),
   textDimension('data_wipe_status', 'Data wipe status', 'Workflow'),
   textDimension('physical_destruction_status', 'Physical destruction status', 'Workflow'),
   textDimension('buyback_status', 'Buyback status', 'Workflow'),
@@ -389,6 +392,8 @@ export const REPORT_FILTER_OPERATORS: Record<ReportFieldType, Array<{ id: Report
   ],
   date: [
     { id: 'equals', label: 'is' },
+    { id: 'on_or_after', label: 'on/after' },
+    { id: 'on_or_before', label: 'on/before' },
     { id: 'before', label: 'before' },
     { id: 'after', label: 'after' },
   ],
@@ -563,6 +568,7 @@ function baseOrderRecord(company: Company, order: Record<string, unknown>, datas
 
     scheduled_status: statusLabel(currentStatuses.scheduled),
     serialization_status: statusLabel(currentStatuses.serialization),
+    itad_serialization_status: statusLabel(currentStatuses.itad_serialization),
     data_wipe_status: statusLabel(currentStatuses.data_wipe),
     physical_destruction_status: statusLabel(currentStatuses.physical_destruction),
     buyback_status: statusLabel(currentStatuses.buyback),
@@ -758,6 +764,10 @@ export function applyReportFilters(records: ReportRecord[], filters: ReportFilte
           return actual !== '' && actual < expected;
         case 'after':
           return actual !== '' && actual > expected;
+        case 'on_or_before':
+          return actual !== '' && actual <= expected;
+        case 'on_or_after':
+          return actual !== '' && actual >= expected;
         case 'equals':
         default:
           return actual === expected;
@@ -777,7 +787,7 @@ export function reportFilterOptions(records: ReportRecord[], fieldId: string, li
 }
 
 function groupDisplayValue(record: ReportRecord, dimensionId: string): string {
-  return displayText(record[dimensionId], '');
+  return displayText(record[dimensionId]);
 }
 
 export function aggregateReportRecords(
@@ -790,9 +800,6 @@ export function aggregateReportRecords(
     groups.set('All records', records);
   } else {
     for (const record of records) {
-      if (dimensionIds.some((id) => groupDisplayValue(record, id) === '')) {
-        continue;
-      }
       const values = dimensionIds.map((id) => groupDisplayValue(record, id));
       const key = JSON.stringify(values);
       const current = groups.get(key);
@@ -876,6 +883,7 @@ export const REPORT_SOURCE_COLUMNS: ReportSourceColumn[] = [
   sourceColumn('all_statuses', 'All current statuses'),
   sourceColumn('scheduled_status', 'Scheduled status'),
   sourceColumn('serialization_status', 'Serialization status'),
+  sourceColumn('itad_serialization_status', 'ITAD serialization status'),
   sourceColumn('data_wipe_status', 'Data wipe status'),
   sourceColumn('physical_destruction_status', 'Physical destruction status'),
   sourceColumn('buyback_status', 'Buyback status'),
