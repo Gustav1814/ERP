@@ -87,6 +87,7 @@ type SavedReportView = {
 type WorkflowPresetGroup = 'Inbound Asset Processing' | 'ITAD Processing Center' | 'Marketplace' | 'Detailed Devices';
 type ReportingUiDatasetId = 'orders' | 'devices';
 type ReportMode = 'preset' | 'custom';
+type ItadPresetStage = 'all' | 'pending' | 'in_progress' | 'completed';
 
 type WorkflowPreset = {
   id: string;
@@ -105,6 +106,12 @@ type WorkflowPreset = {
 const SAVED_REPORTS_KEY = 'erp_dynamic_reporting_views';
 const FIXED_DIMENSION_ID = 'source_order_id';
 const UI_DATASETS = new Set<ReportDatasetId>(['orders', 'devices']);
+const ITAD_PRESET_STAGE_OPTIONS: Array<{ id: ItadPresetStage; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'pending', label: 'Pending' },
+  { id: 'in_progress', label: 'In Progress' },
+  { id: 'completed', label: 'Completed' },
+];
 const WORKFLOW_PRESETS: WorkflowPreset[] = [
   {
     id: 'inbound_all',
@@ -356,6 +363,41 @@ function withFixedDimension(ids: string[]): string[] {
 
 function defaultWorkflowDateRange(): { from: string; to: string } {
   return { from: '', to: '' };
+}
+
+function itadPresetStatusField(presetId: string): { fieldId: string; statusPrefix: string } | null {
+  switch (presetId) {
+    case 'itad_serialization':
+      return { fieldId: 'itad_serialization_status', statusPrefix: 'itad serialization' };
+    case 'itad_data_wipe':
+      return { fieldId: 'data_wipe_status', statusPrefix: 'data wipe' };
+    case 'itad_physical_destruction':
+      return { fieldId: 'physical_destruction_status', statusPrefix: 'physical destruction' };
+    case 'itad_buyback':
+      return { fieldId: 'buyback_status', statusPrefix: 'buyback' };
+    default:
+      return null;
+  }
+}
+
+function itadPresetStageFilter(preset: WorkflowPreset, stage: ItadPresetStage): Omit<ReportFilter, 'id'> | null {
+  if (stage === 'all') return null;
+  const status = itadPresetStatusField(preset.id);
+  if (!status) return null;
+
+  if (stage === 'pending') {
+    return {
+      fieldId: status.fieldId,
+      operator: 'one_of',
+      value: `${status.statusPrefix} scheduled|${status.statusPrefix} pending`,
+    };
+  }
+
+  return {
+    fieldId: status.fieldId,
+    operator: 'equals',
+    value: `${status.statusPrefix} ${stage === 'in_progress' ? 'in progress' : 'completed'}`,
+  };
 }
 
 function setDragPayload(event: DragEvent, payload: DragPayload): void {
@@ -811,6 +853,7 @@ export default function DynamicReportingPage() {
   const [reportMode, setReportMode] = useState<ReportMode>('preset');
   const [selectedWorkflowPresetId, setSelectedWorkflowPresetId] = useState(WORKFLOW_PRESETS[0].id);
   const [workflowDateRange, setWorkflowDateRange] = useState(defaultWorkflowDateRange);
+  const [selectedItadStage, setSelectedItadStage] = useState<ItadPresetStage>('all');
   const [refreshing, setRefreshing] = useState(false);
 
   const records = useMemo(() => buildReportRecords(companies, dataset), [companies, dataset]);
@@ -1064,11 +1107,23 @@ export default function DynamicReportingPage() {
   const selectedWorkflowPreset =
     WORKFLOW_PRESETS.find((preset) => preset.id === selectedWorkflowPresetId) ?? WORKFLOW_PRESETS[0];
 
-  const applyWorkflowPresetConfig = (preset: WorkflowPreset, range = workflowDateRange) => {
+  const applyWorkflowPresetConfig = (
+    preset: WorkflowPreset,
+    range = workflowDateRange,
+    itadStage: ItadPresetStage = selectedItadStage,
+  ) => {
     const presetFilters: ReportFilter[] = preset.filters.map((filter, index) => ({
       id: `preset-${preset.id}-${index}`,
       ...filter,
     }));
+    const stageFilter = itadPresetStageFilter(preset, itadStage);
+
+    if (stageFilter) {
+      presetFilters.push({
+        id: `preset-${preset.id}-itad-stage`,
+        ...stageFilter,
+      });
+    }
 
     if (range.from.trim()) {
       presetFilters.push({
@@ -1108,6 +1163,13 @@ export default function DynamicReportingPage() {
     applyWorkflowPresetConfig(selectedWorkflowPreset);
   };
 
+  const changeItadStage = (stage: ItadPresetStage) => {
+    setSelectedItadStage(stage);
+    if (itadPresetStatusField(selectedWorkflowPreset.id)) {
+      applyWorkflowPresetConfig(selectedWorkflowPreset, workflowDateRange, stage);
+    }
+  };
+
   const downloadCsv = (csv: string, suffix: string) => {
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -1133,6 +1195,7 @@ export default function DynamicReportingPage() {
   }
 
   const SelectedWorkflowPresetIcon = selectedWorkflowPreset.icon;
+  const selectedItadStatusField = itadPresetStatusField(selectedWorkflowPreset.id);
 
   return (
     <div className="space-y-6 pb-8">
@@ -1314,6 +1377,24 @@ export default function DynamicReportingPage() {
                 </span>
               )}
             </div>
+
+            {selectedItadStatusField ? (
+              <label className="mb-3 block">
+                <span className="label-mono">ITAD status</span>
+                <ThemedSelect
+                  wrapperClassName="mt-1 w-full"
+                  className="h-10 text-[12px]"
+                  value={selectedItadStage}
+                  onChange={(event) => changeItadStage(event.target.value as ItadPresetStage)}
+                >
+                  {ITAD_PRESET_STAGE_OPTIONS.map((stage) => (
+                    <option key={stage.id} value={stage.id}>
+                      {stage.label}
+                    </option>
+                  ))}
+                </ThemedSelect>
+              </label>
+            ) : null}
 
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="sm:col-span-2">

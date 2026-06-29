@@ -8,6 +8,7 @@ export type ReportFilterOperator =
   | 'equals'
   | 'not_equals'
   | 'contains'
+  | 'one_of'
   | 'before'
   | 'after'
   | 'on_or_before'
@@ -388,6 +389,7 @@ export const REPORT_FILTER_OPERATORS: Record<ReportFieldType, Array<{ id: Report
   text: [
     { id: 'equals', label: 'is' },
     { id: 'not_equals', label: 'is not' },
+    { id: 'one_of', label: 'is any of' },
     { id: 'contains', label: 'contains' },
   ],
   date: [
@@ -756,6 +758,12 @@ export function applyReportFilters(records: ReportRecord[], filters: ReportFilte
       const actual = comparableFieldValue(record, filter.fieldId);
       const expected = comparableFilterValue(filter, field);
       switch (filter.operator) {
+        case 'one_of':
+          return filter.value
+            .split('|')
+            .map((value) => value.trim().toLowerCase())
+            .filter(Boolean)
+            .includes(actual);
         case 'not_equals':
           return actual !== expected;
         case 'contains':

@@ -57,4 +57,31 @@ describe('reportingEngine filters', () => {
 
     expect(filtered.map((record) => record.source_order_id)).toEqual(['B', 'C']);
   });
+
+  it('applies text any-of filters', () => {
+    const companies = [
+      {
+        id: 1,
+        name: 'Acme',
+        addresses: [],
+        orders: [
+          { id: 10, source_order_id: 'A', current_statuses: { data_wipe: 'data_wipe_scheduled' } },
+          { id: 11, source_order_id: 'B', current_statuses: { data_wipe: 'data_wipe_pending' } },
+          { id: 12, source_order_id: 'C', current_statuses: { data_wipe: 'data_wipe_completed' } },
+        ],
+      },
+    ] as any;
+
+    const records = buildReportRecords(companies, 'orders');
+    const filtered = applyReportFilters(records, [
+      {
+        id: 'stage',
+        fieldId: 'data_wipe_status',
+        operator: 'one_of',
+        value: 'data wipe scheduled|data wipe pending',
+      },
+    ]);
+
+    expect(filtered.map((record) => record.source_order_id)).toEqual(['A', 'B']);
+  });
 });
