@@ -16,6 +16,7 @@ describe('normalizeItadDashboardPayload', () => {
       in_progress: 0,
       completed_this_week: 0,
       marketplace_ready: 0,
+      uninspected_units: 0,
     });
     expect(payload.service_queues).toEqual([]);
     expect(payload.marketplace_queues).toEqual({

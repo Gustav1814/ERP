@@ -7,6 +7,7 @@ import {
   Clock,
   Database,
   Layers3,
+  PackageSearch,
   RefreshCw,
   Shield,
   ShoppingBag,
@@ -131,6 +132,7 @@ function ItadMetricCard({
   color: string;
   t: ThemeTokens;
   darkMode: boolean;
+  key?: string;
 }) {
   return (
     <MagicCard
@@ -529,6 +531,13 @@ export default function ItadDashboardPage({ t, darkMode }: ItadDashboardPageProp
       icon: AlertTriangle,
       color: t.red,
       detail: 'Orders past the 5 business-day threshold',
+    },
+    {
+      label: 'Uninspected Units',
+      value: metrics?.uninspected_units ?? 0,
+      icon: PackageSearch,
+      color: t.chartA,
+      detail: 'Laptop units with no next step assigned',
     },
     {
       label: 'Ready to push',

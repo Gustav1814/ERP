@@ -20,6 +20,7 @@ export type AdminDashboardItadHealth = {
   active_orders: number;
   sla_attention: number;
   marketplace_ready: number;
+  uninspected_units: number;
 };
 
 export type AdminDashboardMarketplaceHealth = {
@@ -106,6 +107,7 @@ const EMPTY_ITAD: AdminDashboardItadHealth = {
   active_orders: 0,
   sla_attention: 0,
   marketplace_ready: 0,
+  uninspected_units: 0,
 };
 
 const EMPTY_MARKETPLACE: AdminDashboardMarketplaceHealth = {
@@ -323,6 +325,7 @@ export function normalizeAdminDashboardPayload(raw: unknown): AdminDashboardPayl
         active_orders: safeCount(itadRecord.active_orders),
         sla_attention: safeCount(itadRecord.sla_attention),
         marketplace_ready: safeCount(itadRecord.marketplace_ready),
+        uninspected_units: safeCount(itadRecord.uninspected_units),
       },
       marketplace: {
         ready_to_push: safeCount(marketplaceRecord.ready_to_push),

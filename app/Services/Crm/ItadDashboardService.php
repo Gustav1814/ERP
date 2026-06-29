@@ -5,6 +5,7 @@ namespace App\Services\Crm;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class ItadDashboardService
 {
@@ -34,6 +35,7 @@ class ItadDashboardService
             'in_progress' => 0,
             'completed_this_week' => 0,
             'marketplace_ready' => 0,
+            'uninspected_units' => $this->countUninspectedLaptopUnits(),
         ];
 
         $queueCounts = [];
@@ -319,6 +321,12 @@ class ItadDashboardService
                 'orders' => $summaryMissingRows,
             ],
             [
+                'key' => 'uninspected_units',
+                'label' => 'Uninspected Units',
+                'count' => $metrics['uninspected_units'],
+                'orders' => [],
+            ],
+            [
                 'key' => 'active_orders',
                 'label' => 'Active ITAD Work',
                 'count' => $metrics['active_orders'],
@@ -347,7 +355,7 @@ class ItadDashboardService
     /**
      * Lightweight rollup for admin dashboard (metrics only, no queue hydration).
      *
-     * @return array{active_orders: int, sla_attention: int, marketplace_ready: int}
+     * @return array{active_orders: int, sla_attention: int, marketplace_ready: int, uninspected_units: int}
      */
     public function buildMetricsSummary(User $user): array
     {
@@ -357,7 +365,26 @@ class ItadDashboardService
             'active_orders' => (int) ($payload['metrics']['active_orders'] ?? 0),
             'sla_attention' => count($payload['attention'] ?? []),
             'marketplace_ready' => (int) ($payload['marketplace_readiness']['ready_to_push'] ?? $payload['metrics']['marketplace_ready'] ?? 0),
+            'uninspected_units' => (int) ($payload['metrics']['uninspected_units'] ?? 0),
         ];
+    }
+
+    private function countUninspectedLaptopUnits(): int
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return 0;
+        }
+
+        $query = DB::table('erp_order_inventory_summary_rows as rows')
+            ->whereRaw("LOWER(COALESCE(NULLIF(TRIM(rows.device_type), ''), NULLIF(TRIM(rows.inventory_type), ''))) = 'laptop'")
+            ->whereRaw("TRIM(COALESCE(rows.next_step, '')) = ''");
+
+        if (Schema::hasTable('erp_orders')) {
+            $query->join('erp_orders as orders', 'orders.id', '=', 'rows.erp_order_id')
+                ->whereNull('orders.deleted_at');
+        }
+
+        return (int) $query->count();
     }
 
     /**

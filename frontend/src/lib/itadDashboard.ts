@@ -74,6 +74,7 @@ export type ItadDashboardPayload = {
     in_progress: number;
     completed_this_week: number;
     marketplace_ready: number;
+    uninspected_units: number;
   };
   service_queues: ItadDashboardServiceQueue[];
   marketplace_queues: {
@@ -115,6 +116,7 @@ const EMPTY_METRICS: ItadDashboardPayload['metrics'] = {
   in_progress: 0,
   completed_this_week: 0,
   marketplace_ready: 0,
+  uninspected_units: 0,
 };
 
 function safeCount(value: unknown): number {
@@ -262,6 +264,7 @@ export function normalizeItadDashboardPayload(raw: unknown): ItadDashboardPayloa
       in_progress: safeCount(metricsRecord.in_progress),
       completed_this_week: safeCount(metricsRecord.completed_this_week),
       marketplace_ready: safeCount(metricsRecord.marketplace_ready),
+      uninspected_units: safeCount(metricsRecord.uninspected_units),
     },
     service_queues: Array.isArray(record.service_queues)
       ? record.service_queues

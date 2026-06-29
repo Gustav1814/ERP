@@ -29,6 +29,7 @@ class AdminDashboardServiceTest extends TestCase
                 'active_orders' => 4,
                 'sla_attention' => 2,
                 'marketplace_ready' => 1,
+                'uninspected_units' => 7,
             ]);
 
         $marketplace = Mockery::mock(MarketplaceDashboardService::class);
@@ -60,6 +61,7 @@ class AdminDashboardServiceTest extends TestCase
             + $payload['workflow_health']['dock']['sorting_in_progress'];
         $this->assertSame($expectedAttention, $payload['metrics']['workflow_attention']);
         $this->assertSame(4, $payload['workflow_health']['itad']['active_orders']);
+        $this->assertSame(7, $payload['workflow_health']['itad']['uninspected_units']);
         $this->assertSame(3, $payload['workflow_health']['marketplace']['ready_to_push']);
         $this->assertArrayNotHasKey('users_by_role', $payload);
         $this->assertArrayNotHasKey('recent_activity', $payload);
@@ -73,6 +75,7 @@ class AdminDashboardServiceTest extends TestCase
             'active_orders' => 0,
             'sla_attention' => 0,
             'marketplace_ready' => 0,
+            'uninspected_units' => 0,
         ]);
 
         $marketplace = Mockery::mock(MarketplaceDashboardService::class);

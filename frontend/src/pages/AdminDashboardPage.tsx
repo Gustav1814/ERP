@@ -417,6 +417,7 @@ export default function AdminDashboardPage({ t, darkMode, userPermissions }: Adm
       stats: [
         { label: 'Active orders', value: itad?.active_orders ?? 0 },
         { label: 'SLA attention', value: itad?.sla_attention ?? 0 },
+        { label: 'Uninspected Units', value: itad?.uninspected_units ?? 0 },
         { label: 'Marketplace ready', value: itad?.marketplace_ready ?? 0 },
       ],
     },

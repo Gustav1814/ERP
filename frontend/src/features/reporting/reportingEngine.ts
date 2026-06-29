@@ -138,6 +138,7 @@ export const REPORT_DIMENSIONS: ReportDimension[] = [
   dateDimension('marketplace_pushed_date', 'Marketplace pushed date', 'Dates'),
 
   textDimension('inventory_type', 'Inventory type', 'Detailed device', ['devices']),
+  textDimension('device_type', 'Device category', 'Detailed device', ['devices']),
   textDimension('inventory_number', 'Inventory sequence', 'Detailed device', ['devices']),
   textDimension('device_order_id', 'Device order ID', 'Detailed device', ['devices']),
   textDimension('part_number', 'Part number', 'Detailed device', ['devices']),
@@ -198,6 +199,11 @@ function countDistinctOrdersWhere(records: ReportRecord[], predicate: (record: R
   ).size;
 }
 
+function isUninspectedLaptopUnit(record: ReportRecord): boolean {
+  const category = cleanText(record.device_type) || cleanText(record.inventory_type);
+  return category.toLowerCase() === 'laptop' && cleanText(record.next_step) === '';
+}
+
 export const REPORT_MEASURES: ReportMeasure[] = [
   {
     id: 'record_count',
@@ -249,6 +255,14 @@ export const REPORT_MEASURES: ReportMeasure[] = [
     datasets: ['rough_inventory'],
     format: 'count',
     calculate: (records) => records.reduce((total, record) => total + record.__rough_quantity, 0),
+  },
+  {
+    id: 'uninspected_units',
+    label: 'Uninspected Units',
+    category: 'Device quality',
+    datasets: ['devices'],
+    format: 'count',
+    calculate: (records) => records.filter(isUninspectedLaptopUnit).length,
   },
   {
     id: 'serialized_device_count',
@@ -626,6 +640,7 @@ export function buildReportRecords(companies: Company[], dataset: ReportDatasetI
           ...base,
           __device_count: 1,
           inventory_type: cleanText(device.inventory_type ?? summary.device_type),
+          device_type: cleanText(summary.device_type),
           inventory_number: cleanText(device.inventory_number),
           device_order_id: cleanText(summary.order_id),
           part_number: cleanText(summary.part_number),
@@ -893,6 +908,7 @@ export const REPORT_SOURCE_COLUMNS: ReportSourceColumn[] = [
   sourceColumn('net_estimate_value', 'Estimated value after pickup cost'),
 
   sourceColumn('inventory_type', 'Inventory type', ['devices']),
+  sourceColumn('device_type', 'Device category', ['devices']),
   sourceColumn('inventory_number', 'Inventory sequence', ['devices']),
   sourceColumn('device_order_id', 'Device order ID', ['devices']),
   sourceColumn('part_number', 'Part number', ['devices']),
