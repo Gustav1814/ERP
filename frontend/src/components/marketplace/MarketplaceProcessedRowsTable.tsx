@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
-import { Td, Th, ThemedSelect } from '@/src/components/ui';
+import { Check, ChevronDown, PencilLine } from 'lucide-react';
+import { Td, Th } from '@/src/components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
 import { FloatingPortalMenu } from '@/src/components/ui/FloatingPortalMenu';
@@ -42,6 +42,11 @@ import {
 import { canEditMarketplace, readStoredPermissions } from '@/src/lib/erpPermissions';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { cn } from '@/src/lib/utils';
+import {
+  ReturnsSummaryRowModal,
+  buildReturnsSummaryDraft,
+  type ReturnsSummaryDraft,
+} from '@/src/components/marketplace/ReturnsSummaryRowModal';
 
 type MarketplaceProcessedRowsTableProps = {
   rows: MarketplaceInventoryRow[];
@@ -321,7 +326,7 @@ const RETURNS_EDITABLE_SUMMARY_COLUMN_IDS: SummaryColumnId[] = [
   'webcam_test_result',
 ];
 
-const RETURNS_HIDDEN_SUMMARY_COLUMN_IDS: SummaryColumnId[] = ['next_step', 'notes'];
+const RETURNS_HIDDEN_SUMMARY_COLUMN_IDS: SummaryColumnId[] = ['next_step', 'notes', 'created_at'];
 
 const RETURNS_EXTRA_COLUMNS = [
   { id: 'returns_next_step', label: 'Next Step' },
@@ -335,70 +340,8 @@ const RETURNS_EDITABLE_EXTRA_FIELD_IDS: ReturnsExtraFieldId[] = [
   'returns_notes',
 ];
 
-const COSMETIC_GRADE_OPTIONS = ['A+', 'A', 'A-', 'B', 'C', 'D'];
-
-function ReturnsInlineSelect({
-  value,
-  options,
-  onChange,
-  disabled,
-  ariaLabel,
-  wrapperClassName = 'min-w-[140px]',
-  menuMinWidth,
-  allowEmpty = true,
-}: {
-  value: string;
-  options: string[];
-  onChange: (next: string) => void;
-  disabled?: boolean;
-  ariaLabel: string;
-  wrapperClassName?: string;
-  menuMinWidth?: number;
-  allowEmpty?: boolean;
-}) {
-  const current = value.trim();
-  return (
-    <ThemedSelect
-      wrapperClassName={wrapperClassName}
-      className="h-9 text-[13px]"
-      value={current}
-      onChange={(event) => onChange(event.target.value)}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      placeholder="—"
-      menuMinWidth={menuMinWidth}
-    >
-      {allowEmpty ? <option value="">—</option> : null}
-      {current && !options.includes(current) ? <option value={current}>{current}</option> : null}
-      {options.map((option) => (
-        <option key={option} value={option}>
-          {option}
-        </option>
-      ))}
-    </ThemedSelect>
-  );
-}
-
 function returnsSummaryFieldKey(columnId: SummaryColumnId): string {
   return columnId === 'type' ? 'device_type' : columnId;
-}
-
-type ReturnsSummaryDraft = Record<string, string>;
-
-function buildReturnsSummaryDraft(raw: Record<string, unknown>): ReturnsSummaryDraft {
-  const draft: ReturnsSummaryDraft = {};
-  for (const columnId of RETURNS_EDITABLE_SUMMARY_COLUMN_IDS) {
-    const field = returnsSummaryFieldKey(columnId);
-    if (columnId === 'data_wipe_enabled') {
-      draft[field] = Boolean(raw[field]) ? 'yes' : 'no';
-    } else {
-      draft[field] = text(raw[field]);
-    }
-  }
-  for (const field of RETURNS_EDITABLE_EXTRA_FIELD_IDS) {
-    draft[field] = text(raw[field]);
-  }
-  return draft;
 }
 
 export function MarketplaceProcessedRowsTable({
@@ -421,7 +364,11 @@ export function MarketplaceProcessedRowsTable({
   const [draftListingStatus, setDraftListingStatus] = useState('');
   const [draftListedType, setDraftListedType] = useState('');
   const [draftPkTeamNotes, setDraftPkTeamNotes] = useState('');
-  const [draftReturnsSummary, setDraftReturnsSummary] = useState<ReturnsSummaryDraft>({});
+  const [returnsModalRow, setReturnsModalRow] = useState<SortableProcessedRow | null>(null);
+  const [returnsModalDraft, setReturnsModalDraft] = useState<ReturnsSummaryDraft>({});
+  const [returnsModalBaseline, setReturnsModalBaseline] = useState<ReturnsSummaryDraft>({});
+  const [returnsModalSaving, setReturnsModalSaving] = useState(false);
+  const [returnsModalError, setReturnsModalError] = useState('');
   const [savingRowKey, setSavingRowKey] = useState<string | null>(null);
   const [saveError, setSaveError] = useState('');
   const [selectedMoveToListedKeys, setSelectedMoveToListedKeys] = useState<Set<string>>(new Set());
@@ -440,6 +387,7 @@ export function MarketplaceProcessedRowsTable({
     stage === 'returns' && editableShipmentAndStatus && canEditMarketplaceFields;
   const showPullColumn = stage === 'processed' && canEditMarketplaceFields;
   const showPushColumn = stage === 'returns' && canEditReturnsSummary;
+  const showReturnsEditColumn = stage === 'returns' && canEditReturnsSummary;
   const canEditListingStatus =
     stage === 'listed' && editableListingStatus && canEditMarketplaceFields;
   const resolvedListingStatusOptions = useMemo(
@@ -656,15 +604,6 @@ export function MarketplaceProcessedRowsTable({
 
   const hasPendingChanges = useMemo(() => {
     if (!editingRow) return false;
-    if (canEditReturnsSummary) {
-      const baseline = buildReturnsSummaryDraft(editingRow.rawSummary);
-      return RETURNS_EDITABLE_SUMMARY_COLUMN_IDS.some((columnId) => {
-        const field = returnsSummaryFieldKey(columnId);
-        return (draftReturnsSummary[field] ?? '') !== (baseline[field] ?? '');
-      }) || RETURNS_EDITABLE_EXTRA_FIELD_IDS.some((field) => {
-        return (draftReturnsSummary[field] ?? '') !== (baseline[field] ?? '');
-      });
-    }
     const currentShipment = text(editingRow.rawSummary.marketplace_shipment_id);
     const currentShipmentDate = shipmentDateValue(editingRow.rawSummary.marketplace_shipment_date);
     const currentPkTeamNotes = text(editingRow.rawSummary.pk_team_notes);
@@ -687,10 +626,8 @@ export function MarketplaceProcessedRowsTable({
       nextListedType !== currentListedType
     );
   }, [
-    canEditReturnsSummary,
     draftListedType,
     draftPkTeamNotes,
-    draftReturnsSummary,
     draftShipmentDate,
     draftShipmentId,
     editingRow,
@@ -698,12 +635,79 @@ export function MarketplaceProcessedRowsTable({
     stage,
   ]);
 
+  const openReturnsRowModal = useCallback((row: SortableProcessedRow) => {
+    const draft = buildReturnsSummaryDraft(row.rawSummary);
+    setReturnsModalError('');
+    setReturnsModalRow(row);
+    setReturnsModalDraft(draft);
+    setReturnsModalBaseline(draft);
+  }, []);
+
+  const closeReturnsRowModal = useCallback(() => {
+    setReturnsModalRow(null);
+    setReturnsModalDraft({});
+    setReturnsModalBaseline({});
+    setReturnsModalError('');
+    setReturnsModalSaving(false);
+  }, []);
+
+  const saveReturnsRowModal = useCallback(async () => {
+    if (!returnsModalRow || saveInFlightRef.current) return;
+    const patchBody: Record<string, string | boolean> = {
+      lookup_serial_number: text(returnsModalRow.rawSummary.serial_number),
+      lookup_order_id: text(returnsModalRow.rawSummary.order_id),
+    };
+    for (const columnId of RETURNS_EDITABLE_SUMMARY_COLUMN_IDS) {
+      const field = returnsSummaryFieldKey(columnId);
+      const nextValue = returnsModalDraft[field] ?? '';
+      const currentValue = returnsModalBaseline[field] ?? '';
+      if (nextValue === currentValue) continue;
+      if (columnId === 'data_wipe_enabled') {
+        patchBody.data_wipe_enabled = nextValue.toLowerCase() === 'yes';
+      } else if (columnId === 'data_wipe_calendar') {
+        patchBody.data_wipe_calendar = normalizeWipeCalendarValue(nextValue);
+      } else {
+        patchBody[field] = nextValue;
+      }
+    }
+    for (const field of RETURNS_EDITABLE_EXTRA_FIELD_IDS) {
+      const nextValue = returnsModalDraft[field] ?? '';
+      const currentValue = returnsModalBaseline[field] ?? '';
+      if (nextValue === currentValue) continue;
+      patchBody[field] = nextValue;
+    }
+    if (Object.keys(patchBody).length <= 2) {
+      closeReturnsRowModal();
+      return;
+    }
+    saveInFlightRef.current = true;
+    setReturnsModalSaving(true);
+    setReturnsModalError('');
+    try {
+      const result = await patchReturnsSummaryRow(Number(returnsModalRow.order.id), patchBody);
+      closeReturnsRowModal();
+      onRowSaved?.(Number(returnsModalRow.order.id), {}, {
+        returns_summary: result.summary,
+        returns_row_key: returnsModalRow.key,
+      });
+    } catch (err) {
+      setReturnsModalError(err instanceof Error ? err.message : 'Unable to save returns row.');
+    } finally {
+      saveInFlightRef.current = false;
+      setReturnsModalSaving(false);
+    }
+  }, [
+    closeReturnsRowModal,
+    onRowSaved,
+    returnsModalBaseline,
+    returnsModalDraft,
+    returnsModalRow,
+  ]);
+
   const beginEdit = useCallback(
     (row: SortableProcessedRow) => {
       if (canEditReturnsSummary) {
-        setSaveError('');
-        setEditingRowKey(row.key);
-        setDraftReturnsSummary(buildReturnsSummaryDraft(row.rawSummary));
+        openReturnsRowModal(row);
         return;
       }
       if (!canEditShipmentFields && !canEditProcessedListedType && !canEditPkTeamNotes) return;
@@ -724,6 +728,7 @@ export function MarketplaceProcessedRowsTable({
       canEditProcessedListedType,
       canEditReturnsSummary,
       canEditShipmentFields,
+      openReturnsRowModal,
       resolvedListedTypeOptions,
       resolvedListingStatusOptions,
     ],
@@ -736,58 +741,10 @@ export function MarketplaceProcessedRowsTable({
     setDraftListingStatus('');
     setDraftListedType('');
     setDraftPkTeamNotes('');
-    setDraftReturnsSummary({});
   }, []);
 
   const commitEdit = useCallback(async () => {
     if (!editingRow || saveInFlightRef.current) return;
-    if (canEditReturnsSummary) {
-      const baseline = buildReturnsSummaryDraft(editingRow.rawSummary);
-      const patchBody: Record<string, string | boolean> = {
-        lookup_serial_number: text(editingRow.rawSummary.serial_number),
-        lookup_order_id: text(editingRow.rawSummary.order_id),
-      };
-      for (const columnId of RETURNS_EDITABLE_SUMMARY_COLUMN_IDS) {
-        const field = returnsSummaryFieldKey(columnId);
-        const nextValue = draftReturnsSummary[field] ?? '';
-        const currentValue = baseline[field] ?? '';
-        if (nextValue === currentValue) continue;
-        if (columnId === 'data_wipe_enabled') {
-          patchBody.data_wipe_enabled = nextValue.toLowerCase() === 'yes';
-        } else if (columnId === 'data_wipe_calendar') {
-          patchBody.data_wipe_calendar = normalizeWipeCalendarValue(nextValue);
-        } else {
-          patchBody[field] = nextValue;
-        }
-      }
-      for (const field of RETURNS_EDITABLE_EXTRA_FIELD_IDS) {
-        const nextValue = draftReturnsSummary[field] ?? '';
-        const currentValue = baseline[field] ?? '';
-        if (nextValue === currentValue) continue;
-        patchBody[field] = nextValue;
-      }
-      if (Object.keys(patchBody).length <= 2) {
-        cancelEdit();
-        return;
-      }
-      saveInFlightRef.current = true;
-      setSavingRowKey(editingRow.key);
-      setSaveError('');
-      try {
-        const result = await patchReturnsSummaryRow(Number(editingRow.order.id), patchBody);
-        cancelEdit();
-        onRowSaved?.(Number(editingRow.order.id), {}, {
-          returns_summary: result.summary,
-          returns_row_key: editingRow.key,
-        });
-      } catch (err) {
-        setSaveError(err instanceof Error ? err.message : 'Unable to save returns row.');
-      } finally {
-        saveInFlightRef.current = false;
-        setSavingRowKey(null);
-      }
-      return;
-    }
     if (!canEditShipmentFields && !canEditProcessedListedType && !canEditPkTeamNotes) return;
     const currentShipment = text(editingRow.rawSummary.marketplace_shipment_id);
     const currentShipmentDate = shipmentDateValue(editingRow.rawSummary.marketplace_shipment_date);
@@ -846,12 +803,10 @@ export function MarketplaceProcessedRowsTable({
   }, [
     canEditPkTeamNotes,
     canEditProcessedListedType,
-    canEditReturnsSummary,
     canEditShipmentFields,
     cancelEdit,
     draftListedType,
     draftPkTeamNotes,
-    draftReturnsSummary,
     draftShipmentDate,
     draftShipmentId,
     editingRow,
@@ -910,15 +865,14 @@ export function MarketplaceProcessedRowsTable({
     ],
   );
 
-  const showListingStatusColumn = stage === 'listed' || stage === 'sold' || stage === 'returns';
+  const showListingStatusColumn = stage === 'listed' || stage === 'sold';
+  const showShipmentAndPkColumns = stage !== 'returns';
   const showReturnedDateColumn = stage === 'returns';
   const showListedTypeColumn = stage === 'processed';
   const canEditRow =
-    stage === 'sold'
+    stage === 'sold' || stage === 'returns'
       ? false
-      : stage === 'returns'
-        ? canEditReturnsSummary
-        : canEditShipmentFields || canEditProcessedListedType || canEditPkTeamNotes;
+      : canEditShipmentFields || canEditProcessedListedType || canEditPkTeamNotes;
 
   return (
     <div className="erp-marketplace-processed-page">
@@ -934,10 +888,10 @@ export function MarketplaceProcessedRowsTable({
                 : 'Processed inventory'}
           </p>
           <p className="mt-0.5 text-xs text-muted">
-            {canEditRow
-              ? stage === 'returns'
-                ? 'Double-click a summary column to edit fields, or click Push on any row to move it back to Processed.'
-                : 'Double-click Shipment ID, Shipment Date, or PK Team Notes to edit, then click Save.'
+            {canEditReturnsSummary
+              ? 'Click the edit icon or double-click a row to edit in a modal, or use Push to move a row back to Processed.'
+              : canEditRow
+              ? 'Double-click Shipment ID, Shipment Date, or PK Team Notes to edit, then click Save.'
               : canEditListingStatus
                 ? 'Click the status badge to change listing status.'
                 : stage === 'sold'
@@ -1023,15 +977,24 @@ export function MarketplaceProcessedRowsTable({
                   <span className="sr-only">Push to Processed</span>
                 </Th>
               ) : null}
+              {showReturnsEditColumn ? (
+                <Th className="erp-mkt-action-col">
+                  <span className="sr-only">Edit row</span>
+                </Th>
+              ) : null}
               {showReturnedDateColumn ? <Th className="erp-mkt-col-returned-date">Returned Date</Th> : null}
               {showListedTypeColumn ? <Th className="erp-mkt-col-listed-type">Marketplace Listed</Th> : null}
               {showListingStatusColumn ? <Th className="erp-mkt-col-listing-status">Status</Th> : null}
-              <Th className="erp-mkt-col-shipment">Shipment ID</Th>
-              <Th className="erp-mkt-col-shipment-date">Shipment Date</Th>
-              <Th className="erp-mkt-col-pk-status">PK STATUS</Th>
-              <Th className="erp-mkt-col-date">Date</Th>
-              <Th className="erp-mkt-col-asin">ASIN</Th>
-              <Th className="erp-mkt-col-pk-notes">PK Team Notes</Th>
+              {showShipmentAndPkColumns ? (
+                <>
+                  <Th className="erp-mkt-col-shipment">Shipment ID</Th>
+                  <Th className="erp-mkt-col-shipment-date">Shipment Date</Th>
+                  <Th className="erp-mkt-col-pk-status">PK STATUS</Th>
+                  <Th className="erp-mkt-col-date">Date</Th>
+                  <Th className="erp-mkt-col-asin">ASIN</Th>
+                  <Th className="erp-mkt-col-pk-notes">PK Team Notes</Th>
+                </>
+              ) : null}
               {visibleSummaryColumns.map((column) => (
                 <SortableHeader
                   key={column.id}
@@ -1104,8 +1067,12 @@ export function MarketplaceProcessedRowsTable({
                     'transition-colors',
                     isSaving && 'opacity-70',
                     rowPulled && 'erp-summary-row--pulled',
-                    canEditRow && !rowMovedToListed && !rowPulled && 'hover:bg-subtle/50',
+                    (canEditRow || canEditReturnsSummary) &&
+                      !rowMovedToListed &&
+                      !rowPulled &&
+                      'hover:bg-subtle/50',
                     rowMovedToListed && 'erp-summary-row--moved-processed',
+                    isEditingRow && !canEditReturnsSummary && 'erp-summary-row--pk-edit',
                   )}
                 >
                   {showPullColumn ? (
@@ -1144,6 +1111,24 @@ export function MarketplaceProcessedRowsTable({
                         title="Clear return and move this row to Processed"
                       >
                         {isPushingToProcessed ? 'Pushing…' : 'Push'}
+                      </button>
+                    </Td>
+                  ) : null}
+                  {showReturnsEditColumn ? (
+                    <Td
+                      className="erp-mkt-action-col"
+                      onClick={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className="erp-table-icon-button"
+                        title="Edit return row"
+                        aria-label="Edit return row"
+                        onClick={() => openReturnsRowModal(row)}
+                        disabled={isSaving}
+                      >
+                        <PencilLine size={14} aria-hidden />
                       </button>
                     </Td>
                   ) : null}
@@ -1225,237 +1210,114 @@ export function MarketplaceProcessedRowsTable({
                       )}
                     </Td>
                   ) : null}
-                  <Td
-                    className={cn(
-                      'erp-mkt-col-shipment',
-                      canEditShipmentFields && 'erp-mkt-editable-cell',
-                      canEditShipmentFields && isEditingRow && 'erp-mkt-editable-cell--active',
-                    )}
-                    onDoubleClick={() => beginEdit(row)}
-                  >
-                    {canEditShipmentFields && isEditingRow ? (
-                      <input
-                        autoFocus
-                        type="text"
-                        className="erp-marketplace-inline-field erp-marketplace-inline-field--mono"
-                        value={draftShipmentId}
-                        onChange={(event) => setDraftShipmentId(event.target.value)}
-                        onKeyDown={handleEditKeyDown}
-                        disabled={isSaving}
-                        aria-label="Shipment ID"
-                        required
-                      />
-                    ) : (
-                      cellText(shipmentValue, { mono: true })
-                    )}
-                  </Td>
-                  <Td
-                    className={cn(
-                      'erp-mkt-col-shipment-date',
-                      canEditShipmentFields && 'erp-mkt-editable-cell',
-                      canEditShipmentFields && isEditingRow && 'erp-mkt-editable-cell--active',
-                    )}
-                    onDoubleClick={() => beginEdit(row)}
-                  >
-                    {canEditShipmentFields && isEditingRow ? (
-                      <MdyDatePicker
-                        value={draftShipmentDate}
-                        onChange={setDraftShipmentDate}
-                        allowClear={false}
-                        size="compact"
-                        className="erp-marketplace-inline-date"
-                        aria-label="Shipment date"
-                      />
-                    ) : (
-                      cellText(shipmentDate ? shipmentDateDisplay(shipmentDate) : '—')
-                    )}
-                  </Td>
-                  <Td className="erp-mkt-col-pk-status">{cellText(marketplaceCells.pkStatus)}</Td>
-                  <Td className="erp-mkt-col-date">{cellText(marketplaceCells.date)}</Td>
-                  <Td className="erp-mkt-col-asin">{cellText(marketplaceCells.asin, { mono: true })}</Td>
-                  <Td
-                    className={cn(
-                      'erp-mkt-col-pk-notes',
-                      canEditPkTeamNotes && 'erp-mkt-editable-cell',
-                      canEditPkTeamNotes && isEditingRow && 'erp-mkt-editable-cell--active',
-                    )}
-                    onDoubleClick={() => beginEdit(row)}
-                  >
-                    {canEditPkTeamNotes && isEditingRow ? (
-                      <input
-                        type="text"
-                        className="erp-marketplace-inline-field"
-                        value={draftPkTeamNotes}
-                        onChange={(event) => setDraftPkTeamNotes(event.target.value)}
-                        onKeyDown={handleEditKeyDown}
-                        disabled={isSaving}
-                        aria-label="PK team notes"
-                      />
-                    ) : (
-                      cellText(marketplaceCells.pkTeamNotes, { clamp: true })
-                    )}
-                  </Td>
+                  {showShipmentAndPkColumns ? (
+                    <>
+                      <Td
+                        className={cn(
+                          'erp-mkt-col-shipment',
+                          canEditShipmentFields && 'erp-mkt-editable-cell',
+                          canEditShipmentFields && isEditingRow && 'erp-mkt-editable-cell--active',
+                        )}
+                        onDoubleClick={() => beginEdit(row)}
+                      >
+                        {canEditShipmentFields && isEditingRow ? (
+                          <input
+                            autoFocus
+                            type="text"
+                            className="erp-marketplace-inline-field erp-marketplace-inline-field--mono"
+                            value={draftShipmentId}
+                            onChange={(event) => setDraftShipmentId(event.target.value)}
+                            onKeyDown={handleEditKeyDown}
+                            disabled={isSaving}
+                            aria-label="Shipment ID"
+                            required
+                          />
+                        ) : (
+                          cellText(shipmentValue, { mono: true })
+                        )}
+                      </Td>
+                      <Td
+                        className={cn(
+                          'erp-mkt-col-shipment-date',
+                          canEditShipmentFields && 'erp-mkt-editable-cell',
+                          canEditShipmentFields && isEditingRow && 'erp-mkt-editable-cell--active',
+                        )}
+                        onDoubleClick={() => beginEdit(row)}
+                      >
+                        {canEditShipmentFields && isEditingRow ? (
+                          <MdyDatePicker
+                            value={draftShipmentDate}
+                            onChange={setDraftShipmentDate}
+                            allowClear={false}
+                            size="compact"
+                            className="erp-marketplace-inline-date"
+                            aria-label="Shipment date"
+                          />
+                        ) : (
+                          cellText(shipmentDate ? shipmentDateDisplay(shipmentDate) : '—')
+                        )}
+                      </Td>
+                      <Td className="erp-mkt-col-pk-status">{cellText(marketplaceCells.pkStatus)}</Td>
+                      <Td className="erp-mkt-col-date">{cellText(marketplaceCells.date)}</Td>
+                      <Td className="erp-mkt-col-asin">{cellText(marketplaceCells.asin, { mono: true })}</Td>
+                      <Td
+                        className={cn(
+                          'erp-mkt-col-pk-notes',
+                          canEditPkTeamNotes && 'erp-mkt-editable-cell',
+                          canEditPkTeamNotes && isEditingRow && 'erp-mkt-editable-cell--active',
+                        )}
+                        onDoubleClick={() => beginEdit(row)}
+                      >
+                        {canEditPkTeamNotes && isEditingRow ? (
+                          <input
+                            type="text"
+                            className="erp-marketplace-inline-field"
+                            value={draftPkTeamNotes}
+                            onChange={(event) => setDraftPkTeamNotes(event.target.value)}
+                            onKeyDown={handleEditKeyDown}
+                            disabled={isSaving}
+                            aria-label="PK team notes"
+                          />
+                        ) : (
+                          cellText(marketplaceCells.pkTeamNotes, { clamp: true })
+                        )}
+                      </Td>
+                    </>
+                  ) : null}
                   {visibleSummaryColumns.map((column) => {
-                    const editableReturnsColumn =
-                      canEditReturnsSummary && RETURNS_EDITABLE_SUMMARY_COLUMN_IDS.includes(column.id);
-                    const field = returnsSummaryFieldKey(column.id);
+                    const openReturnsEdit = canEditReturnsSummary
+                      ? () => openReturnsRowModal(row)
+                      : undefined;
                     return (
                       <Td
                         key={column.id}
                         className={cn(
                           `erp-mkt-col-${column.id}`,
-                          editableReturnsColumn && 'erp-mkt-editable-cell',
-                          editableReturnsColumn && isEditingRow && 'erp-mkt-editable-cell--active',
+                          canEditReturnsSummary && 'erp-mkt-editable-cell',
                         )}
-                        onDoubleClick={
-                          editableReturnsColumn ? () => beginEdit(row) : undefined
-                        }
+                        onDoubleClick={openReturnsEdit}
                       >
-                        {editableReturnsColumn && isEditingRow ? (
-                          column.id === 'type' && deviceTypeOptions.length > 0 ? (
-                            <ReturnsInlineSelect
-                              value={draftReturnsSummary[field] ?? ''}
-                              options={deviceTypeOptions}
-                              onChange={(next) =>
-                                setDraftReturnsSummary((prev) => ({
-                                  ...prev,
-                                  [field]: next,
-                                }))
-                              }
-                              disabled={isSaving}
-                              ariaLabel={column.label}
-                            />
-                          ) : column.id === 'cosmetic_condition_grade' ? (
-                            <ReturnsInlineSelect
-                              value={draftReturnsSummary[field] ?? ''}
-                              options={COSMETIC_GRADE_OPTIONS}
-                              onChange={(next) =>
-                                setDraftReturnsSummary((prev) => ({
-                                  ...prev,
-                                  [field]: next,
-                                }))
-                              }
-                              disabled={isSaving}
-                              ariaLabel={column.label}
-                              wrapperClassName="w-[90px]"
-                            />
-                          ) : column.id === 'data_wipe_enabled' ? (
-                            <ReturnsInlineSelect
-                              value={
-                                (draftReturnsSummary[field] ?? 'no').toLowerCase() === 'yes' ? 'Yes' : 'No'
-                              }
-                              options={['No', 'Yes']}
-                              onChange={(next) =>
-                                setDraftReturnsSummary((prev) => ({
-                                  ...prev,
-                                  [field]: next.toLowerCase() === 'yes' ? 'yes' : 'no',
-                                }))
-                              }
-                              disabled={isSaving}
-                              ariaLabel={column.label}
-                              wrapperClassName="w-[90px]"
-                              allowEmpty={false}
-                            />
-                          ) : column.id === 'data_wipe_calendar' ? (
-                            <MdyDatePicker
-                              value={normalizeWipeCalendarValue(draftReturnsSummary[field] ?? '')}
-                              onChange={(next) =>
-                                setDraftReturnsSummary((prev) => ({
-                                  ...prev,
-                                  [field]: next,
-                                }))
-                              }
-                              disabled={isSaving}
-                              aria-label={column.label}
-                            />
-                          ) : (
-                            <input
-                              type="text"
-                              className="erp-marketplace-inline-field"
-                              value={draftReturnsSummary[field] ?? ''}
-                              onChange={(event) =>
-                                setDraftReturnsSummary((prev) => ({
-                                  ...prev,
-                                  [field]: event.target.value,
-                                }))
-                              }
-                              onKeyDown={handleEditKeyDown}
-                              disabled={isSaving}
-                              aria-label={column.label}
-                            />
-                          )
-                        ) : (
-                          summaryCellDisplay(row, column.id)
-                        )}
+                        {summaryCellDisplay(row, column.id)}
                       </Td>
                     );
                   })}
                   {stage === 'returns'
                     ? RETURNS_EXTRA_COLUMNS.map((column) => {
                         const field = column.id;
-                        const editable = canEditReturnsSummary;
                         return (
                           <Td
                             key={column.id}
                             className={cn(
                               `erp-mkt-col-${column.id}`,
-                              editable && 'erp-mkt-editable-cell',
-                              editable && isEditingRow && 'erp-mkt-editable-cell--active',
+                              canEditReturnsSummary && 'erp-mkt-editable-cell',
                             )}
-                            onDoubleClick={editable ? () => beginEdit(row) : undefined}
+                            onDoubleClick={
+                              canEditReturnsSummary ? () => openReturnsRowModal(row) : undefined
+                            }
                           >
-                            {editable && isEditingRow ? (
-                              field === 'returns_next_step' && nextStepNames.length > 0 ? (
-                                <ReturnsInlineSelect
-                                  value={draftReturnsSummary[field] ?? ''}
-                                  options={nextStepNames}
-                                  onChange={(next) =>
-                                    setDraftReturnsSummary((prev) => ({
-                                      ...prev,
-                                      [field]: next,
-                                    }))
-                                  }
-                                  disabled={isSaving}
-                                  ariaLabel={column.label}
-                                  wrapperClassName="w-[280px]"
-                                  menuMinWidth={320}
-                                />
-                              ) : field === 'returns_notes' ? (
-                                <textarea
-                                  className="erp-marketplace-inline-field min-h-[2.5rem] resize-y"
-                                  value={draftReturnsSummary[field] ?? ''}
-                                  onChange={(event) =>
-                                    setDraftReturnsSummary((prev) => ({
-                                      ...prev,
-                                      [field]: event.target.value,
-                                    }))
-                                  }
-                                  onKeyDown={handleEditKeyDown}
-                                  disabled={isSaving}
-                                  aria-label={column.label}
-                                  rows={2}
-                                />
-                              ) : (
-                                <input
-                                  type="text"
-                                  className="erp-marketplace-inline-field"
-                                  value={draftReturnsSummary[field] ?? ''}
-                                  onChange={(event) =>
-                                    setDraftReturnsSummary((prev) => ({
-                                      ...prev,
-                                      [field]: event.target.value,
-                                    }))
-                                  }
-                                  onKeyDown={handleEditKeyDown}
-                                  disabled={isSaving}
-                                  aria-label={column.label}
-                                />
-                              )
-                            ) : (
-                              cellText(text(row.rawSummary[field]), {
-                                clamp: field === 'returns_notes',
-                              })
-                            )}
+                            {cellText(text(row.rawSummary[field]), {
+                              clamp: field === 'returns_notes',
+                            })}
                           </Td>
                         );
                       })
@@ -1466,6 +1328,23 @@ export function MarketplaceProcessedRowsTable({
           </tbody>
         </table>
       </SummaryTableScrollShell>
+
+      {returnsModalRow ? (
+        <ReturnsSummaryRowModal
+          draft={returnsModalDraft}
+          orderIdDisplay={formatReturnedOrderIdDisplay(
+            returnsModalRow.rawSummary.order_id,
+            returnsModalRow.rawSummary.return_count,
+          )}
+          deviceTypeOptions={deviceTypeOptions}
+          nextStepOptions={nextStepNames}
+          saving={returnsModalSaving}
+          error={returnsModalError}
+          onChange={(patch) => setReturnsModalDraft((prev) => ({ ...prev, ...patch }))}
+          onClose={closeReturnsRowModal}
+          onSave={() => void saveReturnsRowModal()}
+        />
+      ) : null}
     </div>
   );
 }
