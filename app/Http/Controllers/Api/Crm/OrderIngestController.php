@@ -1390,10 +1390,18 @@ class OrderIngestController extends Controller
             $value = $summary[$column];
             if ($column === 'pulled') {
                 $payload[$column] = (int) (bool) $value;
+            } elseif (in_array($column, ['marketplace_pushed_at', 'marketplace_processed_at', 'marketplace_listed_at'], true)) {
+                $payload[$column] = $this->nullableSummaryTimestamp($value);
             } elseif (in_array($column, ['marketplace_shipment_date', 'pk_date'], true)) {
-                $payload[$column] = trim((string) $value) !== '' ? $value : null;
-            } elseif (in_array($column, ['marketplace_listing_status', 'marketplace_listed_at'], true)) {
-                $payload[$column] = trim((string) $value) !== '' ? $value : null;
+                $payload[$column] = $this->normalizeMarketplaceShipmentDate($value);
+            } elseif (in_array($column, [
+                'marketplace_pushed_by',
+                'marketplace_processed_by',
+                'marketplace_shipment_id',
+                'marketplace_listed_type',
+                'marketplace_listing_status',
+            ], true)) {
+                $payload[$column] = $this->nullableSummaryString($value);
             } else {
                 $payload[$column] = is_scalar($value) || $value === null ? $value : (string) $value;
             }
@@ -4660,6 +4668,35 @@ class OrderIngestController extends Controller
         $fallback = trim((string) $value);
 
         return $fallback !== '' ? substr($fallback, 0, 50) : null;
+    }
+
+    private function nullableSummaryTimestamp(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $trimmed = trim((string) $value);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        try {
+            return \Illuminate\Support\Carbon::parse($trimmed)->toDateTimeString();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function nullableSummaryString(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $trimmed = trim((string) $value);
+
+        return $trimmed !== '' ? $trimmed : null;
     }
 
     private function normalizeWipeCalendarDate(mixed $value): ?string
