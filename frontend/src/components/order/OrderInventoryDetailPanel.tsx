@@ -557,45 +557,16 @@ function NextStepMultiSelect({
   onChange: (next: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const [menuRect, setMenuRect] = useState<{ left: number; top: number; width: number } | null>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const selected = parseNextStepValues(value);
   const mergedOptions = sortTextValues(uniqueNonEmptyValues([...options, ...selected]));
   const selectedLookup = new Set(selected.map((item) => item.toLowerCase()));
+  const estimatedHeight = Math.min(320, Math.max(140, mergedOptions.length * 40 + 12));
 
-  useEffect(() => {
-    if (!open) return;
-    const updatePosition = () => {
-      const rect = ref.current?.getBoundingClientRect();
-      if (!rect) return;
-      setMenuRect({
-        left: rect.left,
-        top: rect.bottom + 6,
-        width: rect.width,
-      });
-    };
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target;
-      if (target instanceof Node && ref.current?.contains(target)) return;
-      if (target instanceof Node && menuRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    updatePosition();
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition, true);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
-    };
-  }, [open]);
+  const close = () => {
+    setOpen(false);
+    setAnchor(null);
+  };
 
   const toggleOption = (option: string) => {
     const exists = selectedLookup.has(option.toLowerCase());
@@ -606,11 +577,21 @@ function NextStepMultiSelect({
   };
 
   return (
-    <div ref={ref} className="relative w-[180px]">
+    <div className="relative w-[180px]">
       <button
         type="button"
         className="input-surface flex min-h-10 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (open) {
+            close();
+            return;
+          }
+          setAnchor(event.currentTarget);
+          setOpen(true);
+        }}
+        onKeyDown={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
         aria-haspopup="listbox"
         aria-expanded={open}
       >
@@ -620,15 +601,15 @@ function NextStepMultiSelect({
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted transition-transform', open && 'rotate-180')} />
       </button>
 
-      {open && menuRect
-        ? createPortal(
-        <div
-          ref={menuRef}
-          role="listbox"
-          aria-multiselectable="true"
-          className="inhouse-status-menu fixed z-[10000] max-h-64 overflow-auto rounded-xl p-1"
-          style={{ left: menuRect.left, top: menuRect.top, width: menuRect.width }}
-        >
+      <FloatingPortalMenu
+        open={open}
+        anchor={open ? anchor : null}
+        onClose={close}
+        minWidth={Math.max(180, anchor?.getBoundingClientRect().width ?? 180)}
+        estimatedHeight={estimatedHeight}
+        role="listbox"
+        aria-label="Next step options"
+      >
           {mergedOptions.length > 0 ? (
             mergedOptions.map((option) => {
               const isSelected = selectedLookup.has(option.toLowerCase());
@@ -640,7 +621,10 @@ function NextStepMultiSelect({
                   aria-selected={isSelected}
                   data-selected={isSelected ? 'true' : undefined}
                   className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors"
-                  onClick={() => toggleOption(option)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleOption(option);
+                  }}
                 >
                   <span>{option}</span>
                   {isSelected ? <Check className="h-4 w-4" aria-hidden /> : null}
@@ -650,10 +634,7 @@ function NextStepMultiSelect({
           ) : (
             <div className="px-3 py-2 text-sm text-muted">No options in Settings.</div>
           )}
-        </div>,
-          document.body,
-        )
-        : null}
+      </FloatingPortalMenu>
     </div>
   );
 }
