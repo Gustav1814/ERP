@@ -28,6 +28,8 @@ export type SummaryCsvExportSummary = {
   notes: string;
   data_wipe_enabled: boolean;
   data_wipe_calendar: string;
+  erasure_method_1: string;
+  erasure_result_1: string;
   hdd_model: string;
   hdd_serial_number: string;
   secondary_hdd_model: string;
@@ -85,6 +87,8 @@ export function summaryFormToImportRow(
     notes: String(summary.notes ?? '').trim(),
     data_wipe_enabled: Boolean(summary.data_wipe_enabled),
     data_wipe_calendar: normalizeWipeCalendarValue(String(summary.data_wipe_calendar ?? '')),
+    erasure_method_1: String(summary.erasure_method_1 ?? '').trim(),
+    erasure_result_1: String(summary.erasure_result_1 ?? '').trim(),
     hdd_model: String(summary.hdd_model ?? '').trim(),
     hdd_serial_number: String(summary.hdd_serial_number ?? '').trim(),
     secondary_hdd_model: String(summary.secondary_hdd_model ?? '').trim(),
@@ -133,6 +137,8 @@ export function summaryCsvImportRowToErpCells(row: SummaryCsvImportRow, inventor
     row.notes,
     formatBooleanForCsv(row.data_wipe_enabled),
     row.data_wipe_calendar,
+    row.erasure_method_1,
+    row.erasure_result_1,
     row.hdd_model,
     row.hdd_serial_number,
     row.secondary_hdd_model,

@@ -13,6 +13,7 @@ export const navItems = [
       { id: 'marketplace-listed', label: 'Listed' },
       { id: 'marketplace-sold', label: 'Sold' },
       { id: 'marketplace-returns', label: 'Returns' },
+      { id: 'marketplace-lost', label: 'Lost' },
     ],
   },
   { id: 'users', label: 'User Management', requireAnyPermission: ['users.manage', 'roles.manage'] },

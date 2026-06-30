@@ -177,10 +177,14 @@ class OrderRelationalSyncService
 
         $columns = ['id', 'order_id', 'created_at'];
         $hasPulled = Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled');
+        $hasLost = Schema::hasColumn('erp_order_inventory_summary_rows', 'lost');
         $hasReturned = Schema::hasColumn('erp_order_inventory_summary_rows', 'returned');
         $hasReturnCount = Schema::hasColumn('erp_order_inventory_summary_rows', 'return_count');
         if ($hasPulled) {
             $columns[] = 'pulled';
+        }
+        if ($hasLost) {
+            $columns[] = 'lost';
         }
         if ($hasReturned) {
             $columns[] = 'returned';
@@ -221,6 +225,9 @@ class OrderRelationalSyncService
             $preserved = [];
             if ($hasPulled) {
                 $preserved['pulled'] = self::bool($row->pulled ?? false);
+            }
+            if ($hasLost) {
+                $preserved['lost'] = self::bool($row->lost ?? false);
             }
             if ($hasReturned) {
                 $preserved['returned'] = self::bool($row->returned ?? false);
@@ -496,6 +503,8 @@ class OrderRelationalSyncService
                 'notes' => self::nullableString($summary['notes'] ?? null),
                 'data_wipe_enabled' => self::bool($summary['data_wipe_enabled'] ?? false),
                 'data_wipe_calendar' => self::nullableString($summary['data_wipe_calendar'] ?? null),
+                'erasure_method_1' => self::nullableString($summary['erasure_method_1'] ?? null),
+                'erasure_result_1' => self::nullableString($summary['erasure_result_1'] ?? null),
                 'hdd_model' => self::nullableString($summary['hdd_model'] ?? null),
                 'hdd_serial_number' => self::nullableString($summary['hdd_serial_number'] ?? null),
                 'secondary_hdd_model' => self::nullableString($summary['secondary_hdd_model'] ?? null),
@@ -530,6 +539,13 @@ class OrderRelationalSyncService
                         'pulled' => array_key_exists('pulled', $summary)
                             ? self::bool($summary['pulled'])
                             : self::bool($preserved['pulled'] ?? false),
+                    ]
+                    : [],
+                Schema::hasColumn('erp_order_inventory_summary_rows', 'lost')
+                    ? [
+                        'lost' => array_key_exists('lost', $summary)
+                            ? self::bool($summary['lost'])
+                            : self::bool($preserved['lost'] ?? false),
                     ]
                     : [],
                 Schema::hasColumn('erp_order_inventory_summary_rows', 'returned')

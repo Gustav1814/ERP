@@ -19,6 +19,7 @@ class MarketplaceDashboardClassifier
         'sold',
         'returns',
         'pulled',
+        'lost',
         'excluded',
     ];
 
@@ -51,6 +52,10 @@ class MarketplaceDashboardClassifier
 
         if ($this->rowIsReturned($row)) {
             return 'returns';
+        }
+
+        if ($this->rowIsLost($row)) {
+            return 'lost';
         }
 
         if ($this->rowIsPulled($row)) {
@@ -129,6 +134,12 @@ class MarketplaceDashboardClassifier
     public function rowIsReturned(array $row): bool
     {
         return $this->truthyFlag($row['returned'] ?? false);
+    }
+
+    /** @param  array<string, mixed>  $row */
+    public function rowIsLost(array $row): bool
+    {
+        return $this->truthyFlag($row['lost'] ?? false);
     }
 
     /** @param  array<string, mixed>  $row */

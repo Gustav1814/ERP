@@ -11,7 +11,7 @@ import {
 } from '@/src/lib/marketplaceServiceExclusion';
 import { marketplacePkStatusIsListed, normalizeMarketplacePkStatus } from '@/src/lib/marketplacePkStatus';
 
-export type MarketplaceStageRowFilter = 'pending-processing' | 'processed' | 'listed' | 'sold' | 'returns';
+export type MarketplaceStageRowFilter = 'pending-processing' | 'processed' | 'listed' | 'sold' | 'returns' | 'lost';
 
 export type MarketplaceInventoryRow = {
   key: string;
@@ -145,6 +145,12 @@ export function marketplaceRowIsPulled(summary: Record<string, unknown>): boolea
   return false;
 }
 
+export function marketplaceRowIsLost(summary: Record<string, unknown>): boolean {
+  const value = summary.lost;
+  if (value === true || value === 1 || value === '1') return true;
+  return false;
+}
+
 export function marketplaceRowIsReturned(summary: Record<string, unknown>): boolean {
   const value = summary.returned;
   if (value === true || value === 1 || value === '1') return true;
@@ -211,7 +217,8 @@ export function marketplaceRowsForStage(
       (row) =>
         marketplaceRowIsProcessed(row.summary) &&
         !marketplaceRowIsListed(row.summary) &&
-        !marketplaceRowIsSold(row.summary),
+        !marketplaceRowIsSold(row.summary) &&
+        !marketplaceRowIsLost(row.summary),
     );
   }
   if (stage === 'listed') {
@@ -227,6 +234,9 @@ export function marketplaceRowsForStage(
   }
   if (stage === 'returns') {
     return all.filter((row) => marketplaceRowIsReturned(row.summary));
+  }
+  if (stage === 'lost') {
+    return all.filter((row) => marketplaceRowIsLost(row.summary));
   }
   return all.filter((row) => marketplaceRowIsPending(row.summary));
 }

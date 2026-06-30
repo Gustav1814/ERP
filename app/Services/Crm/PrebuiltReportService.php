@@ -14,6 +14,7 @@ class PrebuiltReportService
         'order.marketplace_summary_row_pushed',
         'order.marketplace_summary_row_processed',
         'order.marketplace_summary_row_pulled',
+        'order.marketplace_summary_row_lost',
         'order.marketplace_summary_row_updated',
         'order.returns_summary_row_updated',
         'order.returns_summary_row_returned_to_processed',
@@ -847,6 +848,7 @@ class PrebuiltReportService
             'order.marketplace_summary_row_pushed' => $this->journeyEvent('Pending Processing', 'Marketplace', 'Device pushed to marketplace queue', $createdAt, $actor),
             'order.marketplace_summary_row_processed' => $this->journeyEvent('Processed', 'Marketplace', 'Device moved to processed', $createdAt, $actor),
             'order.marketplace_summary_row_pulled' => $this->journeyEvent('Pulled', 'Marketplace', 'Device pulled from marketplace', $createdAt, $actor),
+            'order.marketplace_summary_row_lost' => $this->journeyEvent('Lost', 'Marketplace', 'Device marked lost from marketplace', $createdAt, $actor),
             'order.returns_summary_row_returned_to_processed' => $this->journeyEvent(
                 'Returned to processed',
                 'Marketplace',

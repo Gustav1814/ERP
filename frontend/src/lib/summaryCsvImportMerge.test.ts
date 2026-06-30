@@ -31,6 +31,8 @@ function row(orderId: string, inventoryType = 'Server'): SummaryCsvImportRow {
     notes: '',
     data_wipe_enabled: false,
     data_wipe_calendar: '',
+    erasure_method_1: '',
+    erasure_result_1: '',
     hdd_model: '',
     hdd_serial_number: '',
     secondary_hdd_model: '',

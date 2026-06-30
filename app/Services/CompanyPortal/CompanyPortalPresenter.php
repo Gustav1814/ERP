@@ -284,7 +284,7 @@ class CompanyPortalPresenter
         $allow = [
             'inventory_type', 'inventory_number', 'device_type', 'order_id', 'serial_number', 'location', 'part_number', 'model_type',
             'processor', 'gpu', 'ram', 'storage', 'os', 'battery_health', 'display', 'touch',
-            'cosmetic_condition_grade', 'data_wipe_enabled', 'data_wipe_calendar', 'next_step', 'notes',
+            'cosmetic_condition_grade', 'data_wipe_enabled', 'data_wipe_calendar', 'erasure_method_1', 'erasure_result_1', 'next_step', 'notes',
             'hdd_model', 'hdd_serial_number', 'secondary_hdd_model', 'secondary_hdd_serial_number',
             'quantity', 'weight_lbs',
         ];

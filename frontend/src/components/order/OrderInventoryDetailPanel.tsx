@@ -1163,6 +1163,8 @@ export function OrderInventoryDetailPanel({
     notes: string;
     data_wipe_enabled: boolean;
     data_wipe_calendar: string;
+    erasure_method_1: string;
+    erasure_result_1: string;
     hdd_model: string;
     hdd_serial_number: string;
     secondary_hdd_model: string;
@@ -1334,6 +1336,8 @@ export function OrderInventoryDetailPanel({
     notes: String(summary.notes ?? '').trim(),
     data_wipe_enabled: Boolean(summary.data_wipe_enabled ?? false),
     data_wipe_calendar: normalizeWipeCalendarValue(String(summary.data_wipe_calendar ?? '')),
+    erasure_method_1: String(summary.erasure_method_1 ?? '').trim(),
+    erasure_result_1: String(summary.erasure_result_1 ?? '').trim(),
     hdd_model: String(summary.hdd_model ?? '').trim(),
     hdd_serial_number: String(summary.hdd_serial_number ?? '').trim(),
     secondary_hdd_model: String(summary.secondary_hdd_model ?? '').trim(),
@@ -1931,6 +1935,8 @@ export function OrderInventoryDetailPanel({
       '',
       '',
       '',
+      '',
+      '',
     ];
     const csv = `${SUMMARY_CSV_ERP_HEADERS.join(',')}\n${sampleLine.join(',')}\n`;
     downloadSummaryCsv(csv, 'inventory_summary_template.csv');
@@ -1967,6 +1973,8 @@ export function OrderInventoryDetailPanel({
     notes: row.notes,
     data_wipe_enabled: row.data_wipe_enabled,
     data_wipe_calendar: row.data_wipe_calendar,
+    erasure_method_1: row.erasure_method_1,
+    erasure_result_1: row.erasure_result_1,
     hdd_model: row.hdd_model,
     hdd_serial_number: row.hdd_serial_number,
     secondary_hdd_model: row.secondary_hdd_model,
@@ -8150,6 +8158,24 @@ export function OrderInventoryDetailPanel({
                       readOnly={isMarketplaceView}
                     />
                   ) : null}
+                  {isSummaryColumnVisible('erasure_method_1') ? (
+                    <SortableSummaryTh
+                      columnId="erasure_method_1"
+                      label="Erasure method 1"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
+                    />
+                  ) : null}
+                  {isSummaryColumnVisible('erasure_result_1') ? (
+                    <SortableSummaryTh
+                      columnId="erasure_result_1"
+                      label="Erasure result 1"
+                      sortStack={summarySortStack}
+                      onSort={handleSummarySortClick}
+                      readOnly={isMarketplaceView}
+                    />
+                  ) : null}
                   {isSummaryColumnVisible('hdd_model') ? (
                     <SortableSummaryTh
                       columnId="hdd_model"
@@ -8845,6 +8871,40 @@ export function OrderInventoryDetailPanel({
                           )}
                         </Td>
                       ) : null}
+                      {isSummaryColumnVisible('erasure_method_1') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[130px]"
+                              value={s.erasure_method_1}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                  erasure_method_1: e.target.value,
+                                })
+                              }
+                            />
+                          ) : (
+                            s.erasure_method_1 || '—'
+                          )}
+                        </Td>
+                      ) : null}
+                      {isSummaryColumnVisible('erasure_result_1') ? (
+                        <Td>
+                          {isEditing ? (
+                            <input
+                              className="input-surface w-[130px]"
+                              value={s.erasure_result_1}
+                              onChange={(e) =>
+                                patchDeviceSummary(row.deviceId, row.summaryIdx, {
+                                  erasure_result_1: e.target.value,
+                                })
+                              }
+                            />
+                          ) : (
+                            s.erasure_result_1 || '—'
+                          )}
+                        </Td>
+                      ) : null}
                       {isSummaryColumnVisible('hdd_model') ? (
                         <Td>
                           {isEditing ? (
@@ -9314,6 +9374,8 @@ export function OrderInventoryDetailPanel({
                 label="Wipe Date"
                 value={formatSummaryWipeDate(summaryRowModalDraft.data_wipe_calendar) || '—'}
               />
+              <SummaryRowReadOnlyField label="Erasure method 1" value={summaryRowModalDraft.erasure_method_1} />
+              <SummaryRowReadOnlyField label="Erasure result 1" value={summaryRowModalDraft.erasure_result_1} />
               <SummaryRowReadOnlyField label="HDD Model" value={summaryRowModalDraft.hdd_model} />
               <SummaryRowReadOnlyField label="HDD Serial" value={summaryRowModalDraft.hdd_serial_number} />
               <SummaryRowReadOnlyField label="Secondary HDD Model" value={summaryRowModalDraft.secondary_hdd_model} />
@@ -9466,6 +9528,24 @@ export function OrderInventoryDetailPanel({
                   aria-label="Wipe date"
                 />
               </div>
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Erasure method 1</span>
+              <input
+                className="input-surface mt-1 w-full"
+                value={summaryRowModalDraft.erasure_method_1}
+                onChange={(event) => patchSummaryRowModalDraft({ erasure_method_1: event.target.value })}
+              />
+            </label>
+
+            <label className="block">
+              <span className="label-mono">Erasure result 1</span>
+              <input
+                className="input-surface mt-1 w-full"
+                value={summaryRowModalDraft.erasure_result_1}
+                onChange={(event) => patchSummaryRowModalDraft({ erasure_result_1: event.target.value })}
+              />
             </label>
 
             <label className="block">

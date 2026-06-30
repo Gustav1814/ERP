@@ -28,6 +28,8 @@ export type SummaryCsvImportRow = {
   notes: string;
   data_wipe_enabled: boolean;
   data_wipe_calendar: string;
+  erasure_method_1: string;
+  erasure_result_1: string;
   hdd_model: string;
   hdd_serial_number: string;
   secondary_hdd_model: string;
@@ -66,6 +68,8 @@ export const SUMMARY_CSV_ERP_HEADERS = [
   'notes',
   'data_wipe_enabled',
   'data_wipe_calendar',
+  'erasure_method_1',
+  'erasure_result_1',
   'hdd_model',
   'hdd_serial_number',
   'secondary_hdd_model',
@@ -380,7 +384,8 @@ function mapAikenRow(
   );
 
   const inventoryType = titleCaseInventoryType(productType);
-  const erasureResult = getCell(columns, headerIndex, ['erasure result 1', 'erasure result']);
+  const erasureMethod = getCell(columns, headerIndex, ['erasure method 1', 'erasure method', 'erasure_method_1']);
+  const erasureResult = getCell(columns, headerIndex, ['erasure result 1', 'erasure result', 'erasure_result_1']);
   const erasureTimestamp = getCell(columns, headerIndex, [
     'erasure timestamp 1',
     'erasure timestamp',
@@ -423,6 +428,8 @@ function mapAikenRow(
     data_wipe_enabled:
       parseBooleanLike(erasureResult) || Boolean(normalizeWipeCalendarValue(erasureTimestamp)),
     data_wipe_calendar: normalizeWipeCalendarValue(erasureTimestamp),
+    erasure_method_1: erasureMethod,
+    erasure_result_1: erasureResult,
     hdd_model: hddModel,
     hdd_serial_number: storageSerial1,
     secondary_hdd_model: secondaryHddModel,
@@ -498,7 +505,13 @@ function mapErpRow(
     ]),
     notes: getCell(columns, headerIndex, ['notes', 'observnotes', 'observ notes']),
     data_wipe_enabled: parseBooleanLike(
-      getCell(columns, headerIndex, ['data_wipe_enabled', 'data wipe', 'erasure result 1', 'erasure result']),
+      getCell(columns, headerIndex, [
+        'data_wipe_enabled',
+        'data wipe',
+        'erasure result 1',
+        'erasure result',
+        'erasure_result_1',
+      ]),
     ),
     data_wipe_calendar: normalizeWipeCalendarValue(
       getCell(columns, headerIndex, [
@@ -509,6 +522,16 @@ function mapErpRow(
         'erasure timestamp',
       ]),
     ),
+    erasure_method_1: getCell(columns, headerIndex, [
+      'erasure_method_1',
+      'erasure method 1',
+      'erasure method',
+    ]),
+    erasure_result_1: getCell(columns, headerIndex, [
+      'erasure_result_1',
+      'erasure result 1',
+      'erasure result',
+    ]),
     hdd_model: getCell(columns, headerIndex, ['hdd_model', 'hdd model', 'storage type 1']),
     hdd_serial_number: getCell(columns, headerIndex, [
       'hdd_serial_number',

@@ -72,6 +72,8 @@ class MarketplaceProcessedRowsController extends Controller
                 'rows.notes',
                 'rows.data_wipe_enabled',
                 'rows.data_wipe_calendar',
+                'rows.erasure_method_1',
+                'rows.erasure_result_1',
                 'rows.hdd_model',
                 'rows.hdd_serial_number',
                 'rows.secondary_hdd_model',
@@ -96,6 +98,7 @@ class MarketplaceProcessedRowsController extends Controller
                 'rows.returned_date',
                 'rows.return_count',
                 'rows.pulled',
+                'rows.lost',
                 'orders.source_order_id as order_source_order_id',
                 'orders.title as order_title',
                 'companies.name as company_name',
@@ -137,6 +140,7 @@ class MarketplaceProcessedRowsController extends Controller
     private function applyStageFilter(Builder $query, string $stage): void
     {
         if ($stage === 'processed') {
+            $this->excludeLostRows($query);
             $query->where(function ($q): void {
                 $q->whereNull('rows.marketplace_listing_status')
                     ->orWhere('rows.marketplace_listing_status', '')
@@ -156,6 +160,25 @@ class MarketplaceProcessedRowsController extends Controller
         if ($stage === 'sold') {
             $query->whereRaw("LOWER(TRIM(rows.marketplace_listing_status)) = 'sold'");
         }
+
+        if ($stage === 'lost') {
+            if (Schema::hasColumn('erp_order_inventory_summary_rows', 'lost')) {
+                $query->where('rows.lost', 1);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
+    }
+
+    private function excludeLostRows(Builder $query): void
+    {
+        if (! Schema::hasColumn('erp_order_inventory_summary_rows', 'lost')) {
+            return;
+        }
+
+        $query->where(function ($builder): void {
+            $builder->where('rows.lost', 0)->orWhereNull('rows.lost');
+        });
     }
 
     private function excludeActiveReturns(Builder $query): void
@@ -266,6 +289,8 @@ class MarketplaceProcessedRowsController extends Controller
                 'notes' => $row->notes ?? '',
                 'data_wipe_enabled' => (bool) ($row->data_wipe_enabled ?? false),
                 'data_wipe_calendar' => $row->data_wipe_calendar ?? '',
+                'erasure_method_1' => $row->erasure_method_1 ?? '',
+                'erasure_result_1' => $row->erasure_result_1 ?? '',
                 'hdd_model' => $row->hdd_model ?? '',
                 'hdd_serial_number' => $row->hdd_serial_number ?? '',
                 'secondary_hdd_model' => $row->secondary_hdd_model ?? '',
@@ -290,6 +315,7 @@ class MarketplaceProcessedRowsController extends Controller
                 'returned_date' => $row->returned_date ?? '',
                 'return_count' => (int) ($row->return_count ?? 0),
                 'pulled' => (int) ($row->pulled ?? 0),
+                'lost' => (int) ($row->lost ?? 0),
             ],
             'inventory_type' => $row->inventory_type ?? '',
             'inventory_number' => $row->inventory_number ?? '',

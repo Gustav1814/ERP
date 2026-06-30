@@ -59,6 +59,7 @@ class OrderIngestController extends Controller
         'marketplace_listed_at',
         'marketplace_listed_type',
         'pulled',
+        'lost',
     ];
 
     /** MySQL generated columns — must never be written directly. */
@@ -233,6 +234,7 @@ class OrderIngestController extends Controller
             'move_to_listed' => ['nullable', 'boolean'],
             'push_to_marketplace' => ['nullable', 'boolean'],
             'mark_pulled' => ['nullable', 'boolean'],
+            'mark_lost' => ['nullable', 'boolean'],
         ]);
 
         $serial = strtolower(trim((string) ($data['serial_number'] ?? '')));
@@ -248,6 +250,7 @@ class OrderIngestController extends Controller
         $moveToProcessed = ! empty($data['move_to_processed']);
         $moveToListed = ! empty($data['move_to_listed']);
         $markPulled = ! empty($data['mark_pulled']);
+        $markLost = ! empty($data['mark_lost']);
 
         $pkStatus = array_key_exists('pk_status', $data)
             ? MarketplacePkStatus::normalize($data['pk_status'] ?? null)
@@ -357,6 +360,7 @@ class OrderIngestController extends Controller
             'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
             'marketplace_adjustments' => (array) ($summary['marketplace_adjustments'] ?? []),
             'pulled' => (int) ($summary['pulled'] ?? 0),
+            'lost' => (int) ($summary['lost'] ?? 0),
         ];
 
         if ($pkStatus !== null) {
@@ -519,6 +523,22 @@ class OrderIngestController extends Controller
             $summary['pulled'] = 1;
         }
 
+        if ($markLost) {
+            if (trim((string) ($summary['marketplace_processed_at'] ?? '')) === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Row must be on Processed before marking as lost.',
+                ], 422);
+            }
+            if ((int) ($summary['lost'] ?? 0) === 1) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'This row is already lost.',
+                ], 422);
+            }
+            $summary['lost'] = 1;
+        }
+
         $summaryAfter = [
             'pk_status' => (string) ($summary['pk_status'] ?? ''),
             'pk_date' => (string) ($summary['pk_date'] ?? ''),
@@ -534,6 +554,7 @@ class OrderIngestController extends Controller
             'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
             'marketplace_adjustments' => (array) ($summary['marketplace_adjustments'] ?? []),
             'pulled' => (int) ($summary['pulled'] ?? 0),
+            'lost' => (int) ($summary['lost'] ?? 0),
         ];
 
         $activityAction = 'order.marketplace_summary_row_updated';
@@ -543,6 +564,8 @@ class OrderIngestController extends Controller
             $activityAction = 'order.marketplace_summary_row_processed';
         } elseif ($markPulled) {
             $activityAction = 'order.marketplace_summary_row_pulled';
+        } elseif ($markLost) {
+            $activityAction = 'order.marketplace_summary_row_lost';
         }
 
         if ($relationalOnlyPatch) {
@@ -656,6 +679,8 @@ class OrderIngestController extends Controller
             'touch' => ['nullable', 'string', 'max:120'],
             'cosmetic_condition_grade' => ['nullable', 'string', 'max:120'],
             'data_wipe_calendar' => ['nullable', 'string', 'max:64'],
+            'erasure_method_1' => ['nullable', 'string', 'max:255'],
+            'erasure_result_1' => ['nullable', 'string', 'max:255'],
             'hdd_model' => ['nullable', 'string', 'max:255'],
             'hdd_serial_number' => ['nullable', 'string', 'max:150'],
             'secondary_hdd_model' => ['nullable', 'string', 'max:255'],
@@ -972,6 +997,7 @@ class OrderIngestController extends Controller
         $payload['marketplace_processed_at'] = $processedStamp;
         $payload['marketplace_processed_by'] = $processedBy;
         $payload['pulled'] = 0;
+        $payload['lost'] = 0;
 
         if ($returnsNextStep !== '') {
             $payload['next_step'] = $returnsNextStep;
@@ -1066,7 +1092,7 @@ class OrderIngestController extends Controller
             }
             if ($column === 'data_wipe_enabled') {
                 $payload[$column] = $value ? 1 : 0;
-            } elseif (in_array($column, ['returned', 'pulled'], true)) {
+            } elseif (in_array($column, ['returned', 'pulled', 'lost'], true)) {
                 $payload[$column] = (int) (bool) $value;
             } elseif (in_array($column, ['return_count'], true)) {
                 $payload[$column] = max(0, (int) $value);
@@ -1376,6 +1402,7 @@ class OrderIngestController extends Controller
             'marketplace_listed_type',
             'marketplace_listed_at',
             'pulled',
+            'lost',
             'next_step',
             'notes',
         ];
@@ -1388,7 +1415,7 @@ class OrderIngestController extends Controller
                 continue;
             }
             $value = $summary[$column];
-            if ($column === 'pulled') {
+            if (in_array($column, ['pulled', 'lost'], true)) {
                 $payload[$column] = (int) (bool) $value;
             } elseif (in_array($column, ['marketplace_pushed_at', 'marketplace_processed_at', 'marketplace_listed_at'], true)) {
                 $payload[$column] = $this->nullableSummaryTimestamp($value);
@@ -1551,6 +1578,8 @@ class OrderIngestController extends Controller
             'cosmetic_condition_grade',
             'data_wipe_enabled',
             'data_wipe_calendar',
+            'erasure_method_1',
+            'erasure_result_1',
             'hdd_model',
             'hdd_serial_number',
             'secondary_hdd_model',
@@ -1605,6 +1634,8 @@ class OrderIngestController extends Controller
             'cosmetic_condition_grade',
             'data_wipe_enabled',
             'data_wipe_calendar',
+            'erasure_method_1',
+            'erasure_result_1',
             'hdd_model',
             'hdd_serial_number',
             'secondary_hdd_model',
@@ -1733,6 +1764,8 @@ class OrderIngestController extends Controller
                 'inventory_detail.summary.notes' => ['nullable', 'string'],
                 'inventory_detail.summary.data_wipe_enabled' => ['nullable', 'boolean'],
                 'inventory_detail.summary.data_wipe_calendar' => ['nullable', 'string', 'max:64'],
+                'inventory_detail.summary.erasure_method_1' => ['nullable', 'string', 'max:255'],
+                'inventory_detail.summary.erasure_result_1' => ['nullable', 'string', 'max:255'],
                 'inventory_detail.summary.hdd_model' => ['nullable', 'string'],
                 'inventory_detail.summary.hdd_serial_number' => ['nullable', 'string'],
                 'inventory_detail.summary.secondary_hdd_model' => ['nullable', 'string'],
@@ -1768,6 +1801,8 @@ class OrderIngestController extends Controller
                 'inventory_detail.devices.*.summary.notes' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.data_wipe_enabled' => ['nullable', 'boolean'],
                 'inventory_detail.devices.*.summary.data_wipe_calendar' => ['nullable', 'string', 'max:64'],
+                'inventory_detail.devices.*.summary.erasure_method_1' => ['nullable', 'string', 'max:255'],
+                'inventory_detail.devices.*.summary.erasure_result_1' => ['nullable', 'string', 'max:255'],
                 'inventory_detail.devices.*.summary.hdd_model' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.hdd_serial_number' => ['nullable', 'string'],
                 'inventory_detail.devices.*.summary.secondary_hdd_model' => ['nullable', 'string'],
@@ -2016,6 +2051,8 @@ class OrderIngestController extends Controller
                 'hdd_serial_number',
                 'secondary_hdd_model',
                 'secondary_hdd_serial_number',
+                'erasure_method_1',
+                'erasure_result_1',
                 ...SummaryTestResultFields::KEYS,
                 'next_step',
                 'pk_status',

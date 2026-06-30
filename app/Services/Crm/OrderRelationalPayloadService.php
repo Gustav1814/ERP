@@ -292,6 +292,12 @@ class OrderRelationalPayloadService
             'notes' => $row->notes ?? '',
             'data_wipe_enabled' => (bool) ($row->data_wipe_enabled ?? false),
             'data_wipe_calendar' => $row->data_wipe_calendar ?? '',
+            ...(self::hasSummaryColumn('erasure_method_1')
+                ? ['erasure_method_1' => $row->erasure_method_1 ?? '']
+                : []),
+            ...(self::hasSummaryColumn('erasure_result_1')
+                ? ['erasure_result_1' => $row->erasure_result_1 ?? '']
+                : []),
             'hdd_model' => $row->hdd_model ?? '',
             'hdd_serial_number' => $row->hdd_serial_number ?? '',
             'secondary_hdd_model' => $row->secondary_hdd_model ?? '',
@@ -321,6 +327,9 @@ class OrderRelationalPayloadService
             'marketplace_listed_at' => $row->marketplace_listed_at ?? '',
             ...(self::hasSummaryColumn('pulled')
                 ? ['pulled' => (int) ($row->pulled ?? 0)]
+                : []),
+            ...(self::hasSummaryColumn('lost')
+                ? ['lost' => (int) ($row->lost ?? 0)]
                 : []),
             ...(self::hasSummaryColumn('returned')
                 ? [

@@ -24,6 +24,7 @@ import {
   marketplaceRowCanMoveToListed,
   marketplaceRowIsListed,
   marketplaceRowIsPulled,
+  marketplaceRowIsLost,
 } from '@/src/lib/marketplaceProcessedRows';
 import { patchMarketplaceSummaryRow, patchReturnsSummaryRow, returnMarketplaceRowToProcessed } from '@/src/lib/marketplaceSummaryRowApi';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
@@ -53,7 +54,7 @@ type MarketplaceProcessedRowsTableProps = {
   allowedPkStatuses: string[];
   listingStatusOptions?: string[];
   listedTypeOptions?: string[];
-  stage?: 'processed' | 'listed' | 'sold' | 'returns';
+  stage?: 'processed' | 'listed' | 'sold' | 'returns' | 'lost';
   editableShipmentAndStatus?: boolean;
   editableListingStatus?: boolean;
   onRowSaved?: (orderId: number, patch: OrderSavedPatch, apiData?: Record<string, unknown>) => void;
@@ -374,18 +375,20 @@ export function MarketplaceProcessedRowsTable({
   const [selectedMoveToListedKeys, setSelectedMoveToListedKeys] = useState<Set<string>>(new Set());
   const [movingToListed, setMovingToListed] = useState(false);
   const [pullingRowKey, setPullingRowKey] = useState<string | null>(null);
+  const [losingRowKey, setLosingRowKey] = useState<string | null>(null);
   const [pushingToProcessedRowKey, setPushingToProcessedRowKey] = useState<string | null>(null);
   const saveInFlightRef = useRef(false);
   const canEditShipmentFields =
-    editableShipmentAndStatus && canEditMarketplaceFields && stage !== 'returns';
+    editableShipmentAndStatus && canEditMarketplaceFields && stage !== 'returns' && stage !== 'lost';
   const canEditPkTeamNotes =
-    editableShipmentAndStatus && canEditMarketplaceFields && stage !== 'returns';
+    editableShipmentAndStatus && canEditMarketplaceFields && stage !== 'returns' && stage !== 'lost';
   const canEditProcessedShipment = stage === 'processed' && canEditShipmentFields;
   const canEditProcessedListedType = stage === 'processed' && canEditShipmentFields;
   const canMoveToListed = stage === 'processed' && canEditShipmentFields;
   const canEditReturnsSummary =
     stage === 'returns' && editableShipmentAndStatus && canEditMarketplaceFields;
   const showPullColumn = stage === 'processed' && canEditMarketplaceFields;
+  const showLostColumn = stage === 'processed' && canEditMarketplaceFields;
   const showPushColumn = stage === 'returns' && canEditReturnsSummary;
   const showReturnsEditColumn = stage === 'returns' && canEditReturnsSummary;
   const canEditListingStatus =
@@ -442,6 +445,8 @@ export function MarketplaceProcessedRowsTable({
         notes: text(row.summary.notes),
         data_wipe_enabled: Boolean(row.summary.data_wipe_enabled),
         data_wipe_calendar: text(row.summary.data_wipe_calendar),
+        erasure_method_1: text(row.summary.erasure_method_1),
+        erasure_result_1: text(row.summary.erasure_result_1),
         hdd_model: text(row.summary.hdd_model),
         hdd_serial_number: text(row.summary.hdd_serial_number),
         secondary_hdd_model: text(row.summary.secondary_hdd_model),
@@ -566,6 +571,29 @@ export function MarketplaceProcessedRowsTable({
       }
     },
     [onRowSaved, showPullColumn],
+  );
+
+  const loseRow = useCallback(
+    async (row: SortableProcessedRow) => {
+      if (!showLostColumn || marketplaceRowIsLost(row.rawSummary)) return;
+      setLosingRowKey(row.key);
+      setSaveError('');
+      try {
+        const result = await patchMarketplaceSummaryRow(Number(row.order.id), {
+          serial_number: text(row.rawSummary.serial_number),
+          order_id: text(row.rawSummary.order_id),
+          mark_lost: true,
+        });
+        onRowSaved?.(Number(row.order.id), result.patch, result.data);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to mark row as lost.';
+        setSaveError(message);
+        window.alert(message);
+      } finally {
+        setLosingRowKey(null);
+      }
+    },
+    [onRowSaved, showLostColumn],
   );
 
   const pushRowToProcessed = useCallback(
@@ -870,7 +898,7 @@ export function MarketplaceProcessedRowsTable({
   const showReturnedDateColumn = stage === 'returns';
   const showListedTypeColumn = stage === 'processed';
   const canEditRow =
-    stage === 'sold' || stage === 'returns'
+    stage === 'sold' || stage === 'returns' || stage === 'lost'
       ? false
       : canEditShipmentFields || canEditProcessedListedType || canEditPkTeamNotes;
 
@@ -885,19 +913,23 @@ export function MarketplaceProcessedRowsTable({
                 ? 'Listed inventory'
                 : stage === 'returns'
                   ? 'Returned inventory'
+                : stage === 'lost'
+                  ? 'Lost inventory'
                 : 'Processed inventory'}
           </p>
           <p className="mt-0.5 text-xs text-muted">
             {canEditReturnsSummary
               ? 'Click the edit icon or double-click a row to edit in a modal, or use Push to move a row back to Processed.'
               : canEditRow
-              ? 'Double-click Shipment ID, Shipment Date, or PK Team Notes to edit, then click Save.'
+              ? 'Use Pull or Lost to flag rows, or double-click Shipment ID, Shipment Date, or PK Team Notes to edit, then click Save.'
               : canEditListingStatus
                 ? 'Click the status badge to change listing status.'
                 : stage === 'sold'
                   ? 'Sold rows are read-only.'
                   : stage === 'returns'
                     ? 'Returned rows are read-only.'
+                  : stage === 'lost'
+                    ? 'Lost rows are read-only.'
                   : 'Read-only view.'}
           </p>
         </div>
@@ -947,7 +979,7 @@ export function MarketplaceProcessedRowsTable({
 
       <SummaryTableScrollShell
         className="erp-marketplace-processed-scroll erp-summary-table-scroll--dual"
-        aria-label={`${stage === 'sold' ? 'Sold' : stage === 'listed' ? 'Listed' : stage === 'returns' ? 'Returns' : 'Processed'} marketplace rows`}
+        aria-label={`${stage === 'sold' ? 'Sold' : stage === 'listed' ? 'Listed' : stage === 'returns' ? 'Returns' : stage === 'lost' ? 'Lost' : 'Processed'} marketplace rows`}
       >
         <table className="table-sticky-head erp-marketplace-summary-table erp-marketplace-processed-table min-w-[3200px] w-full border-separate border-spacing-0 text-[14px]">
           <thead>
@@ -955,6 +987,11 @@ export function MarketplaceProcessedRowsTable({
               {showPullColumn ? (
                 <Th className="erp-mkt-col-pull">
                   <span className="sr-only">Pull row</span>
+                </Th>
+              ) : null}
+              {showLostColumn ? (
+                <Th className="erp-mkt-col-lost">
+                  <span className="sr-only">Mark row lost</span>
                 </Th>
               ) : null}
               {canMoveToListed ? (
@@ -1058,7 +1095,9 @@ export function MarketplaceProcessedRowsTable({
                 });
               const isMoveRowSelected = !rowMovedToListed && selectedMoveToListedKeys.has(row.key);
               const rowPulled = marketplaceRowIsPulled(row.rawSummary);
+              const rowLost = stage === 'lost' || marketplaceRowIsLost(row.rawSummary);
               const isPulling = pullingRowKey === row.key;
+              const isLosing = losingRowKey === row.key;
               const isPushingToProcessed = pushingToProcessedRowKey === row.key;
               return (
                 <tr
@@ -1067,6 +1106,7 @@ export function MarketplaceProcessedRowsTable({
                     'transition-colors',
                     isSaving && 'opacity-70',
                     rowPulled && 'erp-summary-row--pulled',
+                    rowLost && 'erp-summary-row--lost',
                     (canEditRow || canEditReturnsSummary) &&
                       !rowMovedToListed &&
                       !rowPulled &&
@@ -1090,11 +1130,27 @@ export function MarketplaceProcessedRowsTable({
                           type="button"
                           className="btn-secondary px-2 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
                           onClick={() => void pullRow(row)}
-                          disabled={isPulling || Boolean(savingRowKey)}
+                          disabled={isPulling || isLosing || Boolean(savingRowKey)}
                         >
                           {isPulling ? 'Pulling…' : 'Pull'}
                         </button>
                       )}
+                    </Td>
+                  ) : null}
+                  {showLostColumn ? (
+                    <Td
+                      className="erp-mkt-col-lost"
+                      onClick={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className="btn-secondary px-2 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                        onClick={() => void loseRow(row)}
+                        disabled={isLosing || isPulling || Boolean(savingRowKey)}
+                      >
+                        {isLosing ? 'Marking…' : 'Lost'}
+                      </button>
                     </Td>
                   ) : null}
                   {showPushColumn ? (

@@ -17,6 +17,8 @@ export type SummaryColumnId =
   | 'cosmetic_condition_grade'
   | 'data_wipe_enabled'
   | 'data_wipe_calendar'
+  | 'erasure_method_1'
+  | 'erasure_result_1'
   | 'hdd_model'
   | 'hdd_serial_number'
   | 'secondary_hdd_model'
@@ -63,6 +65,8 @@ export type SummaryRowSortSource = {
     notes: string;
     data_wipe_enabled: boolean;
     data_wipe_calendar: string;
+    erasure_method_1: string;
+    erasure_result_1: string;
     hdd_model: string;
     hdd_serial_number: string;
     secondary_hdd_model: string;
@@ -102,6 +106,8 @@ export const SUMMARY_TABLE_COLUMNS: {
   { id: 'cosmetic_condition_grade', label: 'Grade', defaultVisible: true },
   { id: 'data_wipe_enabled', label: 'Data Wipe', defaultVisible: true },
   { id: 'data_wipe_calendar', label: 'Wipe Date', defaultVisible: true },
+  { id: 'erasure_method_1', label: 'Erasure method 1', defaultVisible: true },
+  { id: 'erasure_result_1', label: 'Erasure result 1', defaultVisible: true },
   { id: 'hdd_model', label: 'HDD Model', defaultVisible: true },
   { id: 'hdd_serial_number', label: 'HDD Serial', defaultVisible: true },
   { id: 'secondary_hdd_model', label: 'Secondary HDD Model', defaultVisible: true },
@@ -241,6 +247,10 @@ export function summaryCellSortValue(row: SummaryRowSortSource, columnId: Summar
       return sortableText(s.data_wipe_enabled);
     case 'data_wipe_calendar':
       return sortableText(s.data_wipe_calendar);
+    case 'erasure_method_1':
+      return sortableText(s.erasure_method_1);
+    case 'erasure_result_1':
+      return sortableText(s.erasure_result_1);
     case 'hdd_model':
       return sortableText(s.hdd_model);
     case 'hdd_serial_number':

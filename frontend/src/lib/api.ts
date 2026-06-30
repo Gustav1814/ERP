@@ -16,6 +16,8 @@ const SPA_PATH_SEGMENTS = new Set([
   'marketplace-processed',
   'marketplace-listed',
   'marketplace-sold',
+  'marketplace-returns',
+  'marketplace-lost',
   'serialization',
   'inhouse-services',
   'reporting',

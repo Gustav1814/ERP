@@ -119,7 +119,7 @@ type OrderRow = ErpOrder & {
   crm_payload_json?: Record<string, unknown> | null;
 };
 
-export type MarketplaceStage = 'pending-processing' | 'processed' | 'listed' | 'sold' | 'returns';
+export type MarketplaceStage = 'pending-processing' | 'processed' | 'listed' | 'sold' | 'returns' | 'lost';
 
 function orderIdsMatch(left: unknown, right: unknown): boolean {
   const a = Number(left);
@@ -335,6 +335,7 @@ function marketplaceStageForOrder(order: OrderRow): MarketplaceStage | null {
 
 function marketplaceStageLabel(stage: MarketplaceStage | undefined): string {
   if (stage === 'returns') return 'Returns';
+  if (stage === 'lost') return 'Lost';
   if (stage === 'sold') return 'Sold';
   if (stage === 'listed') return 'Listed';
   if (stage === 'processed') return 'Processed';
@@ -559,7 +560,8 @@ export default function OrdersPage({
     (marketplaceStage === 'processed' ||
       marketplaceStage === 'listed' ||
       marketplaceStage === 'sold' ||
-      marketplaceStage === 'returns') &&
+      marketplaceStage === 'returns' ||
+      marketplaceStage === 'lost') &&
     selectedOrderId == null;
   const storedPermissions = readStoredPermissions();
   const canViewMarketplacePages = canViewMarketplace(storedPermissions);
@@ -735,7 +737,10 @@ export default function OrdersPage({
 
   const useServerProcessedApi =
     showMarketplaceRowTable &&
-    (marketplaceStage === 'processed' || marketplaceStage === 'listed' || marketplaceStage === 'sold');
+    (marketplaceStage === 'processed' ||
+      marketplaceStage === 'listed' ||
+      marketplaceStage === 'sold' ||
+      marketplaceStage === 'lost');
 
   useEffect(() => {
     if (!useServerProcessedApi) {
@@ -745,7 +750,7 @@ export default function OrdersPage({
     let cancelled = false;
     setServerProcessedLoading(true);
     void fetchMarketplaceProcessedRows({
-      stage: marketplaceStage as 'processed' | 'listed' | 'sold',
+      stage: marketplaceStage as 'processed' | 'listed' | 'sold' | 'lost',
       page: serverProcessedPage,
       perPage: serverProcessedPageSize,
       search,
@@ -798,7 +803,7 @@ export default function OrdersPage({
   }, [marketplaceStage, search, marketplaceListedTypeTab]);
 
   const marketplaceStageRows = useMemo(() => {
-    if (!showMarketplaceRowTable || marketplaceStage === 'returns') return [];
+    if (!showMarketplaceRowTable || marketplaceStage === 'returns' || marketplaceStage === 'lost') return [];
     if (useServerProcessedApi) return [];
     return marketplaceRowsForStage(rows, marketplaceStage as MarketplaceStageRowFilter);
   }, [rows, showMarketplaceRowTable, marketplaceStage, useServerProcessedApi]);
@@ -1526,6 +1531,8 @@ export default function OrdersPage({
                     ? 'Active listing inventory rows from every order.'
                     : marketplaceStage === 'returns'
                       ? 'Serialization rows marked returned from hb_im Returns tracking.'
+                    : marketplaceStage === 'lost'
+                      ? 'Processed inventory rows marked as lost.'
                     : 'All inventory rows on Processed across every order.'
                 : `${marketplaceStageLabel(marketplaceStage)} marketplace orders with full inventory summary.`
               : queueNavId
@@ -1558,7 +1565,7 @@ export default function OrdersPage({
             icon={<Zap size={18} />}
           />
         </div>
-      ) : useServerProcessedApi && showMarketplaceRowTable ? (
+      ) : marketplaceMode && marketplaceStage === 'lost' && showMarketplaceRowTable ? null : useServerProcessedApi && showMarketplaceRowTable ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <KpiTile
             label="Total rows"
@@ -1901,6 +1908,8 @@ export default function OrdersPage({
                       ? 'Search listed rows…'
                       : marketplaceStage === 'returns'
                         ? 'Search returns rows…'
+                      : marketplaceStage === 'lost'
+                        ? 'Search lost rows…'
                       : 'Search processed rows…'
                     : 'Search by order ID or company…'
                 }
@@ -1985,6 +1994,8 @@ export default function OrdersPage({
                       ? 'listed'
                       : marketplaceStage === 'returns'
                         ? 'returns'
+                        : marketplaceStage === 'lost'
+                          ? 'lost'
                         : 'processed'
                 }
                 editableShipmentAndStatus={canEditMarketplaceProcessedFields}
@@ -1999,6 +2010,10 @@ export default function OrdersPage({
                   ? search.trim()
                     ? 'No returns rows match your search.'
                     : 'No returns yet.'
+                  : marketplaceStage === 'lost'
+                    ? search.trim()
+                      ? 'No lost rows match your search.'
+                      : 'No lost rows yet.'
                   : searchedMarketplaceStageRows.length
                   ? marketplaceStage === 'sold'
                     ? marketplaceListedTypeTab === 'all'

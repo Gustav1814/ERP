@@ -32,6 +32,7 @@ export type MarketplaceSummaryRowPatchBody = {
   move_to_listed?: boolean;
   push_to_marketplace?: boolean;
   mark_pulled?: boolean;
+  mark_lost?: boolean;
 };
 
 export type ReturnsSummaryRowPatchBody = {
@@ -53,6 +54,8 @@ export type ReturnsSummaryRowPatchBody = {
   cosmetic_condition_grade?: string;
   data_wipe_enabled?: boolean;
   data_wipe_calendar?: string;
+  erasure_method_1?: string;
+  erasure_result_1?: string;
   hdd_model?: string;
   hdd_serial_number?: string;
   secondary_hdd_model?: string;

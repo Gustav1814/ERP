@@ -7087,6 +7087,47 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
   padding: 0.25rem 0.55rem;
   color: color-mix(in srgb, var(--amber) 78%, var(--fg));
 }
+.erp-marketplace-processed-table .erp-mkt-col-lost {
+  min-width: 4.75rem;
+  width: 4.75rem;
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--lost > td {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--rose) 13%, var(--card)) 0%,
+      color-mix(in srgb, var(--rose) 7%, var(--card)) 42%,
+      color-mix(in srgb, var(--card) 94%, var(--rose)) 100%
+    ) !important;
+  color: color-mix(in srgb, var(--fg) 92%, var(--rose));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--rose) 20%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--rose) 16%, transparent);
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--lost > td:first-child {
+  box-shadow:
+    inset 4px 0 0 color-mix(in srgb, var(--rose) 72%, var(--fg)),
+    inset 0 1px 0 color-mix(in srgb, var(--rose) 20%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--rose) 16%, transparent);
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--lost:hover > td,
+.erp-marketplace-processed-table tbody tr.erp-summary-row--lost:nth-child(even) > td,
+.erp-marketplace-processed-table tbody tr.erp-summary-row--lost > .erp-mkt-col-sticky-left,
+.erp-marketplace-processed-table tbody tr.erp-summary-row--lost > .erp-mkt-col-sticky-left-2 {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--rose) 15%, var(--card)) 0%,
+      color-mix(in srgb, var(--rose) 8%, var(--card)) 46%,
+      color-mix(in srgb, var(--card) 94%, var(--rose)) 100%
+    ) !important;
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--lost .erp-summary-cell-text {
+  color: color-mix(in srgb, var(--fg) 90%, var(--rose));
+}
+.erp-marketplace-processed-table tbody tr.erp-summary-row--lost .erp-summary-cell-text--muted {
+  color: color-mix(in srgb, var(--muted) 76%, var(--rose));
+}
 .erp-mkt-editable-cell {
   cursor: cell;
 }

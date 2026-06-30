@@ -27,6 +27,8 @@ describe('summaryCsvExport', () => {
             notes: 'Minor scuffs',
             data_wipe_enabled: true,
             data_wipe_calendar: '2026-05-19',
+            erasure_method_1: 'Zeros',
+            erasure_result_1: 'Erased',
             hdd_model: 'Samsung PM9A1',
             hdd_serial_number: 'S4EWNF0M803234',
             secondary_hdd_model: '',
@@ -45,6 +47,8 @@ describe('summaryCsvExport', () => {
     expect(rows[0]?.location).toBe('Dock A');
     expect(rows[0]?.data_wipe_enabled).toBe(true);
     expect(rows[0]?.data_wipe_calendar).toBe('2026-05-19');
+    expect(rows[0]?.erasure_method_1).toBe('Zeros');
+    expect(rows[0]?.erasure_result_1).toBe('Erased');
     expect(rows[0]?.next_step).toBe('Marketplace');
   });
 });

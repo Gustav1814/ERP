@@ -12,7 +12,7 @@ export type MarketplaceProcessedRowsMeta = {
 };
 
 export async function fetchMarketplaceProcessedRows(params: {
-  stage: 'processed' | 'listed' | 'sold';
+  stage: 'processed' | 'listed' | 'sold' | 'lost';
   page?: number;
   perPage?: number;
   search?: string;
