@@ -10,6 +10,15 @@ use Illuminate\Support\Facades\Schema;
 
 class PrebuiltReportService
 {
+    private const MARKETPLACE_ACTIVITY_ACTIONS = [
+        'order.marketplace_summary_row_pushed',
+        'order.marketplace_summary_row_processed',
+        'order.marketplace_summary_row_pulled',
+        'order.marketplace_summary_row_updated',
+        'order.returns_summary_row_updated',
+        'order.returns_summary_row_returned_to_processed',
+    ];
+
     private const TRACK_LABELS = [
         'scheduled' => 'Dock workflow',
         'serialization' => 'Inbound asset processing',
@@ -70,12 +79,12 @@ class PrebuiltReportService
     }
 
     /**
-     * @return array{order: array<string, mixed>|null, events: array<int, array<string, mixed>>}
+     * @return array{order: array<string, mixed>|null, events: array<int, array<string, mixed>>, devices?: array<int, array<string, mixed>>}
      */
     public function orderJourney(int $orderId): array
     {
         if (! Schema::hasTable('erp_orders')) {
-            return ['order' => null, 'events' => []];
+            return ['order' => null, 'events' => [], 'devices' => []];
         }
 
         $order = DB::table('erp_orders as orders')
@@ -94,7 +103,7 @@ class PrebuiltReportService
             ->first();
 
         if (! $order) {
-            return ['order' => null, 'events' => []];
+            return ['order' => null, 'events' => [], 'devices' => []];
         }
 
         $events = [
@@ -150,6 +159,7 @@ class PrebuiltReportService
                 'company_name' => (string) ($order->company_name ?? ''),
             ],
             'events' => array_values($events),
+            'devices' => $this->orderJourneyDevices($orderId, $order),
         ];
     }
 
@@ -181,6 +191,26 @@ class PrebuiltReportService
         }
 
         $order = $builder->first();
+        if (! $order && Schema::hasTable('erp_order_inventory_summary_rows')) {
+            $lookup = strtolower($normalized);
+            $order = DB::table('erp_order_inventory_summary_rows as rows')
+                ->join('erp_orders as orders', 'orders.id', '=', 'rows.erp_order_id')
+                ->leftJoin('companies', 'companies.id', '=', 'orders.company_id')
+                ->whereNull('orders.deleted_at')
+                ->where(function ($query) use ($lookup): void {
+                    $query->whereRaw('LOWER(rows.order_id) = ?', [$lookup])
+                        ->orWhereRaw('LOWER(rows.serial_number) = ?', [$lookup])
+                        ->orWhereRaw('LOWER(rows.source_order_id) = ?', [$lookup]);
+                })
+                ->select([
+                    'orders.id',
+                    'orders.source_order_id',
+                    'companies.name as company_name',
+                ])
+                ->orderByDesc('rows.updated_at')
+                ->first();
+        }
+
         if (! $order) {
             return null;
         }
@@ -604,6 +634,259 @@ class PrebuiltReportService
         }
 
         return $events;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function orderJourneyDevices(int $orderId, object $order): array
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
+            return [];
+        }
+
+        $hasReturned = Schema::hasColumn('erp_order_inventory_summary_rows', 'returned');
+        $hasReturnedDate = Schema::hasColumn('erp_order_inventory_summary_rows', 'returned_date');
+        $movementLogs = $this->marketplaceJourneyMovementLogs($orderId);
+
+        $rows = DB::table('erp_order_inventory_summary_rows')
+            ->where('erp_order_id', $orderId)
+            ->whereIn('source_kind', ['summary_table', 'legacy_summary'])
+            ->select([
+                'id',
+                'row_index',
+                'source_order_id',
+                'inventory_type',
+                'inventory_number',
+                'order_id',
+                'device_type',
+                'serial_number',
+                'model_type',
+                'part_number',
+                'location',
+                'next_step',
+                'pk_status',
+                'marketplace_pushed_at',
+                'marketplace_pushed_by',
+                'marketplace_processed_at',
+                'marketplace_processed_by',
+                'marketplace_listing_status',
+                'marketplace_listed_type',
+                'marketplace_listed_at',
+            ])
+            ->when($hasReturned, fn ($q) => $q->addSelect('returned'), fn ($q) => $q->selectRaw('0 as returned'))
+            ->when($hasReturnedDate, fn ($q) => $q->addSelect('returned_date'), fn ($q) => $q->selectRaw('NULL as returned_date'))
+            ->orderBy('row_index')
+            ->get();
+
+        return $rows->map(function (object $row) use ($movementLogs, $order): array {
+            $lookupKeys = $this->marketplaceRowLookupKeys($row);
+            $movements = [];
+            foreach ($lookupKeys as $key) {
+                foreach ($movementLogs[$key] ?? [] as $movement) {
+                    $signature = implode('|', [
+                        (string) ($movement['stage'] ?? ''),
+                        (string) ($movement['occurred_at'] ?? ''),
+                        (string) ($movement['actor'] ?? ''),
+                        (string) ($movement['status'] ?? ''),
+                    ]);
+                    $movements[$signature] = $movement;
+                }
+            }
+
+            $movementList = array_values($movements);
+            usort($movementList, fn (array $left, array $right): int => strcmp(
+                (string) ($left['occurred_at'] ?? ''),
+                (string) ($right['occurred_at'] ?? ''),
+            ));
+
+            $lastMovement = end($movementList) ?: null;
+            $deviceLabel = trim(implode(' ', array_filter([
+                (string) ($row->device_type ?: $row->inventory_type ?: 'Device row'),
+                (string) ($row->model_type ?? ''),
+            ])));
+
+            return [
+                'summary_row_id' => (int) $row->id,
+                'parent_order_id' => (int) ($order->id ?? 0),
+                'parent_source_order_id' => (string) ($order->source_order_id ?? $row->source_order_id ?? ''),
+                'parent_order_title' => (string) ($order->title ?? ''),
+                'device_label' => $deviceLabel !== '' ? $deviceLabel : 'Device row',
+                'inventory_type' => (string) ($row->inventory_type ?? ''),
+                'inventory_number' => (string) ($row->inventory_number ?? ''),
+                'device_order_id' => (string) ($row->order_id ?? ''),
+                'serial_number' => (string) ($row->serial_number ?? ''),
+                'part_number' => (string) ($row->part_number ?? ''),
+                'location' => (string) ($row->location ?? ''),
+                'next_step' => (string) ($row->next_step ?? ''),
+                'pk_status' => (string) ($row->pk_status ?? ''),
+                'marketplace_listing_status' => (string) ($row->marketplace_listing_status ?? ''),
+                'marketplace_listed_type' => (string) ($row->marketplace_listed_type ?? ''),
+                'current_stage' => $this->marketplaceStage((array) $row),
+                'last_activity_at' => (string) ($lastMovement['occurred_at'] ?? ''),
+                'last_activity_date' => (string) ($lastMovement['occurred_date'] ?? ''),
+                'last_activity_stage' => (string) ($lastMovement['stage'] ?? ''),
+                'last_activity_status' => (string) ($lastMovement['status'] ?? ''),
+                'last_activity_actor' => (string) ($lastMovement['actor'] ?? ''),
+                'movements' => $movementList,
+            ];
+        })->all();
+    }
+
+    /**
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    private function marketplaceJourneyMovementLogs(int $orderId): array
+    {
+        if (! Schema::hasTable('activity_logs')) {
+            return [];
+        }
+
+        $logs = DB::table('activity_logs as logs')
+            ->leftJoin('users as actors', 'actors.id', '=', 'logs.actor_user_id')
+            ->where('logs.entity_type', 'erp_order')
+            ->where('logs.entity_id', $orderId)
+            ->whereIn('logs.action', self::MARKETPLACE_ACTIVITY_ACTIONS)
+            ->select([
+                'logs.action',
+                'logs.metadata',
+                'logs.created_at',
+                'actors.name as actor_name',
+                'actors.email as actor_email',
+            ])
+            ->orderBy('logs.created_at')
+            ->get();
+
+        $grouped = [];
+        foreach ($logs as $log) {
+            $metadata = $this->activityLogMetadata($log->metadata ?? null);
+            $movement = $this->movementFromActivityLog($log, $metadata);
+            if ($movement === null) {
+                continue;
+            }
+
+            foreach ($this->marketplaceLogLookupKeys($metadata) as $lookupKey) {
+                $grouped[$lookupKey] ??= [];
+                $grouped[$lookupKey][] = $movement;
+            }
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function activityLogMetadata(mixed $metadata): array
+    {
+        if (is_array($metadata)) {
+            return $metadata;
+        }
+
+        if (is_string($metadata) && $metadata !== '') {
+            $decoded = json_decode($metadata, true);
+            return is_array($decoded) ? $decoded : [];
+        }
+
+        return [];
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     * @return array<int, string>
+     */
+    private function marketplaceLogLookupKeys(array $metadata): array
+    {
+        $keys = [];
+        foreach ([
+            $metadata['serial_number'] ?? null,
+            $metadata['order_id'] ?? null,
+            $metadata['processed_order_id'] ?? null,
+            $metadata['sold_order_id'] ?? null,
+        ] as $value) {
+            $normalized = $this->normalizeLookupValue($value);
+            if ($normalized !== '') {
+                $keys[] = $normalized;
+            }
+        }
+
+        return array_values(array_unique($keys));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function marketplaceRowLookupKeys(object $row): array
+    {
+        $keys = [];
+        foreach ([$row->serial_number ?? null, $row->order_id ?? null] as $value) {
+            $normalized = $this->normalizeLookupValue($value);
+            if ($normalized !== '') {
+                $keys[] = $normalized;
+            }
+        }
+
+        return array_values(array_unique($keys));
+    }
+
+    private function normalizeLookupValue(mixed $value): string
+    {
+        return strtolower(trim((string) ($value ?? '')));
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     * @return array<string, mixed>|null
+     */
+    private function movementFromActivityLog(object $log, array $metadata): ?array
+    {
+        $actor = trim((string) (($log->actor_name ?? '') ?: ($log->actor_email ?? '')));
+        $createdAt = $log->created_at ?? null;
+
+        return match ((string) $log->action) {
+            'order.marketplace_summary_row_pushed' => $this->journeyEvent('Pending Processing', 'Marketplace', 'Device pushed to marketplace queue', $createdAt, $actor),
+            'order.marketplace_summary_row_processed' => $this->journeyEvent('Processed', 'Marketplace', 'Device moved to processed', $createdAt, $actor),
+            'order.marketplace_summary_row_pulled' => $this->journeyEvent('Pulled', 'Marketplace', 'Device pulled from marketplace', $createdAt, $actor),
+            'order.returns_summary_row_returned_to_processed' => $this->journeyEvent(
+                'Returned to processed',
+                'Marketplace',
+                trim(implode(' ', array_filter([
+                    'Device moved back to processed',
+                    ! empty($metadata['processed_order_id']) ? '(processed '.$metadata['processed_order_id'].')' : '',
+                ]))),
+                $createdAt,
+                $actor,
+            ),
+            'order.marketplace_summary_row_updated', 'order.returns_summary_row_updated' => $this->movementFromUpdateMetadata($metadata, $createdAt, $actor),
+            default => null,
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     * @return array<string, mixed>|null
+     */
+    private function movementFromUpdateMetadata(array $metadata, mixed $createdAt, string $actor): ?array
+    {
+        $before = is_array($metadata['before'] ?? null) ? $metadata['before'] : [];
+        $after = is_array($metadata['after'] ?? null) ? $metadata['after'] : [];
+
+        $beforeListing = (string) ($before['marketplace_listing_status'] ?? '');
+        $afterListing = (string) ($after['marketplace_listing_status'] ?? '');
+        if ($beforeListing !== $afterListing && MarketplaceListingStatus::isSold($afterListing)) {
+            return $this->journeyEvent('Sold', 'Marketplace', 'Device marked sold', $createdAt, $actor);
+        }
+        if ($beforeListing !== $afterListing && MarketplaceListingStatus::isActiveListing($afterListing)) {
+            return $this->journeyEvent('Listed', 'Marketplace', 'Device moved to listed', $createdAt, $actor);
+        }
+
+        $beforeReturned = (int) ($before['returned'] ?? 0);
+        $afterReturned = (int) ($after['returned'] ?? 0);
+        if ($beforeReturned !== $afterReturned && $afterReturned === 1) {
+            return $this->journeyEvent('Returns', 'Marketplace', 'Device marked returned', $createdAt, $actor);
+        }
+
+        return null;
     }
 
     /**

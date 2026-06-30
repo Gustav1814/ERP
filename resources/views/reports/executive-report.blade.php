@@ -166,12 +166,7 @@
 
     <h4>Current pending queue</h4>
     @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Status', 'Updated'], 'rows' => collect($report['workflow_detail']['inbound']['pending_queue'] ?? [])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
-
-    <h4>Sorting in progress</h4>
-    @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Status', 'Updated'], 'rows' => collect($report['workflow_detail']['inbound']['in_progress_queue'] ?? [])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
-
-    <h4>This week pickups</h4>
-    @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Pickup', 'Updated'], 'rows' => collect($report['workflow_detail']['inbound']['week_pickups'] ?? [])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
+    <p class="muted">Detailed sorting-in-progress and pickup activity moved to the appendix.</p>
 
     <div class="page-break"></div>
     <h3 class="workflow-phase">2. ITAD Processing Center</h3>
@@ -180,13 +175,12 @@
 
     @foreach ($report['workflow_detail']['itad']['service_queues'] ?? [] as $serviceQueue)
         <h4>{{ $serviceQueue['label'] }} (pending {{ $serviceQueue['counts']['pending'] ?? 0 }}, in progress {{ $serviceQueue['counts']['in_progress'] ?? 0 }}, completed {{ $serviceQueue['counts']['completed'] ?? 0 }})</h4>
-        @foreach (['pending' => 'Pending', 'in_progress' => 'In progress', 'completed' => 'Completed'] as $stageKey => $stageLabel)
-            @if (!empty($serviceQueue['rows'][$stageKey]))
-                <p class="muted">{{ $stageLabel }}</p>
-                @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Status', 'Updated'], 'rows' => collect($serviceQueue['rows'][$stageKey])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
-            @endif
-        @endforeach
+        @if (!empty($serviceQueue['rows']['pending']))
+            <p class="muted">Pending items needing attention</p>
+            @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Status', 'Updated'], 'rows' => collect($serviceQueue['rows']['pending'])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
+        @endif
     @endforeach
+    <p class="muted">In-progress and completed ITAD queue detail moved to the appendix.</p>
 
     <div class="page-break"></div>
     <h3 class="workflow-phase">3. Marketplace Workflow</h3>
@@ -196,22 +190,24 @@
     <h4>Period marketplace activity</h4>
     @include('reports.partials.executive-table', ['headers' => ['Stage', 'Rows'], 'rows' => collect($report['workflow_detail']['marketplace']['period_activity'] ?? [])->map(fn ($r) => [$r['stage'], number_format($r['total'])])->all()])
 
-    @foreach (['ready_to_push' => 'Ready to push', 'pending_blocked' => 'Pending / blocked', 'already_pushed' => 'Already pushed'] as $queueKey => $queueLabel)
-        <h4>{{ $queueLabel }}</h4>
-        @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Status', 'Updated'], 'rows' => collect($report['workflow_detail']['marketplace']['order_queues'][$queueKey] ?? [])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
-    @endforeach
-
-    <h4>Recent marketplace rows in period</h4>
-    @include('reports.partials.executive-table', ['headers' => ['Date', 'Order', 'Company', 'Device', 'PK Status', 'Listing', 'Worker'], 'rows' => collect($report['workflow_detail']['marketplace']['recent_rows'] ?? [])->map(fn ($r) => [$r['date'], $r['order'], $r['company'], $r['device'], $r['pk_status'], $r['listing_status'], $r['worker']])->all()])
+    <h4>Pending / blocked orders</h4>
+    @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Status', 'Updated'], 'rows' => collect($report['workflow_detail']['marketplace']['order_queues']['pending_blocked'] ?? [])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
+    <p class="muted">Ready-to-push, already-pushed, and recent marketplace row detail moved to the appendix.</p>
 
     <div class="page-break"></div>
     <h3 class="workflow-phase">4. Devices and Inspection</h3>
+    @if (!empty($report['workflow_detail']['devices']['insights']))
+        <div class="note">
+            <strong>Executive device summary</strong>
+            <ul>
+                @foreach ($report['workflow_detail']['devices']['insights'] as $insight)
+                    <li>{{ $insight }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
     <h4>Device categories</h4>
     @include('reports.partials.executive-table', ['headers' => ['Category', 'Rows'], 'rows' => collect($report['workflow_detail']['devices']['categories'] ?? [])->map(fn ($r) => [$r['label'], number_format($r['rows'])])->all()])
-    <h4>Condition grades</h4>
-    @include('reports.partials.executive-table', ['headers' => ['Grade', 'Rows'], 'rows' => collect($report['workflow_detail']['devices']['grades'] ?? [])->map(fn ($r) => [$r['label'], number_format($r['rows'])])->all()])
-    <h4>Next steps</h4>
-    @include('reports.partials.executive-table', ['headers' => ['Next step', 'Rows'], 'rows' => collect($report['workflow_detail']['devices']['next_steps'] ?? [])->map(fn ($r) => [$r['label'], number_format($r['rows'])])->all()])
     <h4>Uninspected laptops by company</h4>
     @include('reports.partials.executive-table', ['headers' => ['Company', 'Units'], 'rows' => collect($report['workflow_detail']['devices']['uninspected_by_company'] ?? [])->map(fn ($r) => [$r['company'], number_format($r['units'])])->all()])
 
@@ -219,10 +215,7 @@
     <h3 class="workflow-phase">5. Activity and Audit Log</h3>
     <h4>All workflow activity in period</h4>
     @include('reports.partials.executive-table', ['headers' => ['Workflow', 'Status', 'Events'], 'rows' => collect($report['workflow_detail']['activity']['all_workflow'] ?? [])->map(fn ($r) => [$r['workflow'], $r['status'], number_format($r['total'])])->all()])
-    <h4>Recent workflow events</h4>
-    @include('reports.partials.executive-table', ['headers' => ['Date', 'Order', 'Company', 'Workflow', 'Status', 'Worker'], 'rows' => collect($report['workflow_detail']['activity']['recent_events'] ?? [])->map(fn ($r) => [$r['date'], $r['order'], $r['company'], $r['workflow'], $r['status'], $r['worker']])->all()])
-    <h4>Worker activity</h4>
-    @include('reports.partials.executive-table', ['headers' => ['Worker', 'Events', 'Latest'], 'rows' => collect($report['workflow_detail']['activity']['worker_activity'] ?? [])->map(fn ($r) => [$r['worker'], number_format($r['workflow_events']), $r['latest_activity']])->all()])
+    <p class="muted">Recent workflow events and worker activity detail moved to the appendix.</p>
 
     <div class="page-break"></div>
     <h2>Appendix</h2>
@@ -232,5 +225,36 @@
 
     <h3>Recent New Orders</h3>
     @include('reports.partials.executive-table', ['headers' => ['Created', 'Order', 'Company', 'Pickup'], 'rows' => collect($report['appendix']['recent_orders'])->map(fn ($r) => [$r['created'], $r['order'], $r['company'], $r['pickup']])->all()])
+
+    <h3>Inbound Operational Detail</h3>
+    <h4>Sorting in progress</h4>
+    @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Status', 'Updated'], 'rows' => collect($report['workflow_detail']['inbound']['in_progress_queue'] ?? [])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
+    <h4>This week pickups</h4>
+    @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Pickup', 'Updated'], 'rows' => collect($report['workflow_detail']['inbound']['week_pickups'] ?? [])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
+
+    <h3>ITAD Queue Detail</h3>
+    @foreach ($report['workflow_detail']['itad']['service_queues'] ?? [] as $serviceQueue)
+        <h4>{{ $serviceQueue['label'] }}</h4>
+        @foreach (['in_progress' => 'In progress', 'completed' => 'Completed'] as $stageKey => $stageLabel)
+            @if (!empty($serviceQueue['rows'][$stageKey]))
+                <p class="muted">{{ $stageLabel }}</p>
+                @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Status', 'Updated'], 'rows' => collect($serviceQueue['rows'][$stageKey])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
+            @endif
+        @endforeach
+    @endforeach
+
+    <h3>Marketplace Operational Detail</h3>
+    @foreach (['ready_to_push' => 'Ready to push', 'already_pushed' => 'Already pushed'] as $queueKey => $queueLabel)
+        <h4>{{ $queueLabel }}</h4>
+        @include('reports.partials.executive-table', ['headers' => ['Order', 'Company', 'Stage', 'Status', 'Updated'], 'rows' => collect($report['workflow_detail']['marketplace']['order_queues'][$queueKey] ?? [])->map(fn ($r) => [$r['source_order_id'], $r['company_name'], $r['stage'], $r['status'], $r['updated_at']])->all()])
+    @endforeach
+    <h4>Recent marketplace rows in period</h4>
+    @include('reports.partials.executive-table', ['headers' => ['Date', 'Order', 'Company', 'Device', 'PK Status', 'Listing', 'Worker'], 'rows' => collect($report['workflow_detail']['marketplace']['recent_rows'] ?? [])->map(fn ($r) => [$r['date'], $r['order'], $r['company'], $r['device'], $r['pk_status'], $r['listing_status'], $r['worker']])->all()])
+
+    <h3>Workflow Activity Detail</h3>
+    <h4>Recent workflow events</h4>
+    @include('reports.partials.executive-table', ['headers' => ['Date', 'Order', 'Company', 'Workflow', 'Status', 'Worker'], 'rows' => collect($report['workflow_detail']['activity']['recent_events'] ?? [])->map(fn ($r) => [$r['date'], $r['order'], $r['company'], $r['workflow'], $r['status'], $r['worker']])->all()])
+    <h4>Worker activity</h4>
+    @include('reports.partials.executive-table', ['headers' => ['Worker', 'Events', 'Latest'], 'rows' => collect($report['workflow_detail']['activity']['worker_activity'] ?? [])->map(fn ($r) => [$r['worker'], number_format($r['workflow_events']), $r['latest_activity']])->all()])
 </body>
 </html>

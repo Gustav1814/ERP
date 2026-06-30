@@ -10,6 +10,31 @@ export type ReportOrderJourneyEvent = {
   actor: string;
 };
 
+export type ReportOrderJourneyDevice = {
+  summary_row_id: number;
+  parent_order_id: number;
+  parent_source_order_id: string;
+  parent_order_title: string;
+  device_label: string;
+  inventory_type: string;
+  inventory_number: string;
+  device_order_id: string;
+  serial_number: string;
+  part_number: string;
+  location: string;
+  next_step: string;
+  pk_status: string;
+  marketplace_listing_status: string;
+  marketplace_listed_type: string;
+  current_stage: string;
+  last_activity_at: string;
+  last_activity_date: string;
+  last_activity_stage: string;
+  last_activity_status: string;
+  last_activity_actor: string;
+  movements: ReportOrderJourneyEvent[];
+};
+
 export type ReportOrderJourney = {
   order: {
     id: number;
@@ -19,6 +44,7 @@ export type ReportOrderJourney = {
     company_name: string;
   } | null;
   events: ReportOrderJourneyEvent[];
+  devices: ReportOrderJourneyDevice[];
 };
 
 type PrebuiltReportResponse = {
@@ -60,7 +86,7 @@ export async function fetchPrebuiltReportRecords(params: {
 
 export async function fetchReportOrderJourney(orderId: number): Promise<ReportOrderJourney> {
   const payload = (await fetchJson(`/api/v1/crm/reports/orders/${orderId}/journey`)) as OrderJourneyResponse;
-  return payload.data ?? { order: null, events: [] };
+  return payload.data ?? { order: null, events: [], devices: [] };
 }
 
 export async function fetchReportOrderResolve(query: string): Promise<ReportOrderResolve | null> {

@@ -22,6 +22,7 @@ export function ExecutiveReportExportCard() {
   const rangeLabel = useMemo(() => formatExecutiveReportRangeLabel(dateRange), [dateRange]);
   const datesCustomized = !executiveDateRangesMatch(dateRange, periodDefaults);
   const validationError = validateExecutiveReportDateRange(dateRange);
+  const activePresetLabel = period === 'weekly' ? 'This week' : 'This month';
 
   useEffect(() => {
     setDateRange(executiveDefaultDateRange(period));
@@ -69,6 +70,11 @@ export function ExecutiveReportExportCard() {
                   A polished PDF or DOCX with charts, period comparisons, full workflow depth, and operational risks — ready for leadership review.
                 </p>
               </div>
+              <div className="erp-executive-export-meta">
+                <span className="erp-executive-export-pill">Leadership-ready narrative</span>
+                <span className="erp-executive-export-pill">Period comparisons included</span>
+                <span className="erp-executive-export-pill">Workflow risk highlights</span>
+              </div>
             </div>
           </div>
 
@@ -95,19 +101,38 @@ export function ExecutiveReportExportCard() {
         </div>
 
         <div className="erp-executive-export-window-panel">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="erp-executive-export-window-icon" aria-hidden>
-                <CalendarRange size={15} />
-              </span>
-              <div>
-                <p className="text-[11px] font-semibold text-fg">Reporting window</p>
-                <p className="text-[11px] text-muted">{rangeLabel}</p>
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
+            <div className="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+              <div className="erp-executive-export-window-summary">
+                <div className="flex items-center gap-2.5">
+                  <span className="erp-executive-export-window-icon" aria-hidden>
+                    <CalendarRange size={15} />
+                  </span>
+                  <div>
+                    <p className="text-[11px] font-semibold text-fg">Reporting window</p>
+                    <p className="text-[11px] text-muted">{rangeLabel}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="erp-executive-export-insights">
+                <div className="erp-executive-export-insight">
+                  <span className="erp-executive-export-insight-label">Preset</span>
+                  <span className="erp-executive-export-insight-value">{activePresetLabel}</span>
+                </div>
+                <div className="erp-executive-export-insight">
+                  <span className="erp-executive-export-insight-label">Window</span>
+                  <span className="erp-executive-export-insight-value">{datesCustomized ? 'Custom dates' : 'Default range'}</span>
+                </div>
+                <div className="erp-executive-export-insight">
+                  <span className="erp-executive-export-insight-label">Format</span>
+                  <span className="erp-executive-export-insight-value">PDF or DOCX</span>
+                </div>
               </div>
             </div>
             <button
               type="button"
-              className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px]"
+              className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-[11px]"
               onClick={() => setDateRange(periodDefaults)}
               disabled={!datesCustomized || loading}
             >
@@ -116,12 +141,12 @@ export function ExecutiveReportExportCard() {
             </button>
           </div>
 
-          <div className="mt-4 grid gap-3 md:grid-cols-[minmax(10rem,12rem)_1fr_1fr]">
-            <label className="block">
+          <div className="mt-4 grid gap-3 xl:grid-cols-[minmax(12rem,13rem)_minmax(0,1fr)_minmax(0,1fr)]">
+            <label className="erp-executive-export-control block">
               <span className="label-mono">Period preset</span>
               <ThemedSelect
                 wrapperClassName="mt-2 w-full"
-                className="h-10 text-sm"
+                className="h-11 text-sm"
                 value={period}
                 onChange={(event) => setPeriod(event.target.value as ExecutiveReportPeriod)}
               >
@@ -130,22 +155,22 @@ export function ExecutiveReportExportCard() {
               </ThemedSelect>
             </label>
 
-            <label className="block">
+            <label className="erp-executive-export-control block">
               <span className="label-mono">From</span>
               <input
                 type="date"
-                className={cn('erp-executive-export-date input-surface mt-2 h-10 w-full px-3 text-[12px]', validationError && 'border-rose')}
+                className={cn('erp-executive-export-date input-surface mt-2 h-11 w-full px-4 text-[12px]', validationError && 'border-rose')}
                 value={dateRange.from}
                 max={dateRange.to || undefined}
                 onChange={(event) => setDateRange((current) => ({ ...current, from: event.target.value }))}
               />
             </label>
 
-            <label className="block">
+            <label className="erp-executive-export-control block">
               <span className="label-mono">To</span>
               <input
                 type="date"
-                className={cn('erp-executive-export-date input-surface mt-2 h-10 w-full px-3 text-[12px]', validationError && 'border-rose')}
+                className={cn('erp-executive-export-date input-surface mt-2 h-11 w-full px-4 text-[12px]', validationError && 'border-rose')}
                 value={dateRange.to}
                 min={dateRange.from || undefined}
                 onChange={(event) => setDateRange((current) => ({ ...current, to: event.target.value }))}

@@ -43,10 +43,7 @@ class ExecutiveReportWorkflowDetail
                 'recent_rows' => $this->queries->recentMarketplaceRows($start, $end, 30),
             ],
             'devices' => [
-                'categories' => $this->queries->deviceBreakdown('device_type', 'Device Category'),
-                'grades' => $this->queries->deviceBreakdown('cosmetic_condition_grade', 'Condition Grade'),
-                'next_steps' => $this->queries->deviceBreakdown('next_step', 'Next Step'),
-                'uninspected_by_company' => $this->queries->uninspectedByCompany(15),
+                ...$this->buildDeviceSection(),
             ],
             'activity' => [
                 'all_workflow' => $this->queries->workflowRows($start, $end),
@@ -54,6 +51,88 @@ class ExecutiveReportWorkflowDetail
                 'worker_activity' => $this->queries->workerActivity($start, $end, 20),
             ],
         ];
+    }
+
+    /**
+     * @return array{
+     *   categories: list<array{label: string, rows: int}>,
+     *   grades: list<array{label: string, rows: int}>,
+     *   next_steps: list<array{label: string, rows: int}>,
+     *   uninspected_by_company: list<array{company: string, units: int}>,
+     *   insights: list<string>
+     * }
+     */
+    private function buildDeviceSection(): array
+    {
+        $categories = $this->queries->deviceBreakdown('device_type', 'Device Category');
+        $grades = $this->queries->deviceBreakdown('cosmetic_condition_grade', 'Condition Grade');
+        $nextSteps = $this->queries->deviceBreakdown('next_step', 'Next Step');
+        $uninspectedByCompany = $this->queries->uninspectedByCompany(15);
+
+        return [
+            'categories' => $categories,
+            'grades' => $grades,
+            'next_steps' => $nextSteps,
+            'uninspected_by_company' => $uninspectedByCompany,
+            'insights' => $this->buildDeviceInsights($categories, $grades, $nextSteps, $uninspectedByCompany),
+        ];
+    }
+
+    /**
+     * @param  list<array{label: string, rows: int}>  $categories
+     * @param  list<array{label: string, rows: int}>  $grades
+     * @param  list<array{label: string, rows: int}>  $nextSteps
+     * @param  list<array{company: string, units: int}>  $uninspectedByCompany
+     * @return list<string>
+     */
+    private function buildDeviceInsights(
+        array $categories,
+        array $grades,
+        array $nextSteps,
+        array $uninspectedByCompany,
+    ): array {
+        $insights = [];
+
+        $categoryTotal = array_sum(array_column($categories, 'rows'));
+        $topCategory = $categories[0] ?? null;
+        if ($topCategory && $categoryTotal > 0) {
+            $share = (int) round(($topCategory['rows'] / $categoryTotal) * 100);
+            $insights[] = "{$topCategory['label']} is the largest device category at ".number_format($topCategory['rows'])." rows ({$share}% of tracked devices).";
+        }
+
+        $gradedRows = array_values(array_filter(
+            $grades,
+            fn (array $row) => ! str_contains(strtolower((string) ($row['label'] ?? '')), 'unassigned')
+        ));
+        $gradeTotal = array_sum(array_column($gradedRows, 'rows'));
+        $topGrade = $gradedRows[0] ?? null;
+        if ($topGrade && $gradeTotal > 0) {
+            $share = (int) round(($topGrade['rows'] / $gradeTotal) * 100);
+            if ($share >= 60) {
+                $insights[] = "{$topGrade['label']} dominates the graded mix at ".number_format($topGrade['rows'])." rows ({$share}% of graded devices).";
+            } elseif (count($gradedRows) > 1) {
+                $secondGrade = $gradedRows[1];
+                $insights[] = "Condition mix is led by {$topGrade['label']} (".number_format($topGrade['rows']).") followed by {$secondGrade['label']} (".number_format($secondGrade['rows']).').';
+            }
+        }
+
+        $unassignedNextStep = collect($nextSteps)->first(function (array $row) {
+            return str_contains(strtolower((string) ($row['label'] ?? '')), 'unassigned');
+        });
+        if (is_array($unassignedNextStep) && (int) ($unassignedNextStep['rows'] ?? 0) > 0) {
+            $insights[] = number_format((int) $unassignedNextStep['rows']).' device rows are still missing a next-step assignment.';
+        } elseif (($nextSteps[0]['label'] ?? null) && ($nextSteps[0]['rows'] ?? 0) > 0) {
+            $insights[] = "The most common device disposition is {$nextSteps[0]['label']} with ".number_format((int) $nextSteps[0]['rows']).' rows.';
+        }
+
+        if ($uninspectedByCompany !== []) {
+            $topCompany = $uninspectedByCompany[0];
+            $companyTotal = array_sum(array_column($uninspectedByCompany, 'units'));
+            $share = $companyTotal > 0 ? (int) round(($topCompany['units'] / $companyTotal) * 100) : 0;
+            $insights[] = "{$topCompany['company']} has the highest uninspected laptop backlog at ".number_format($topCompany['units'])." units".($share > 0 ? " ({$share}% of the listed backlog)." : '.');
+        }
+
+        return array_slice(array_values(array_unique($insights)), 0, 4);
     }
 
     /**

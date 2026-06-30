@@ -6202,6 +6202,9 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 94%, var(--subtle)), var(--bg-card));
 }
+.erp-reporting-results-card {
+  position: relative;
+}
 .erp-executive-export-card {
   position: relative;
   overflow: hidden;
@@ -6249,12 +6252,32 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
     0 14px 28px color-mix(in srgb, var(--accent) 28%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
+.erp-executive-export-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.erp-executive-export-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.32rem 0.72rem;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card-shine) 28%, transparent);
+}
 .erp-executive-export-window-panel {
   position: relative;
   z-index: 1;
   border-radius: 1.25rem;
   padding: 1rem 1.1rem;
-  background: color-mix(in srgb, var(--bg-card) 78%, var(--subtle));
+  border: 1px solid color-mix(in srgb, var(--divider) 44%, transparent);
+  background:
+    radial-gradient(ellipse 100% 90% at 100% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 64%),
+    color-mix(in srgb, var(--bg-card) 82%, var(--subtle));
   box-shadow:
     0 16px 36px color-mix(in srgb, var(--fg) 4%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--card-shine) 42%, transparent);
@@ -6272,6 +6295,53 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
+.erp-executive-export-window-summary {
+  display: flex;
+  align-items: center;
+  min-height: 4.5rem;
+  border-radius: 1rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 36%, transparent);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+.erp-executive-export-insights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.erp-executive-export-insight {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 4.5rem;
+  border-radius: 1rem;
+  padding: 0.9rem 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 36%, transparent);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+.erp-executive-export-insight-label {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.erp-executive-export-insight-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.erp-executive-export-control {
+  border-radius: 1rem;
+  padding: 0.85rem 0.9rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 34%, transparent);
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
 .erp-executive-export-date,
 .erp-executive-export-window-panel .input-surface {
   border-color: color-mix(in srgb, var(--divider) 48%, transparent);
@@ -6281,6 +6351,20 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   display: flex;
   flex-wrap: wrap;
   gap: 0.55rem;
+}
+@media (max-width: 1024px) {
+  .erp-executive-export-insights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .erp-executive-export-insights {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .erp-executive-export-window-summary,
+  .erp-executive-export-insight {
+    min-height: auto;
+  }
 }
 .erp-workflow-preset-shell {
   position: relative;
@@ -6318,15 +6402,26 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   box-shadow: 0 8px 18px color-mix(in srgb, var(--fg) 5%, transparent);
 }
 .erp-workflow-preset-group {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
   border-radius: 1.1rem;
-  padding: 0.85rem;
-  background: color-mix(in srgb, var(--bg-card) 72%, var(--subtle));
+  padding: 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 48%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 94%, white), color-mix(in srgb, var(--bg-card) 72%, var(--subtle)));
   box-shadow:
     0 14px 30px color-mix(in srgb, var(--fg) 4%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--card-shine) 36%, transparent);
 }
+.erp-workflow-preset-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
 .erp-workflow-preset-group-title {
-  margin-bottom: 0.65rem;
   padding: 0 0.15rem;
   color: var(--muted);
   font-size: 0.58rem;
@@ -6334,27 +6429,40 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
+.erp-workflow-preset-group-count {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.2rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--bg) 74%, transparent);
+}
 .erp-workflow-preset-item {
   position: relative;
   display: grid;
   width: 100%;
-  min-height: 3rem;
+  min-height: 3.1rem;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 0.65rem;
   border-radius: 0.85rem;
-  padding: 0.55rem 0.65rem 0.55rem 0.75rem;
+  border: 1px solid transparent;
+  padding: 0.6rem 0.7rem 0.6rem 0.8rem;
   text-align: left;
   color: var(--muted);
-  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 .erp-workflow-preset-item:hover {
   color: var(--fg);
-  background: color-mix(in srgb, var(--bg) 50%, transparent);
+  border-color: color-mix(in srgb, var(--divider) 60%, transparent);
+  background: color-mix(in srgb, var(--bg) 68%, transparent);
 }
 .erp-workflow-preset-item[data-active="true"] {
   color: var(--fg);
-  background: color-mix(in srgb, var(--accent) 9%, var(--bg-card));
+  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card-shine) 32%, transparent);
 }
 .erp-workflow-preset-item[data-active="true"]::before {
@@ -6385,9 +6493,10 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   z-index: 1;
   border-radius: 1.25rem;
   padding: 1rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 46%, transparent);
   background:
-    radial-gradient(ellipse 80% 70% at 100% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
-    color-mix(in srgb, var(--bg-card) 80%, var(--subtle));
+    radial-gradient(ellipse 80% 70% at 100% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 62%),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 96%, white), color-mix(in srgb, var(--bg-card) 84%, var(--subtle)));
   box-shadow:
     0 18px 40px color-mix(in srgb, var(--fg) 5%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--card-shine) 42%, transparent);
@@ -6418,18 +6527,83 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
   color: var(--muted);
   font-size: 0.62rem;
   font-weight: 600;
-  background: color-mix(in srgb, var(--bg) 58%, transparent);
+  background: color-mix(in srgb, var(--bg) 74%, transparent);
+}
+.erp-workflow-preset-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin-top: 1rem;
+}
+.erp-workflow-preset-summary-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.22rem;
+  border-radius: 0.95rem;
+  padding: 0.78rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 42%, transparent);
+  background: color-mix(in srgb, var(--bg) 68%, transparent);
+}
+.erp-workflow-preset-summary-label {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.erp-workflow-preset-summary-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.erp-workflow-preset-section {
+  margin-top: 0.9rem;
+  border-radius: 1rem;
+  padding: 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 36%, transparent);
+  background: color-mix(in srgb, var(--bg) 56%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card-shine) 22%, transparent);
+}
+.erp-workflow-preset-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.8rem;
+}
+.erp-workflow-preset-meta-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+  color: var(--muted);
+  font-size: 0.69rem;
+}
+.erp-workflow-preset-meta-row span:last-child {
+  min-width: 0;
+  text-align: right;
+  color: var(--fg);
+  font-weight: 600;
 }
 .erp-workflow-preset-timeline {
   margin-top: 0.85rem;
   border-radius: 1rem;
-  padding: 0.9rem;
-  background: color-mix(in srgb, var(--bg) 52%, transparent);
+  padding: 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--divider) 36%, transparent);
+  background: color-mix(in srgb, var(--bg) 58%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card-shine) 26%, transparent);
 }
 .erp-workflow-preset-timeline .input-surface {
   border-color: color-mix(in srgb, var(--divider) 45%, transparent);
   background: color-mix(in srgb, var(--bg-card) 88%, var(--bg));
+}
+@media (max-width: 640px) {
+  .erp-workflow-preset-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .erp-preset-insights-card {
   position: relative;
@@ -6467,7 +6641,8 @@ input::placeholder, textarea::placeholder { color: inherit; opacity: 0.45; }
     linear-gradient(135deg, color-mix(in srgb, var(--bg-card) 92%, var(--subtle)), var(--bg-card) 58%);
 }
 .erp-reporting-catalog-card {
-  background: color-mix(in srgb, var(--bg-card) 96%, var(--subtle));
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 96%, white), color-mix(in srgb, var(--bg-card) 90%, var(--subtle)));
 }
 .erp-reporting-table-shell {
   border-radius: 1rem;
@@ -11739,4 +11914,3 @@ main:has(.super-admin-dashboard-hub) {
     text-align: center;
   }
 }
-

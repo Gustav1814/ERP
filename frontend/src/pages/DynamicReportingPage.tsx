@@ -48,15 +48,10 @@ import { confirmDeleteRecord } from '@/src/lib/confirmAction';
 import { ReportOrderJourneyPicker } from '@/src/components/reporting/ReportOrderJourneyPicker';
 import { ExecutiveReportExportCard } from '@/src/components/reporting/ExecutiveReportExportCard';
 import { PresetReportVisualization } from '@/src/components/reporting/PresetReportVisualization';
-import {
-  downloadExecutiveReport,
-  fetchPrebuiltReportRecords,
-  fetchReportOrderJourney,
-  fetchReportOrderResolve,
-  type ReportOrderJourney,
-} from '@/src/lib/prebuiltReporting';
+import { fetchPrebuiltReportRecords, fetchReportOrderJourney, fetchReportOrderResolve, type ReportOrderJourney } from '@/src/lib/prebuiltReporting';
 import {
   buildJourneyOrderOptions,
+  findJourneyOrderOption,
   resolveJourneyOrderFromOptions,
 } from '@/src/lib/reportOrderJourneyPicker';
 import { cn } from '@/src/lib/utils';
@@ -117,6 +112,11 @@ type WorkflowPreset = {
   dateField: { id: string; label: string };
   filters: Array<Omit<ReportFilter, 'id'>>;
   icon: LucideIcon;
+};
+
+type WorkflowPresetSummaryItem = {
+  label: string;
+  value: string;
 };
 
 const SAVED_REPORTS_KEY = 'erp_dynamic_reporting_views';
@@ -390,6 +390,26 @@ const WORKFLOW_PRESETS: WorkflowPreset[] = [
     icon: FileSpreadsheet,
   },
 ];
+
+function formatPresetDatasetLabel(dataset: ReportDatasetId): string {
+  switch (dataset) {
+    case 'workflow_events':
+      return 'Workflow activity';
+    case 'devices':
+      return 'Detailed devices';
+    case 'rough_inventory':
+      return 'Rough inventory';
+    case 'orders':
+    default:
+      return 'Orders';
+  }
+}
+
+function summarizePresetLabels(labels: string[], max = 2): string {
+  if (labels.length <= max) return labels.join(', ');
+  return `${labels.slice(0, max).join(', ')} +${labels.length - max}`;
+}
+
 const DEFAULT_WORKFLOW_PRESET = WORKFLOW_PRESETS[0];
 const CHART_COLORS = [
   'var(--accent)',
@@ -921,6 +941,7 @@ export default function DynamicReportingPage() {
   const [presetError, setPresetError] = useState('');
   const [journeyOrderId, setJourneyOrderId] = useState<number | null>(null);
   const [journeyQuery, setJourneyQuery] = useState('');
+  const [journeyDeviceLookup, setJourneyDeviceLookup] = useState('');
   const [journeyOutsidePreset, setJourneyOutsidePreset] = useState(false);
   const [orderJourney, setOrderJourney] = useState<ReportOrderJourney | null>(null);
   const [journeyLoading, setJourneyLoading] = useState(false);
@@ -1176,6 +1197,38 @@ export default function DynamicReportingPage() {
     () => formatExecutiveReportRangeLabel(workflowDateRange),
     [workflowDateRange],
   );
+  const selectedPresetSummary = useMemo<WorkflowPresetSummaryItem[]>(
+    () => [
+      {
+        label: 'Dataset',
+        value: formatPresetDatasetLabel(selectedWorkflowPreset.dataset),
+      },
+      {
+        label: 'Source rows',
+        value: presetLoading ? 'Loading...' : filteredRecords.length.toLocaleString(),
+      },
+      {
+        label: 'Result groups',
+        value: presetLoading ? 'Loading...' : rows.length.toLocaleString(),
+      },
+      {
+        label: 'Date field',
+        value: selectedWorkflowPreset.dateField.label,
+      },
+    ],
+    [filteredRecords.length, presetLoading, rows.length, selectedWorkflowPreset],
+  );
+  const selectedPresetOutputProfile = useMemo(
+    () => ({
+      dimensions: summarizePresetLabels(
+        selectedWorkflowPreset.dimensions.map((id) => dimensionById(id)?.label ?? id),
+      ),
+      measures: summarizePresetLabels(
+        selectedWorkflowPreset.measures.map((id) => measureById(id)?.label ?? id),
+      ),
+    }),
+    [selectedWorkflowPreset],
+  );
 
   const applyWorkflowPresetConfig = (
     preset: WorkflowPreset,
@@ -1255,20 +1308,26 @@ export default function DynamicReportingPage() {
     }
   };
 
-  const loadOrderJourney = async (orderId: number, outsidePreset = false) => {
+  const loadOrderJourney = async (orderId: number, outsidePreset = false, deviceLookup = '') => {
     setJourneyOrderId(orderId);
     setJourneyOutsidePreset(outsidePreset);
+    setJourneyDeviceLookup(deviceLookup.trim());
     setJourneyLoading(true);
     setJourneyError('');
     try {
       const journey = await fetchReportOrderJourney(orderId);
       setOrderJourney(journey);
-      const label = journey.order?.source_order_id?.trim();
-      if (label) {
-        setJourneyQuery(label);
+      const selectedLookup = deviceLookup.trim();
+      if (selectedLookup) {
+        setJourneyQuery(selectedLookup);
       } else {
-        const option = journeyOrderOptions.find((item) => item.id === orderId);
-        if (option) setJourneyQuery(option.label);
+        const label = journey.order?.source_order_id?.trim();
+        if (label) {
+          setJourneyQuery(label);
+        } else {
+          const option = journeyOrderOptions.find((item) => item.id === orderId);
+          if (option) setJourneyQuery(option.label);
+        }
       }
     } catch (error) {
       setOrderJourney(null);
@@ -1281,6 +1340,7 @@ export default function DynamicReportingPage() {
   const clearOrderJourney = () => {
     setJourneyOrderId(null);
     setJourneyQuery('');
+    setJourneyDeviceLookup('');
     setJourneyOutsidePreset(false);
     setOrderJourney(null);
     setJourneyError('');
@@ -1293,9 +1353,13 @@ export default function DynamicReportingPage() {
       return;
     }
 
-    const localOrderId = resolveJourneyOrderFromOptions(trimmed, journeyOrderOptions);
+    const localOption = findJourneyOrderOption(trimmed, journeyOrderOptions);
+    const localOrderId = localOption?.id ?? resolveJourneyOrderFromOptions(trimmed, journeyOrderOptions);
     if (localOrderId) {
-      await loadOrderJourney(localOrderId, false);
+      const normalized = trimmed.replace(/^#/, '').toLowerCase();
+      const isParentOrderLookup = normalized === String(localOrderId)
+        || normalized === (localOption?.label ?? '').toLowerCase();
+      await loadOrderJourney(localOrderId, false, isParentOrderLookup ? '' : trimmed);
       return;
     }
 
@@ -1310,13 +1374,24 @@ export default function DynamicReportingPage() {
       }
 
       const outsidePreset = !journeyOrderOptions.some((option) => option.id === resolved.id);
-      await loadOrderJourney(resolved.id, outsidePreset);
+      const normalized = trimmed.replace(/^#/, '').toLowerCase();
+      const isParentOrderLookup = normalized === String(resolved.id)
+        || normalized === resolved.source_order_id.trim().toLowerCase();
+      await loadOrderJourney(resolved.id, outsidePreset, isParentOrderLookup ? '' : trimmed);
     } catch (error) {
       setJourneyOrderId(null);
       setOrderJourney(null);
       setJourneyError(error instanceof Error ? error.message : 'Order could not be resolved.');
     }
   };
+
+  const visibleJourneyDevices = useMemo(() => {
+    const devices = orderJourney?.devices ?? [];
+    const lookup = journeyDeviceLookup.trim().toLowerCase();
+    if (!lookup) return devices;
+
+    return devices.filter((device) => [device.device_order_id, device.serial_number].some((value) => value.trim().toLowerCase() === lookup));
+  }, [journeyDeviceLookup, orderJourney]);
 
   const isJourneyTableRowActive = (row: Record<string, unknown>) => {
     if (journeyOrderId == null) return false;
@@ -1330,7 +1405,37 @@ export default function DynamicReportingPage() {
     const trimmed = sourceOrderId.trim();
     if (!trimmed) return;
     setJourneyQuery(trimmed);
-    void submitJourneyQuery(trimmed);
+
+    const shouldScopeToSpecificDevice =
+      reportMode === 'preset'
+      && (selectedWorkflowPreset.group === 'Marketplace' || selectedWorkflowPreset.group === 'Detailed Devices');
+
+    if (!shouldScopeToSpecificDevice) {
+      void submitJourneyQuery(trimmed);
+      document.getElementById(ORDER_JOURNEY_PANEL_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    void (async () => {
+      setJourneyError('');
+      try {
+        const resolved = await fetchReportOrderResolve(trimmed);
+        if (!resolved) {
+          setJourneyOrderId(null);
+          setOrderJourney(null);
+          setJourneyError(`No order found for "${trimmed}".`);
+          return;
+        }
+
+        const outsidePreset = !journeyOrderOptions.some((option) => option.id === resolved.id);
+        const isParentOrderLookup = trimmed.toLowerCase() === resolved.source_order_id.trim().toLowerCase();
+        await loadOrderJourney(resolved.id, outsidePreset, isParentOrderLookup ? '' : trimmed);
+      } catch (error) {
+        setJourneyOrderId(null);
+        setOrderJourney(null);
+        setJourneyError(error instanceof Error ? error.message : 'Order could not be resolved.');
+      }
+    })();
     document.getElementById(ORDER_JOURNEY_PANEL_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -1476,16 +1581,21 @@ export default function DynamicReportingPage() {
       ) : null}
 
       <Card className="erp-reporting-control-card erp-workflow-preset-shell p-4 md:p-5">
-        <div className="relative z-[1] grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="relative z-[1] grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0">
             <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
               <div className="flex items-start gap-3">
                 <span className="erp-executive-export-window-icon" aria-hidden>
                   <CalendarDays size={16} />
                 </span>
-                <div>
+                <div className="max-w-2xl">
                   <p className="text-sm font-semibold tracking-[-0.02em] text-fg">Workflow presets</p>
                   <p className="mt-0.5 text-[11px] text-muted">Prebuilt filters for inbound, ITAD, devices, and marketplace queues.</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <span className="erp-workflow-preset-chip">{WORKFLOW_PRESETS.length} ready-made presets</span>
+                    <span className="erp-workflow-preset-chip">{workflowPresetGroups.length} reporting lanes</span>
+                    <span className="erp-workflow-preset-chip">Preset insights + order journey</span>
+                  </div>
                 </div>
               </div>
               <div className="erp-workflow-preset-mode" role="tablist" aria-label="Report mode">
@@ -1507,11 +1617,14 @@ export default function DynamicReportingPage() {
                 ))}
               </div>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid items-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               {workflowPresetGroups.map(([group, presets]) => (
                 <div key={group} className="erp-workflow-preset-group">
-                  <p className="erp-workflow-preset-group-title">{group}</p>
-                  <div className="space-y-1">
+                  <div className="erp-workflow-preset-group-header">
+                    <p className="erp-workflow-preset-group-title">{group}</p>
+                    <span className="erp-workflow-preset-group-count">{presets.length} presets</span>
+                  </div>
+                  <div className="space-y-1.5">
                     {presets.map((preset) => {
                       const Icon = preset.icon;
                       const active = selectedWorkflowPreset.id === preset.id;
@@ -1552,35 +1665,73 @@ export default function DynamicReportingPage() {
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {selectedWorkflowPreset.filters.length > 0 ? (
-                selectedWorkflowPreset.filters.map((filter) => (
-                  <span key={`${filter.fieldId}-${filter.operator}-${filter.value}`} className="erp-workflow-preset-chip">
-                    {dimensionById(filter.fieldId)?.label ?? filter.fieldId}: {formatFilterOptionLabel(filter.value)}
-                  </span>
-                ))
-              ) : (
-                <span className="erp-workflow-preset-chip">All workflow states</span>
-              )}
+            <div className="erp-workflow-preset-summary-grid">
+              {selectedPresetSummary.map((item) => (
+                <div key={item.label} className="erp-workflow-preset-summary-item">
+                  <span className="erp-workflow-preset-summary-label">{item.label}</span>
+                  <span className="erp-workflow-preset-summary-value" title={item.value}>{item.value}</span>
+                </div>
+              ))}
             </div>
 
-            {selectedItadStatusField ? (
-              <label className="mt-3 block">
-                <span className="label-mono">ITAD status</span>
-                <ThemedSelect
-                  wrapperClassName="mt-2 w-full"
-                  className="h-10 text-[12px]"
-                  value={selectedItadStage}
-                  onChange={(event) => changeItadStage(event.target.value as ItadPresetStage)}
-                >
-                  {ITAD_PRESET_STAGE_OPTIONS.map((stage) => (
-                    <option key={stage.id} value={stage.id}>
-                      {stage.label}
-                    </option>
-                  ))}
-                </ThemedSelect>
-              </label>
-            ) : null}
+            <div className="erp-workflow-preset-section">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold text-fg">Filters in this preset</p>
+                <span className="erp-workflow-preset-chip">
+                  {selectedWorkflowPreset.filters.length > 0 ? `${selectedWorkflowPreset.filters.length} rules` : 'Open scope'}
+                </span>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {selectedWorkflowPreset.filters.length > 0 ? (
+                  selectedWorkflowPreset.filters.map((filter) => (
+                    <span key={`${filter.fieldId}-${filter.operator}-${filter.value}`} className="erp-workflow-preset-chip">
+                      {dimensionById(filter.fieldId)?.label ?? filter.fieldId}: {formatFilterOptionLabel(filter.value)}
+                    </span>
+                  ))
+                ) : (
+                  <span className="erp-workflow-preset-chip">All workflow states</span>
+                )}
+              </div>
+            </div>
+
+            <div className="erp-workflow-preset-section">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold text-fg">Output profile</p>
+                <span className="erp-workflow-preset-chip">{selectedWorkflowPreset.visualization.toUpperCase()}</span>
+              </div>
+              <div className="erp-workflow-preset-meta-list">
+                <div className="erp-workflow-preset-meta-row">
+                  <span>Grouping</span>
+                  <span title={selectedPresetOutputProfile.dimensions}>{selectedPresetOutputProfile.dimensions}</span>
+                </div>
+                <div className="erp-workflow-preset-meta-row">
+                  <span>Measures</span>
+                  <span title={selectedPresetOutputProfile.measures}>{selectedPresetOutputProfile.measures}</span>
+                </div>
+                <div className="erp-workflow-preset-meta-row">
+                  <span>Date axis</span>
+                  <span>{selectedWorkflowPreset.dateField.label}</span>
+                </div>
+              </div>
+
+              {selectedItadStatusField ? (
+                <label className="mt-3 block">
+                  <span className="label-mono">ITAD status</span>
+                  <ThemedSelect
+                    wrapperClassName="mt-2 w-full"
+                    className="h-10 text-[12px]"
+                    value={selectedItadStage}
+                    onChange={(event) => changeItadStage(event.target.value as ItadPresetStage)}
+                  >
+                    {ITAD_PRESET_STAGE_OPTIONS.map((stage) => (
+                      <option key={stage.id} value={stage.id}>
+                        {stage.label}
+                      </option>
+                    ))}
+                  </ThemedSelect>
+                </label>
+              ) : null}
+            </div>
 
             <div className="erp-workflow-preset-timeline">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1615,7 +1766,7 @@ export default function DynamicReportingPage() {
               </div>
             </div>
 
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
                 className="btn-secondary inline-flex h-10 flex-1 items-center justify-center gap-2 px-3 text-xs"
@@ -1636,15 +1787,6 @@ export default function DynamicReportingPage() {
           </aside>
         </div>
       </Card>
-
-      {reportMode === 'custom' ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <KpiTile label="Source rows" value={records.length.toLocaleString()} tone="accent" icon={<Database size={18} />} />
-          <KpiTile label="Filtered rows" value={filteredRecords.length.toLocaleString()} tone="sky" icon={<Filter size={18} />} />
-          <KpiTile label="Filtered orders" value={formatMeasureValue('order_count', filteredStats.order_count ?? 0)} tone="amber" icon={<Table2 size={18} />} />
-          <KpiTile label="Result groups" value={rows.length.toLocaleString()} tone="emerald" icon={<Layers3 size={18} />} />
-        </div>
-      ) : null}
 
       <div className={cn('grid gap-5', reportMode === 'custom' ? 'xl:grid-cols-[minmax(0,1fr)_19rem]' : '')}>
         <main className="min-w-0 space-y-5">
@@ -1819,12 +1961,13 @@ export default function DynamicReportingPage() {
           ) : null}
 
           {reportMode === 'preset' ? (
-            <Card id={ORDER_JOURNEY_PANEL_ID} className="erp-reporting-output-card scroll-mt-24 p-4 md:p-5">
+            <Card className="erp-reporting-output-card scroll-mt-24 p-4 md:p-5">
+              <div id={ORDER_JOURNEY_PANEL_ID}>
               <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-fg">Order journey</p>
                   <p className="text-[11px] text-muted">
-                    Search by source order ID or pick from orders in the current preset. You can also look up any order.
+                    Search by source order ID, device order ID, or serial number. You can also pick from orders in the current preset.
                   </p>
                 </div>
                 <ReportOrderJourneyPicker
@@ -1842,6 +1985,7 @@ export default function DynamicReportingPage() {
                   disabled={presetLoading}
                   loading={journeyLoading}
                   presetOrderCount={journeyOrderOptions.length}
+                  placeholder="Search order, device ID, or serial"
                 />
               </div>
               {journeyOutsidePreset ? (
@@ -1851,34 +1995,148 @@ export default function DynamicReportingPage() {
                 <p className="text-[12px] text-muted">Loading order journey...</p>
               ) : journeyError ? (
                 <p className="text-[12px] text-rose">{journeyError}</p>
-              ) : orderJourney?.events.length ? (
-                <div className="overflow-hidden rounded-xl border border-divider">
-                  <table className="w-full text-left text-[12px]">
-                    <thead className="bg-subtle text-[10px] uppercase tracking-wide text-muted">
-                      <tr>
-                        <th className="px-3 py-2">Date</th>
-                        <th className="px-3 py-2">Workflow</th>
-                        <th className="px-3 py-2">Stage</th>
-                        <th className="px-3 py-2">Status / work</th>
-                        <th className="px-3 py-2">By</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {orderJourney.events.map((event, index) => (
-                        <tr key={`${event.workflow}-${event.stage}-${event.occurred_at}-${index}`} className="border-t border-divider/70">
-                          <td className="px-3 py-2 font-medium tabular-nums text-fg">{event.occurred_date || '-'}</td>
-                          <td className="px-3 py-2 text-muted">{event.workflow}</td>
-                          <td className="px-3 py-2 text-fg">{event.stage}</td>
-                          <td className="px-3 py-2 text-muted">{event.status || '-'}</td>
-                          <td className="px-3 py-2 text-muted">{event.actor || '-'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              ) : orderJourney?.order ? (
+                <div className="space-y-4">
+                  <div className="grid gap-3 rounded-xl border border-divider bg-subtle/20 p-3 md:grid-cols-4">
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wide text-muted">Parent order</p>
+                      <p className="mt-1 text-[12px] font-semibold text-fg">{orderJourney.order.source_order_id || `#${orderJourney.order.id}`}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wide text-muted">Company</p>
+                      <p className="mt-1 text-[12px] text-fg">{orderJourney.order.company_name || '-'}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wide text-muted">Title</p>
+                      <p className="mt-1 text-[12px] text-fg">{orderJourney.order.title || '-'}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wide text-muted">Devices in journey</p>
+                      <p className="mt-1 text-[12px] text-fg">
+                        {visibleJourneyDevices.length.toLocaleString()}
+                        {journeyDeviceLookup.trim() && visibleJourneyDevices.length !== orderJourney.devices.length
+                          ? ` of ${orderJourney.devices.length.toLocaleString()}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  {orderJourney.events.length ? (
+                    <div className="overflow-hidden rounded-xl border border-divider">
+                      <div
+                        className={cn(
+                          'overflow-x-auto',
+                          orderJourney.events.length > 7 && 'max-h-[26rem] overflow-y-auto',
+                        )}
+                      >
+                        <table className={cn('w-full text-left text-[12px]', orderJourney.events.length > 7 && 'table-sticky-head')}>
+                          <thead className="bg-subtle text-[10px] uppercase tracking-wide text-muted">
+                            <tr>
+                              <th className="px-3 py-2">Date</th>
+                              <th className="px-3 py-2">Workflow</th>
+                              <th className="px-3 py-2">Stage</th>
+                              <th className="px-3 py-2">Status / work</th>
+                              <th className="px-3 py-2">By</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {orderJourney.events.map((event, index) => (
+                              <tr key={`${event.workflow}-${event.stage}-${event.occurred_at}-${index}`} className="border-t border-divider/70">
+                                <td className="px-3 py-2 font-medium tabular-nums text-fg">{event.occurred_date || '-'}</td>
+                                <td className="px-3 py-2 text-muted">{event.workflow}</td>
+                                <td className="px-3 py-2 text-fg">{event.stage}</td>
+                                <td className="px-3 py-2 text-muted">{event.status || '-'}</td>
+                                <td className="px-3 py-2 text-muted">{event.actor || '-'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : (
+                    <Empty label="No order-level journey events found for this order." />
+                  )}
+
+                  {visibleJourneyDevices.length ? (
+                    <div className="overflow-hidden rounded-xl border border-divider">
+                      <div className="flex items-center justify-between gap-3 border-b border-divider bg-subtle px-3 py-2">
+                        <div>
+                          <p className="text-[11px] font-semibold text-fg">Device details</p>
+                          <p className="text-[10px] text-muted">
+                            {journeyDeviceLookup.trim()
+                              ? `Showing the selected device under parent order ${orderJourney.order.source_order_id || `#${orderJourney.order.id}`}.`
+                              : 'Device rows tied to this parent order, including marketplace movement history.'}
+                          </p>
+                        </div>
+                        <span className="erp-workflow-preset-chip shrink-0">
+                          {visibleJourneyDevices.length.toLocaleString()}
+                          {journeyDeviceLookup.trim() && visibleJourneyDevices.length !== orderJourney.devices.length
+                            ? ` of ${orderJourney.devices.length.toLocaleString()}`
+                            : ''}
+                          {' '}devices
+                        </span>
+                      </div>
+                      <div className="erp-summary-table-scroll-host erp-devices-summary-scroll h-[min(58vh,34rem)] min-h-[18rem] max-h-[min(58vh,34rem)]">
+                        <div className="erp-summary-table-scroll-shell rounded-none border-0 shadow-none">
+                          <div className="erp-summary-table-scroll-viewport">
+                            <div className="erp-summary-table-scroll-table-wrap">
+                        <table className="erp-devices-table table-sticky-head min-w-full text-left text-[12px]">
+                          <thead className="bg-subtle/60 text-[10px] uppercase tracking-wide text-muted">
+                            <tr>
+                              <th className="px-3 py-2">Device</th>
+                              <th className="px-3 py-2">Device order ID</th>
+                              <th className="px-3 py-2">Serial</th>
+                              <th className="px-3 py-2">Current stage</th>
+                              <th className="px-3 py-2">Last movement</th>
+                              <th className="px-3 py-2">Movement history</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visibleJourneyDevices.map((device) => (
+                              <tr key={device.summary_row_id} className="border-t border-divider/70 align-top">
+                                <td className="px-3 py-2">
+                                  <p className="font-medium text-fg">{device.device_label}</p>
+                                  <p className="text-[11px] text-muted">{device.parent_source_order_id || '-'}</p>
+                                </td>
+                                <td className="px-3 py-2 font-mono text-fg">{device.device_order_id || '-'}</td>
+                                <td className="px-3 py-2 font-mono text-muted">{device.serial_number || '-'}</td>
+                                <td className="px-3 py-2 text-fg">{device.current_stage || 'Not moved yet'}</td>
+                                <td className="px-3 py-2 text-muted">
+                                  {device.last_activity_stage ? `${device.last_activity_stage} · ${device.last_activity_date || '-'}` : '-'}
+                                  {device.last_activity_actor ? ` · ${device.last_activity_actor}` : ''}
+                                </td>
+                                <td className="px-3 py-2 text-muted">
+                                  {device.movements.length ? (
+                                    <div className="space-y-1">
+                                      {device.movements.map((movement, index) => (
+                                        <p key={`${device.summary_row_id}-${movement.stage}-${movement.occurred_at}-${index}`}>
+                                          {movement.occurred_date || '-'}: {movement.stage}
+                                          {movement.actor ? ` by ${movement.actor}` : ''}
+                                          {movement.status ? ` (${movement.status})` : ''}
+                                        </p>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    '-'
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : journeyDeviceLookup.trim() ? (
+                    <Empty label={`No device details found for "${journeyDeviceLookup}" under this parent order.`} />
+                  ) : null}
                 </div>
               ) : (
                 <Empty label={journeyOrderId ? 'No journey events found for this order.' : 'Select an order to see its workflow journey.'} />
               )}
+              </div>
             </Card>
           ) : null}
 

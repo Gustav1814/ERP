@@ -53,6 +53,7 @@ class ExecutiveReportAssembler
         ];
 
         $dashboardSummary = DashboardSummaryQueries::build(5);
+        $workflowDetail = $this->workflowDetail->build($user, $start, $end);
 
         return [
             'title' => 'ERP Executive '.$label.' Report',
@@ -62,7 +63,7 @@ class ExecutiveReportAssembler
             'prior_start' => $prior['start'],
             'prior_end' => $prior['end'],
             'generated_at' => now(),
-            'insights' => $this->insights->generate($summary, $priorSummary, $attention, $conversions, strtolower($label)),
+            'insights' => $this->insights->generate($summary, $priorSummary, $attention, $conversions, $workflowDetail, strtolower($label)),
             'kpis' => $this->insights->kpiScorecard($summary, $priorSummary),
             'summary' => $summary,
             'attention' => $attention,
@@ -80,7 +81,7 @@ class ExecutiveReportAssembler
                 'workflow_mix' => $this->queries->workflowMixByPhase($start, $end),
                 'top_companies' => $this->queries->topCompanies($start, $end, 8),
             ],
-            'workflow_detail' => $this->workflowDetail->build($user, $start, $end),
+            'workflow_detail' => $workflowDetail,
             'appendix' => [
                 'top_companies' => $this->queries->topCompanies($start, $end, 10),
                 'recent_orders' => $this->queries->recentOrders($start, $end, 15),

@@ -88,6 +88,8 @@ class ExecutiveReportDocxRenderer
             $report['appendix']['recent_orders'] ?? [],
         ));
 
+        $this->addOperationalAppendix($section, $workflow);
+
         $temp = tempnam(sys_get_temp_dir(), 'erp-exec-docx-');
         if ($temp === false) {
             throw new \RuntimeException('Could not create temporary DOCX file.');
@@ -225,8 +227,7 @@ class ExecutiveReportDocxRenderer
         ));
 
         $this->addOrderQueueTable($section, 'Current pending queue', $inbound['pending_queue'] ?? []);
-        $this->addOrderQueueTable($section, 'Sorting in progress', $inbound['in_progress_queue'] ?? []);
-        $this->addOrderQueueTable($section, 'This week pickups', $inbound['week_pickups'] ?? []);
+        $section->addText('Detailed sorting-in-progress and pickup activity moved to the appendix.', ['italic' => true, 'color' => '64748B']);
     }
 
     /**
@@ -258,16 +259,13 @@ class ExecutiveReportDocxRenderer
                 (int) ($counts['completed'] ?? 0),
             ), 3);
 
-            foreach (['pending' => 'Pending', 'in_progress' => 'In progress', 'completed' => 'Completed'] as $stageKey => $stageLabel) {
-                $rows = $serviceQueue['rows'][$stageKey] ?? [];
-                if ($rows === []) {
-                    continue;
-                }
-
-                $section->addText($stageLabel, ['italic' => true, 'color' => '64748B']);
+            $rows = $serviceQueue['rows']['pending'] ?? [];
+            if ($rows !== []) {
+                $section->addText('Pending items needing attention', ['italic' => true, 'color' => '64748B']);
                 $this->addOrderQueueTable($section, null, $rows);
             }
         }
+        $section->addText('In-progress and completed ITAD queue detail moved to the appendix.', ['italic' => true, 'color' => '64748B']);
     }
 
     /**
@@ -289,23 +287,8 @@ class ExecutiveReportDocxRenderer
             $marketplace['period_activity'] ?? [],
         ));
 
-        foreach (['ready_to_push' => 'Ready to push', 'pending_blocked' => 'Pending / blocked', 'already_pushed' => 'Already pushed'] as $queueKey => $queueLabel) {
-            $this->addOrderQueueTable($section, $queueLabel, $marketplace['order_queues'][$queueKey] ?? []);
-        }
-
-        $section->addTitle('Recent marketplace rows in period', 3);
-        $this->addTable($section, ['Date', 'Order', 'Company', 'Device', 'PK Status', 'Listing', 'Worker'], array_map(
-            fn ($row) => [
-                (string) ($row['date'] ?? ''),
-                (string) ($row['order'] ?? ''),
-                (string) ($row['company'] ?? ''),
-                (string) ($row['device'] ?? ''),
-                (string) ($row['pk_status'] ?? ''),
-                (string) ($row['listing_status'] ?? ''),
-                (string) ($row['worker'] ?? ''),
-            ],
-            $marketplace['recent_rows'] ?? [],
-        ));
+        $this->addOrderQueueTable($section, 'Pending / blocked', $marketplace['order_queues']['pending_blocked'] ?? []);
+        $section->addText('Ready-to-push, already-pushed, and recent marketplace row detail moved to the appendix.', ['italic' => true, 'color' => '64748B']);
     }
 
     /**
@@ -315,22 +298,17 @@ class ExecutiveReportDocxRenderer
     {
         $section->addTitle('4. Devices and Inspection', 2);
 
+        foreach ($devices['insights'] ?? [] as $insight) {
+            $section->addListItem((string) $insight, 0, null, 'multilevel');
+        }
+        if (! empty($devices['insights'] ?? [])) {
+            $section->addTextBreak(1);
+        }
+
         $section->addTitle('Device categories', 3);
         $this->addTable($section, ['Category', 'Rows'], array_map(
             fn ($row) => [(string) ($row['label'] ?? ''), number_format((int) ($row['rows'] ?? 0))],
             $devices['categories'] ?? [],
-        ));
-
-        $section->addTitle('Condition grades', 3);
-        $this->addTable($section, ['Grade', 'Rows'], array_map(
-            fn ($row) => [(string) ($row['label'] ?? ''), number_format((int) ($row['rows'] ?? 0))],
-            $devices['grades'] ?? [],
-        ));
-
-        $section->addTitle('Next steps', 3);
-        $this->addTable($section, ['Next step', 'Rows'], array_map(
-            fn ($row) => [(string) ($row['label'] ?? ''), number_format((int) ($row['rows'] ?? 0))],
-            $devices['next_steps'] ?? [],
         ));
 
         $section->addTitle('Uninspected laptops by company', 3);
@@ -356,29 +334,7 @@ class ExecutiveReportDocxRenderer
             ],
             $activity['all_workflow'] ?? [],
         ));
-
-        $section->addTitle('Recent workflow events', 3);
-        $this->addTable($section, ['Date', 'Order', 'Company', 'Workflow', 'Status', 'Worker'], array_map(
-            fn ($row) => [
-                (string) ($row['date'] ?? ''),
-                (string) ($row['order'] ?? ''),
-                (string) ($row['company'] ?? ''),
-                (string) ($row['workflow'] ?? ''),
-                (string) ($row['status'] ?? ''),
-                (string) ($row['worker'] ?? ''),
-            ],
-            $activity['recent_events'] ?? [],
-        ));
-
-        $section->addTitle('Worker activity', 3);
-        $this->addTable($section, ['Worker', 'Events', 'Latest'], array_map(
-            fn ($row) => [
-                (string) ($row['worker'] ?? ''),
-                number_format((int) ($row['workflow_events'] ?? 0)),
-                (string) ($row['latest_activity'] ?? ''),
-            ],
-            $activity['worker_activity'] ?? [],
-        ));
+        $section->addText('Recent workflow events and worker activity detail moved to the appendix.', ['italic' => true, 'color' => '64748B']);
     }
 
     /**
@@ -399,6 +355,74 @@ class ExecutiveReportDocxRenderer
                 (string) ($row['updated_at'] ?? ''),
             ],
             $rows,
+        ));
+    }
+
+    /**
+     * @param  array<string, mixed>  $workflow
+     */
+    private function addOperationalAppendix($section, array $workflow): void
+    {
+        $inbound = $workflow['inbound'] ?? [];
+        $itad = $workflow['itad'] ?? [];
+        $marketplace = $workflow['marketplace'] ?? [];
+        $activity = $workflow['activity'] ?? [];
+
+        $section->addTitle('Inbound Operational Detail', 2);
+        $this->addOrderQueueTable($section, 'Sorting in progress', $inbound['in_progress_queue'] ?? []);
+        $this->addOrderQueueTable($section, 'This week pickups', $inbound['week_pickups'] ?? []);
+
+        $section->addTitle('ITAD Queue Detail', 2);
+        foreach ($itad['service_queues'] ?? [] as $serviceQueue) {
+            $section->addTitle((string) ($serviceQueue['label'] ?? 'Service queue'), 3);
+            foreach (['in_progress' => 'In progress', 'completed' => 'Completed'] as $stageKey => $stageLabel) {
+                $rows = $serviceQueue['rows'][$stageKey] ?? [];
+                if ($rows === []) {
+                    continue;
+                }
+                $this->addOrderQueueTable($section, $stageLabel, $rows);
+            }
+        }
+
+        $section->addTitle('Marketplace Operational Detail', 2);
+        foreach (['ready_to_push' => 'Ready to push', 'already_pushed' => 'Already pushed'] as $queueKey => $queueLabel) {
+            $this->addOrderQueueTable($section, $queueLabel, $marketplace['order_queues'][$queueKey] ?? []);
+        }
+        $section->addTitle('Recent marketplace rows in period', 3);
+        $this->addTable($section, ['Date', 'Order', 'Company', 'Device', 'PK Status', 'Listing', 'Worker'], array_map(
+            fn ($row) => [
+                (string) ($row['date'] ?? ''),
+                (string) ($row['order'] ?? ''),
+                (string) ($row['company'] ?? ''),
+                (string) ($row['device'] ?? ''),
+                (string) ($row['pk_status'] ?? ''),
+                (string) ($row['listing_status'] ?? ''),
+                (string) ($row['worker'] ?? ''),
+            ],
+            $marketplace['recent_rows'] ?? [],
+        ));
+
+        $section->addTitle('Workflow Activity Detail', 2);
+        $section->addTitle('Recent workflow events', 3);
+        $this->addTable($section, ['Date', 'Order', 'Company', 'Workflow', 'Status', 'Worker'], array_map(
+            fn ($row) => [
+                (string) ($row['date'] ?? ''),
+                (string) ($row['order'] ?? ''),
+                (string) ($row['company'] ?? ''),
+                (string) ($row['workflow'] ?? ''),
+                (string) ($row['status'] ?? ''),
+                (string) ($row['worker'] ?? ''),
+            ],
+            $activity['recent_events'] ?? [],
+        ));
+        $section->addTitle('Worker activity', 3);
+        $this->addTable($section, ['Worker', 'Events', 'Latest'], array_map(
+            fn ($row) => [
+                (string) ($row['worker'] ?? ''),
+                number_format((int) ($row['workflow_events'] ?? 0)),
+                (string) ($row['latest_activity'] ?? ''),
+            ],
+            $activity['worker_activity'] ?? [],
         ));
     }
 }
