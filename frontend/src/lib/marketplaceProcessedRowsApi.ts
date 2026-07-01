@@ -48,3 +48,21 @@ export async function fetchMarketplaceProcessedRows(params: {
 
   return { rows, meta };
 }
+
+/** Fetches every row for the stage (paginates at 200 until complete). */
+export async function fetchAllMarketplaceProcessedRows(params: {
+  stage: 'processed' | 'listed' | 'sold' | 'lost';
+  search?: string;
+  listedType?: string;
+}): Promise<MarketplaceInventoryRow[]> {
+  const perPage = 200;
+  const first = await fetchMarketplaceProcessedRows({ ...params, page: 1, perPage });
+  const allRows = [...first.rows];
+
+  for (let page = 2; page <= first.meta.last_page; page += 1) {
+    const next = await fetchMarketplaceProcessedRows({ ...params, page, perPage });
+    allRows.push(...next.rows);
+  }
+
+  return allRows;
+}

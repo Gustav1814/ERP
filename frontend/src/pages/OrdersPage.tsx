@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, Check, Copy, Download, LayoutGrid, List, Plus, Search, X, Building2, User, Mail, Phone, MapPin, Package, CheckCircle2, Zap, Trash2, Store } from 'lucide-react';
 import { type Company, type ErpOrder } from '../data/companies';
@@ -105,7 +105,7 @@ import {
 import { MarketplaceProcessedRowsTable } from '@/src/components/marketplace/MarketplaceProcessedRowsTable';
 import { fetchMarketplaceReturnsRows, dispatchMarketplaceReturnsTodayCount } from '@/src/lib/marketplaceReturnsRowsApi';
 import { fetchMarketplacePendingOrders, type MarketplacePendingOrder } from '@/src/lib/marketplacePendingOrdersApi';
-import { fetchMarketplaceProcessedRows } from '@/src/lib/marketplaceProcessedRowsApi';
+import { fetchAllMarketplaceProcessedRows, fetchMarketplaceProcessedRows } from '@/src/lib/marketplaceProcessedRowsApi';
 import {
   marketplaceListedTypeOptions,
   marketplaceListedTypeTabCounts as countMarketplaceListedTypeTabs,
@@ -864,6 +864,16 @@ export default function OrdersPage({
     marketplaceStage,
     searchedMarketplaceStageRows,
   ]);
+
+  const resolveProcessedExportRows = useCallback(async (): Promise<MarketplaceInventoryRow[]> => {
+    if (useServerProcessedApi) {
+      return fetchAllMarketplaceProcessedRows({
+        stage: 'processed',
+        search: search.trim() || undefined,
+      });
+    }
+    return filteredMarketplaceStageRows;
+  }, [filteredMarketplaceStageRows, search, useServerProcessedApi]);
 
   const dockMetricsCards = useMemo(() => {
     if (!queueNavId) return null;
@@ -2003,6 +2013,12 @@ export default function OrdersPage({
                   marketplaceStage === 'listed' && canEditMarketplaceProcessedFields
                 }
                 onRowSaved={handleMarketplaceRowSaved}
+                resolveExportRows={
+                  marketplaceStage === 'processed' ? resolveProcessedExportRows : undefined
+                }
+                exportRowTotal={
+                  marketplaceStage === 'processed' ? activeMarketplaceRowsTotal : undefined
+                }
               />
             ) : (
               <div className="px-5 py-12 text-center text-sm text-muted">

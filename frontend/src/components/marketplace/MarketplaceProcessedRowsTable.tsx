@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, PencilLine } from 'lucide-react';
+import { Check, ChevronDown, Download, PencilLine } from 'lucide-react';
 import { Td, Th } from '@/src/components/ui';
 import { useConfirmAction } from '@/src/components/ui/ConfirmActionProvider';
 import { MdyDatePicker } from '@/src/components/ui/MdyDatePicker';
@@ -29,6 +29,7 @@ import {
 import { patchMarketplaceSummaryRow, patchReturnsSummaryRow, returnMarketplaceRowToProcessed } from '@/src/lib/marketplaceSummaryRowApi';
 import { confirmUpdateRecord } from '@/src/lib/confirmAction';
 import { resolveMarketplaceSummaryCells } from '@/src/lib/marketplaceSummaryRow';
+import { downloadMarketplaceProcessedCsv } from '@/src/lib/marketplaceProcessedCsvExport';
 import type { OrderSavedPatch } from '@/src/lib/orderPatchFromApi';
 import { formatSummaryWipeDate, normalizeWipeCalendarValue } from '@/src/lib/summaryCsvImport';
 import { formatOrderDisplayDate, todayIsoLocal } from '@/src/lib/erpOrderDates';
@@ -58,6 +59,9 @@ type MarketplaceProcessedRowsTableProps = {
   editableShipmentAndStatus?: boolean;
   editableListingStatus?: boolean;
   onRowSaved?: (orderId: number, patch: OrderSavedPatch, apiData?: Record<string, unknown>) => void;
+  /** When set, Export CSV loads all matching rows (not just the current table page). */
+  resolveExportRows?: () => Promise<MarketplaceInventoryRow[]>;
+  exportRowTotal?: number;
 };
 
 type SortableProcessedRow = Omit<MarketplaceInventoryRow, 'summary'> &
@@ -354,6 +358,8 @@ export function MarketplaceProcessedRowsTable({
   editableShipmentAndStatus = false,
   editableListingStatus = false,
   onRowSaved,
+  resolveExportRows,
+  exportRowTotal,
 }: MarketplaceProcessedRowsTableProps) {
   const confirmAction = useConfirmAction();
   const { inventoryTypesJson, nextStepNames } = useCrmSharedData();
@@ -374,6 +380,8 @@ export function MarketplaceProcessedRowsTable({
   const [saveError, setSaveError] = useState('');
   const [selectedMoveToListedKeys, setSelectedMoveToListedKeys] = useState<Set<string>>(new Set());
   const [movingToListed, setMovingToListed] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
   const [pullingRowKey, setPullingRowKey] = useState<string | null>(null);
   const [losingRowKey, setLosingRowKey] = useState<string | null>(null);
   const [pushingToProcessedRowKey, setPushingToProcessedRowKey] = useState<string | null>(null);
@@ -387,8 +395,7 @@ export function MarketplaceProcessedRowsTable({
   const canMoveToListed = stage === 'processed' && canEditShipmentFields;
   const canEditReturnsSummary =
     stage === 'returns' && editableShipmentAndStatus && canEditMarketplaceFields;
-  const showPullColumn = stage === 'processed' && canEditMarketplaceFields;
-  const showLostColumn = stage === 'processed' && canEditMarketplaceFields;
+  const showRowActionsColumn = stage === 'processed' && canEditMarketplaceFields;
   const showPushColumn = stage === 'returns' && canEditReturnsSummary;
   const showReturnsEditColumn = stage === 'returns' && canEditReturnsSummary;
   const canEditListingStatus =
@@ -552,7 +559,7 @@ export function MarketplaceProcessedRowsTable({
 
   const pullRow = useCallback(
     async (row: SortableProcessedRow) => {
-      if (!showPullColumn || marketplaceRowIsPulled(row.rawSummary)) return;
+      if (!showRowActionsColumn || marketplaceRowIsPulled(row.rawSummary)) return;
       setPullingRowKey(row.key);
       setSaveError('');
       try {
@@ -570,12 +577,12 @@ export function MarketplaceProcessedRowsTable({
         setPullingRowKey(null);
       }
     },
-    [onRowSaved, showPullColumn],
+    [onRowSaved, showRowActionsColumn],
   );
 
   const loseRow = useCallback(
     async (row: SortableProcessedRow) => {
-      if (!showLostColumn || marketplaceRowIsLost(row.rawSummary)) return;
+      if (!showRowActionsColumn || marketplaceRowIsLost(row.rawSummary)) return;
       setLosingRowKey(row.key);
       setSaveError('');
       try {
@@ -593,7 +600,7 @@ export function MarketplaceProcessedRowsTable({
         setLosingRowKey(null);
       }
     },
-    [onRowSaved, showLostColumn],
+    [onRowSaved, showRowActionsColumn],
   );
 
   const pushRowToProcessed = useCallback(
@@ -902,6 +909,27 @@ export function MarketplaceProcessedRowsTable({
       ? false
       : canEditShipmentFields || canEditProcessedListedType || canEditPkTeamNotes;
 
+  const handleExportProcessedCsv = useCallback(async () => {
+    setExportError('');
+    setIsExportingCsv(true);
+    try {
+      const sourceRows = resolveExportRows ? await resolveExportRows() : displayedRows;
+      if (sourceRows.length === 0) {
+        throw new Error('No processed rows to export.');
+      }
+      downloadMarketplaceProcessedCsv(
+        sourceRows.map((row) => ({
+          inventoryType: row.inventoryType,
+          summary: row.summary,
+        })),
+      );
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Unable to export CSV.');
+    } finally {
+      setIsExportingCsv(false);
+    }
+  }, [displayedRows, resolveExportRows]);
+
   return (
     <div className="erp-marketplace-processed-page">
       <div className="erp-marketplace-processed-toolbar">
@@ -934,6 +962,26 @@ export function MarketplaceProcessedRowsTable({
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {stage === 'processed' && (exportRowTotal ?? displayedRows.length) > 0 ? (
+            <button
+              type="button"
+              className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+              onClick={() => void handleExportProcessedCsv()}
+              disabled={isExportingCsv}
+              title={
+                resolveExportRows && exportRowTotal != null && exportRowTotal > displayedRows.length
+                  ? `Export all ${exportRowTotal} processed rows as ERP CSV`
+                  : 'Export processed rows as ERP CSV'
+              }
+            >
+              <Download size={14} aria-hidden />
+              {isExportingCsv
+                ? 'Exporting…'
+                : resolveExportRows && exportRowTotal != null && exportRowTotal > displayedRows.length
+                  ? `Export All (${exportRowTotal})`
+                  : 'Export CSV'}
+            </button>
+          ) : null}
           {canMoveToListed && selectedMoveToListedCount > 0 ? (
             <button
               type="button"
@@ -973,8 +1021,8 @@ export function MarketplaceProcessedRowsTable({
         </div>
       </div>
 
-      {saveError ? (
-        <p className="erp-marketplace-processed-error">{saveError}</p>
+      {saveError || exportError ? (
+        <p className="erp-marketplace-processed-error">{saveError || exportError}</p>
       ) : null}
 
       <SummaryTableScrollShell
@@ -984,18 +1032,13 @@ export function MarketplaceProcessedRowsTable({
         <table className="table-sticky-head erp-marketplace-summary-table erp-marketplace-processed-table min-w-[3200px] w-full border-separate border-spacing-0 text-[14px]">
           <thead>
             <tr>
-              {showPullColumn ? (
-                <Th className="erp-mkt-col-pull">
-                  <span className="sr-only">Pull row</span>
-                </Th>
-              ) : null}
-              {showLostColumn ? (
-                <Th className="erp-mkt-col-lost">
-                  <span className="sr-only">Mark row lost</span>
+              {showRowActionsColumn ? (
+                <Th className="erp-mkt-col-row-actions">
+                  <span className="sr-only">Row actions</span>
                 </Th>
               ) : null}
               {canMoveToListed ? (
-                <Th className="erp-mkt-col-select min-w-[3.5rem]">
+                <Th className="erp-mkt-col-select">
                   <input
                     type="checkbox"
                     className="erp-theme-checkbox"
@@ -1115,42 +1158,34 @@ export function MarketplaceProcessedRowsTable({
                     isEditingRow && !canEditReturnsSummary && 'erp-summary-row--pk-edit',
                   )}
                 >
-                  {showPullColumn ? (
+                  {showRowActionsColumn ? (
                     <Td
-                      className="erp-mkt-col-pull"
+                      className="erp-mkt-col-row-actions"
                       onClick={(event) => event.stopPropagation()}
                       onDoubleClick={(event) => event.stopPropagation()}
                     >
-                      {rowPulled ? (
-                        <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                          pulled
-                        </span>
-                      ) : (
+                      <div className="erp-mkt-row-actions">
+                        {rowPulled ? (
+                          <span className="erp-mkt-pulled-badge">pulled</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="erp-mkt-action-btn"
+                            onClick={() => void pullRow(row)}
+                            disabled={isPulling || isLosing || Boolean(savingRowKey)}
+                          >
+                            {isPulling ? '…' : 'Pull'}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          className="btn-secondary px-2 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
-                          onClick={() => void pullRow(row)}
-                          disabled={isPulling || isLosing || Boolean(savingRowKey)}
+                          className="erp-mkt-action-btn"
+                          onClick={() => void loseRow(row)}
+                          disabled={isLosing || isPulling || Boolean(savingRowKey)}
                         >
-                          {isPulling ? 'Pulling…' : 'Pull'}
+                          {isLosing ? '…' : 'Lost'}
                         </button>
-                      )}
-                    </Td>
-                  ) : null}
-                  {showLostColumn ? (
-                    <Td
-                      className="erp-mkt-col-lost"
-                      onClick={(event) => event.stopPropagation()}
-                      onDoubleClick={(event) => event.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        className="btn-secondary px-2 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
-                        onClick={() => void loseRow(row)}
-                        disabled={isLosing || isPulling || Boolean(savingRowKey)}
-                      >
-                        {isLosing ? 'Marking…' : 'Lost'}
-                      </button>
+                      </div>
                     </Td>
                   ) : null}
                   {showPushColumn ? (

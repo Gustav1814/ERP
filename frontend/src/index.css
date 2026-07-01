@@ -6840,9 +6840,9 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-summary-cell-text {
 .erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-select,
 .erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-listed-type,
 .erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-listing-status,
-.erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-pull,
+.erp-marketplace-summary-table tbody tr.erp-summary-row--moved-processed .erp-mkt-col-row-actions,
 tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-select,
-tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
+tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-row-actions {
   pointer-events: auto;
   user-select: text;
 }
@@ -6907,19 +6907,20 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
   --erp-mkt-shipment-date-col-w: 11rem;
 }
 .erp-marketplace-processed-table thead th {
-  padding: 0.75rem 1rem;
+  padding: 0.5rem 0.75rem;
   font-size: 11px;
   background: color-mix(in srgb, var(--subtle) 65%, var(--card));
   border-bottom: 1px solid color-mix(in srgb, var(--divider) 50%, transparent);
 }
 .erp-marketplace-processed-table tbody td {
-  padding: 0.75rem 1rem !important;
-  font-size: 14px;
-  line-height: 1.45;
+  padding: 0.5rem 0.75rem !important;
+  font-size: 13px;
+  line-height: 1.35;
+  vertical-align: middle;
 }
 .erp-marketplace-processed-table .erp-summary-cell-text {
-  font-size: 14px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.35;
 }
 .erp-marketplace-processed-table .erp-summary-cell-text--mono {
   font-size: 13px;
@@ -6962,10 +6963,71 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
 .erp-marketplace-processed-table .erp-mkt-col-type {
   min-width: 6.5rem;
 }
-.erp-marketplace-processed-table .erp-mkt-col-pull {
-  min-width: 4.75rem;
-  width: 4.75rem;
+.erp-marketplace-processed-table .erp-mkt-col-row-actions {
+  width: auto;
+  min-width: 0;
+  max-width: 5.5rem;
+  padding: 0.3rem 0.35rem !important;
   white-space: nowrap;
+}
+.erp-marketplace-processed-table .erp-mkt-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+.erp-marketplace-processed-table .erp-mkt-pulled-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--amber) 34%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber) 13%, var(--card));
+  padding: 0.12rem 0.38rem;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--amber) 78%, var(--fg));
+}
+.erp-marketplace-processed-table .erp-mkt-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.35rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--divider) 72%, transparent);
+  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
+  color: var(--fg);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.erp-marketplace-processed-table .erp-mkt-action-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--divider));
+  background: color-mix(in srgb, var(--subtle) 55%, var(--card));
+}
+.erp-marketplace-processed-table .erp-mkt-action-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+[data-erp-theme="light"] .erp-marketplace-processed-table .erp-mkt-action-btn {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: color-mix(in srgb, var(--divider) 58%, rgba(255, 255, 255, 0.9));
+}
+.erp-marketplace-processed-table .erp-mkt-col-select {
+  min-width: 2.35rem;
+  width: 2.35rem;
+  padding: 0.3rem 0.35rem !important;
+  text-align: center;
+}
+.erp-marketplace-processed-table thead .erp-mkt-col-row-actions,
+.erp-marketplace-processed-table thead .erp-mkt-col-select {
+  padding: 0.35rem 0.35rem !important;
 }
 .erp-marketplace-processed-table .erp-mkt-col-model_type,
 .erp-marketplace-processed-table .erp-mkt-col-processor,
@@ -7078,18 +7140,8 @@ tbody tr.erp-summary-row--pushed-marketplace .erp-mkt-col-pull {
 .erp-marketplace-processed-table tbody tr.erp-summary-row--pulled .erp-summary-cell-text--muted {
   color: color-mix(in srgb, var(--muted) 76%, var(--amber));
 }
-.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled .erp-mkt-col-pull span {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid color-mix(in srgb, var(--amber) 34%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--amber) 13%, var(--card));
-  padding: 0.25rem 0.55rem;
+.erp-marketplace-processed-table tbody tr.erp-summary-row--pulled .erp-mkt-pulled-badge {
   color: color-mix(in srgb, var(--amber) 78%, var(--fg));
-}
-.erp-marketplace-processed-table .erp-mkt-col-lost {
-  min-width: 4.75rem;
-  width: 4.75rem;
 }
 .erp-marketplace-processed-table tbody tr.erp-summary-row--lost > td {
   background:
