@@ -209,6 +209,7 @@ class CompanyLookupController extends Controller
 
                 $compactInventoryDetail = collect($inventoryDetail)->only([
                     'delivered_date',
+                    'delivery_date',
                     'rough_summary',
                     'simple_summary',
                     'summary_layout',
@@ -429,6 +430,7 @@ class CompanyLookupController extends Controller
                 ],
                 'inventory_detail' => [
                     'delivered_date' => $inventory?->delivered_date,
+                    'delivery_date' => $inventory?->delivery_date,
                     'rough_summary' => $roughSummary,
                     'simple_summary' => $simpleRows
                         ->map(fn ($row) => [
@@ -509,7 +511,7 @@ class CompanyLookupController extends Controller
             ->groupBy('erp_order_id');
         $inventoryByOrder = DB::table('erp_order_inventory_details')
             ->whereIn('erp_order_id', $orderIds)
-            ->select(['erp_order_id', 'delivered_date', 'summary_layout'])
+            ->select(['erp_order_id', 'delivered_date', 'delivery_date', 'summary_layout'])
             ->get()
             ->keyBy('erp_order_id');
         $simpleCountByOrder = DB::table('erp_order_simple_summary_rows')
@@ -608,6 +610,7 @@ class CompanyLookupController extends Controller
                 ],
                 'inventory_detail' => [
                     'delivered_date' => $inventory?->delivered_date,
+                    'delivery_date' => $inventory?->delivery_date,
                     'summary_layout' => $inventory?->summary_layout ?? '',
                     'simple_summary' => $simpleCount > 0 ? [['device_type' => '', 'count' => $simpleCount]] : [],
                     'devices' => $devices,

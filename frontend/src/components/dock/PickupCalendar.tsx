@@ -13,9 +13,22 @@ export const CALENDAR_VISIBLE_ORDERS = 4;
 export type PickupCalendarOrderRow = {
   id: number | string;
   pickup_date: string;
+  delivery_date?: string;
+  crm_payload_json?: Record<string, unknown> | null;
   source_order_id?: string;
   company_name?: string;
 };
+
+/* Distinct color for orders scheduled by delivery date (vs pickup). */
+const DELIVERY_CHIP_COLOR = 'var(--emerald, #10b981)';
+
+/** Delivery date (from inventory_detail) takes precedence over pickup date for scheduling. */
+function resolveDeliveryDate(order: PickupCalendarOrderRow): string {
+  const direct = String(order.delivery_date ?? '').trim();
+  if (direct) return direct;
+  const inv = (order.crm_payload_json?.inventory_detail ?? {}) as Record<string, unknown>;
+  return String(inv?.delivery_date ?? '').trim();
+}
 
 /* Chip color based on load: 1-2 accent, 3-5 amber, 6+ rose */
 function chipAccent(count: number): string {
@@ -41,27 +54,33 @@ function CalendarDayOrders<T extends PickupCalendarOrderRow>({
           : ''
       }`}
     >
-      {dayOrders.map((order) => (
-        <button
-          key={order.id}
-          type="button"
-          onClick={() => onOrderClick(order)}
-          className="group flex w-full items-center gap-1.5 overflow-hidden rounded-md py-0.5 pl-1.5 pr-1.5 text-left transition-all duration-150 hover:scale-[1.02] hover:shadow-sm"
-          style={{ backgroundColor: `color-mix(in srgb, ${accentHex} 12%, transparent)` }}
-          title={`${order.source_order_id ?? ''} · ${order.company_name ?? ''}`}
-        >
-          <span
-            className="h-3.5 w-[3px] shrink-0 rounded-full"
-            style={{ backgroundColor: accentHex }}
-          />
-          <span
-            className="truncate text-[11px] font-semibold"
-            style={{ color: accentHex }}
+      {dayOrders.map((order) => {
+        const isDelivery = resolveDeliveryDate(order) !== '';
+        const chipColor = isDelivery ? DELIVERY_CHIP_COLOR : accentHex;
+        return (
+          <button
+            key={order.id}
+            type="button"
+            onClick={() => onOrderClick(order)}
+            className="group flex w-full items-center gap-1.5 overflow-hidden rounded-md py-0.5 pl-1.5 pr-1.5 text-left transition-all duration-150 hover:scale-[1.02] hover:shadow-sm"
+            style={{ backgroundColor: `color-mix(in srgb, ${chipColor} 12%, transparent)` }}
+            title={`${order.source_order_id ?? ''} · ${order.company_name ?? ''}${
+              isDelivery ? ' · Delivery date' : ''
+            }`}
           >
-            {order.source_order_id || `ERP-${order.id}`}
-          </span>
-        </button>
-      ))}
+            <span
+              className="h-3.5 w-[3px] shrink-0 rounded-full"
+              style={{ backgroundColor: chipColor }}
+            />
+            <span
+              className="truncate text-[11px] font-semibold"
+              style={{ color: chipColor }}
+            >
+              {order.source_order_id || `ERP-${order.id}`}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -88,7 +107,8 @@ export function PickupCalendar<T extends PickupCalendarOrderRow>({
   const ordersByDay = useMemo(() => {
     const map = new Map<string, T[]>();
     orders.forEach((order) => {
-      const key = pickupDateKey(order.pickup_date);
+      const deliveryDate = resolveDeliveryDate(order);
+      const key = deliveryDate ? pickupDateKey(deliveryDate) : pickupDateKey(order.pickup_date);
       if (!key) return;
       const bucket = map.get(key) ?? [];
       bucket.push(order);

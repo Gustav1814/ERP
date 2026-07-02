@@ -97,6 +97,7 @@ import { SummaryTableColumnMenu } from '@/src/components/order/SummaryTableColum
 import { SummaryTableScrollShell } from '@/src/components/order/SummaryTableScrollShell';
 import {
   isCarrierPickupBy,
+  isHbTeamPickupBy,
   normalizePickupBy,
   pickupBySelectOptions,
   pickupInventoryDetailPatch,
@@ -1526,6 +1527,7 @@ export function OrderInventoryDetailPanel({
   const [accountManager, setAccountManager] = useState('');
   const [accountManagerOptions, setAccountManagerOptions] = useState<string[]>([]);
   const [deliveredDate, setDeliveredDate] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState('');
   const [bol, setBol] = useState('');
   const extOrder = order as ErpOrder & {
     pickup_inbound_source?: string | null;
@@ -3463,15 +3465,20 @@ export function OrderInventoryDetailPanel({
 
   useEffect(() => {
     const savedDeliveredDate = String(inventoryDetail.delivered_date ?? '').trim();
+    const savedDeliveryDate = String(inventoryDetail.delivery_date ?? '').trim();
     const savedBol = String(inventoryDetail.bol ?? '').trim();
     if (savedDeliveredDate) {
       const iso = savedDeliveredDate.slice(0, 10);
       setDeliveredDate(isIsoDate(iso) ? iso : savedDeliveredDate);
     }
+    if (savedDeliveryDate) {
+      const iso = savedDeliveryDate.slice(0, 10);
+      setDeliveryDate(isIsoDate(iso) ? iso : savedDeliveryDate);
+    }
     if (savedBol) {
       setBol(savedBol);
     }
-  }, [inventoryDetail.delivered_date, inventoryDetail.bol]);
+  }, [inventoryDetail.delivered_date, inventoryDetail.delivery_date, inventoryDetail.bol]);
 
   useEffect(() => {
     const raw = String(order.pickup_date ?? '').trim();
@@ -3505,6 +3512,9 @@ export function OrderInventoryDetailPanel({
     const savedDelivered = String(inventoryDetail.delivered_date ?? '').trim();
     const deliveredIso = savedDelivered.slice(0, 10);
     setDeliveredDate(isIsoDate(deliveredIso) ? deliveredIso : savedDelivered);
+    const savedDelivery = String(inventoryDetail.delivery_date ?? '').trim();
+    const deliveryIso = savedDelivery.slice(0, 10);
+    setDeliveryDate(isIsoDate(deliveryIso) ? deliveryIso : savedDelivery);
     setBol(String(inventoryDetail.bol ?? '').trim());
     const preferred = String(inventoryDetail.pickup_by ?? '').trim();
     const normalized = normalizePickupBy(preferred, pickupByOptions);
@@ -3534,6 +3544,9 @@ export function OrderInventoryDetailPanel({
       }
       if (deliveredDate.trim() !== '' && !isIsoWithinBounds(deliveredDate)) {
         throw new Error(`Completed Date must be between ${minDateDisplay()} and ${MAX_DATE_DISPLAY}.`);
+      }
+      if (deliveryDate.trim() !== '' && !isIsoWithinBounds(deliveryDate)) {
+        throw new Error(`Delivery Date must be between ${minDateDisplay()} and ${MAX_DATE_DISPLAY}.`);
       }
       if (!isValidOptionalPickupCountDigits(pickupInboundCount)) {
         throw new Error(
@@ -3579,6 +3592,7 @@ export function OrderInventoryDetailPanel({
             deliveredDate.trim() !== '' ? deliveredDate : '',
             bol,
             trackingNumber,
+            isHbTeamPickupBy(pickupBy) ? '' : deliveryDate.trim() !== '' ? deliveryDate : '',
           ),
         }),
       });
@@ -6076,6 +6090,32 @@ export function OrderInventoryDetailPanel({
               <InfoRow icon={User2} label="Pickup By" value={pickupBy || '—'} />
             </div>
           )}
+
+          {!isHbTeamPickupBy(pickupBy) ? (
+            isEditingPickupDetails ? (
+              <div className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">
+                <p className="label-mono">Delivery Date (Optional)</p>
+                <div className="mt-1">
+                  <MdyDatePicker
+                    value={deliveryDate}
+                    onChange={setDeliveryDate}
+                    minIso={minDateIso()}
+                    maxIso={MAX_DATE_ISO}
+                    placeholder="MM/DD/YYYY"
+                    aria-label="Delivery date"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="min-w-0">
+                <InfoRow
+                  icon={Calendar}
+                  label="Delivery Date"
+                  value={deliveryDate ? formatDate(deliveryDate) : '—'}
+                />
+              </div>
+            )
+          ) : null}
 
           {isEditingPickupDetails && isCarrierPickupBy(pickupBy, pickupByOptions) ? (
             <label className="flex min-h-full min-w-0 flex-col rounded-xl border border-divider bg-subtle px-3 py-2.5">

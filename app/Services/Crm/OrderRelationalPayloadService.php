@@ -218,6 +218,7 @@ class OrderRelationalPayloadService
             'tracking_number' => $detail?->tracking_number,
             'account_manager' => $detail?->account_manager ?? '',
             'delivered_date' => $detail?->delivered_date,
+            'delivery_date' => $detail?->delivery_date,
             'bol' => $detail?->bol ?? '',
             'certificates' => self::certificates($order),
             'devices' => self::summaryDevices($order),

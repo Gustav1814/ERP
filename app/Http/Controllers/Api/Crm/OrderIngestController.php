@@ -1744,6 +1744,7 @@ class OrderIngestController extends Controller
                 'inventory_detail.tracking_number' => ['nullable', 'string', 'max:120'],
                 'inventory_detail.account_manager' => ['nullable', 'string', 'max:120'],
                 'inventory_detail.delivered_date' => ['nullable', 'date'],
+                'inventory_detail.delivery_date' => ['nullable', 'date'],
                 'inventory_detail.bol' => ['nullable', 'string'],
                 'inventory_detail.summary' => ['nullable', 'array'],
                 'inventory_detail.summary.order_id' => ['nullable', 'string'],
@@ -2232,6 +2233,11 @@ class OrderIngestController extends Controller
                 'delivered_date' => array_key_exists('delivered_date', $incomingInventoryDetail)
                     ? ($incomingInventoryDetail['delivered_date'] ?: null)
                     : ($existingInventoryDetail['delivered_date'] ?? null),
+                'delivery_date' => $pickupBySync->isHbTeamPickupBy($normalizedPickupBy)
+                    ? null
+                    : (array_key_exists('delivery_date', $incomingInventoryDetail)
+                        ? ($incomingInventoryDetail['delivery_date'] ?: null)
+                        : ($existingInventoryDetail['delivery_date'] ?? null)),
                 'bol' => array_key_exists('bol', $incomingInventoryDetail)
                     ? trim((string) ($incomingInventoryDetail['bol'] ?? ''))
                     : ($existingInventoryDetail['bol'] ?? ''),

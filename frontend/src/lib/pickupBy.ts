@@ -33,6 +33,11 @@ export function isCarrierPickupBy(value: string, apiOptions: string[]): boolean 
   return carrier != null && normalized === carrier;
 }
 
+/** True when the pickup is handled by the internal HB Team (no external delivery date). */
+export function isHbTeamPickupBy(value: string): boolean {
+  return value.trim().toLowerCase() === 'hb team';
+}
+
 /** Dropdown options: API list plus saved/legacy value so edit always reflects stored data. */
 export function pickupBySelectOptions(apiOptions: string[], savedValue: string): string[] {
   const normalized = normalizePickupBy(savedValue, apiOptions);
@@ -51,10 +56,12 @@ export function pickupInventoryDetailPatch(
   deliveredDate: string,
   bol: string,
   trackingNumber: string,
+  deliveryDate = '',
 ): {
   pickup_by: string;
   account_manager: string;
   delivered_date: string | null;
+  delivery_date: string | null;
   bol: string | null;
   tracking_number: string | null;
 } {
@@ -66,6 +73,7 @@ export function pickupInventoryDetailPatch(
     pickup_by: normalizedPickupBy,
     account_manager: accountManager,
     delivered_date: deliveredDate || null,
+    delivery_date: isHbTeamPickupBy(normalizedPickupBy) ? null : deliveryDate || null,
     bol: bol.trim() || null,
     tracking_number: carrier ? tracking : tracking || null,
   };

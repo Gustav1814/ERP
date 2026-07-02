@@ -79,6 +79,11 @@ class PickupBySyncService
         return $carrier !== null && $normalized === $carrier;
     }
 
+    public function isHbTeamPickupBy(string $value): bool
+    {
+        return strtolower(trim($value)) === 'hb team';
+    }
+
     /**
      * @param  array<string, mixed>  $incoming
      * @param  array<string, mixed>  $existing

@@ -69,6 +69,7 @@ class OrderRelationalSyncService
                 'tracking_number' => self::nullableString($inventory['tracking_number'] ?? null),
                 'account_manager' => self::nullableString($inventory['account_manager'] ?? null),
                 'delivered_date' => self::date($inventory['delivered_date'] ?? null),
+                'delivery_date' => self::date($inventory['delivery_date'] ?? null),
                 'bol' => self::nullableString($inventory['bol'] ?? null),
                 'summary_layout' => self::nullableString($inventory['summary_layout'] ?? null),
                 'summary_table_updated_at' => self::timestamp($inventory['summary_table_updated_at'] ?? null),
