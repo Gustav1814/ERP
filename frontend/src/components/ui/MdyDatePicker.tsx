@@ -105,16 +105,22 @@ export function MdyDatePicker({
   }, [minIso]);
 
   const selectedDate = useMemo(() => (value && isIsoDate(value) ? isoToLocalDate(value) : null), [value]);
-  const [viewMonth, setViewMonth] = useState<Date>(
-    () => selectedDate ?? isoToLocalDate(effectiveMinIso) ?? new Date(),
-  );
+
+  /* Month shown when nothing is selected: prefer today, else the nearest bound. */
+  const defaultViewMonth = useMemo(() => {
+    const today = new Date();
+    if (isIsoWithinBounds(dateToIsoLocal(today), effectiveMinIso, maxIso)) {
+      return startOfMonth(today);
+    }
+    return startOfMonth(isoToLocalDate(effectiveMinIso) ?? today);
+  }, [effectiveMinIso, maxIso]);
+
+  const [viewMonth, setViewMonth] = useState<Date>(() => selectedDate ?? defaultViewMonth);
 
   useEffect(() => {
     if (!open) return;
-    if (selectedDate) {
-      setViewMonth(startOfMonth(selectedDate));
-    }
-  }, [open, selectedDate]);
+    setViewMonth(selectedDate ? startOfMonth(selectedDate) : defaultViewMonth);
+  }, [open, selectedDate, defaultViewMonth]);
 
   useEffect(() => {
     if (!open) {
