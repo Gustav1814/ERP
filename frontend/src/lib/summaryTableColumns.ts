@@ -32,7 +32,8 @@ export type SummaryColumnId =
   | 'battery_test_result'
   | 'webcam_test_result'
   | 'next_step'
-  | 'notes';
+  | 'notes'
+  | 'returned_date';
 
 import { SUMMARY_TEST_RESULT_FIELDS } from '@/src/lib/summaryTestResultFields';
 
@@ -80,6 +81,7 @@ export type SummaryRowSortSource = {
     battery_test_result: string;
     webcam_test_result: string;
     next_step: string;
+    returned_date?: string;
   };
 };
 
@@ -279,6 +281,8 @@ export function summaryCellSortValue(row: SummaryRowSortSource, columnId: Summar
       return sortableText(s.next_step);
     case 'notes':
       return sortableText(s.notes);
+    case 'returned_date':
+      return sortableText(s.returned_date);
     default:
       return '';
   }

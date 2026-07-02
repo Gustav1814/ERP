@@ -364,7 +364,9 @@ export function MarketplaceProcessedRowsTable({
   const confirmAction = useConfirmAction();
   const { inventoryTypesJson, nextStepNames } = useCrmSharedData();
   const canEditMarketplaceFields = canEditMarketplace(readStoredPermissions());
-  const [sortStack, setSortStack] = useState<SummarySortEntry[]>([]);
+  const [sortStack, setSortStack] = useState<SummarySortEntry[]>(() =>
+    stage === 'returns' ? [{ id: 'returned_date', direction: 'desc' }] : [],
+  );
   const [editingRowKey, setEditingRowKey] = useState<string | null>(null);
   const [draftShipmentId, setDraftShipmentId] = useState('');
   const [draftShipmentDate, setDraftShipmentDate] = useState('');
@@ -425,6 +427,14 @@ export function MarketplaceProcessedRowsTable({
     );
   }, [stage]);
 
+  useEffect(() => {
+    if (stage === 'returns') {
+      setSortStack([{ id: 'returned_date', direction: 'desc' }]);
+    } else {
+      setSortStack([]);
+    }
+  }, [stage]);
+
   const displayedRows = useMemo(() => {
     const sortable: SortableProcessedRow[] = rows.map((row) => ({
       ...row,
@@ -467,6 +477,7 @@ export function MarketplaceProcessedRowsTable({
         battery_test_result: text(row.summary.battery_test_result),
         webcam_test_result: text(row.summary.webcam_test_result),
         next_step: text(row.summary.next_step),
+        returned_date: shipmentDateValue(row.summary.returned_date),
       },
     }));
     return sortSummaryRows(sortable, sortStack);
@@ -1062,7 +1073,15 @@ export function MarketplaceProcessedRowsTable({
                   <span className="sr-only">Edit row</span>
                 </Th>
               ) : null}
-              {showReturnedDateColumn ? <Th className="erp-mkt-col-returned-date">Returned Date</Th> : null}
+              {showReturnedDateColumn ? (
+                <SortableHeader
+                  columnId="returned_date"
+                  label="Returned Date"
+                  sortStack={sortStack}
+                  onSort={handleSort}
+                  className="erp-mkt-col-returned-date"
+                />
+              ) : null}
               {showListedTypeColumn ? <Th className="erp-mkt-col-listed-type">Marketplace Listed</Th> : null}
               {showListingStatusColumn ? <Th className="erp-mkt-col-listing-status">Status</Th> : null}
               {showShipmentAndPkColumns ? (
