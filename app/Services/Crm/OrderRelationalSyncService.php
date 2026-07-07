@@ -210,6 +210,8 @@ class OrderRelationalSyncService
             'marketplace_listing_status',
             'marketplace_listed_type',
             'marketplace_listed_at',
+            'marketplace_unlist_reason',
+            'marketplace_unlisted_at',
         ];
         foreach ($marketplaceColumns as $column) {
             if (Schema::hasColumn('erp_order_inventory_summary_rows', $column)) {
@@ -535,6 +537,16 @@ class OrderRelationalSyncService
                 'created_at' => self::timestamp($preserved['created_at'] ?? null) ?? $now,
                 'updated_at' => $now,
             ], array_merge(
+                Schema::hasColumn('erp_order_inventory_summary_rows', 'marketplace_unlist_reason')
+                    ? [
+                        'marketplace_unlist_reason' => self::summaryStringOrPreserved($summary, $preserved, 'marketplace_unlist_reason'),
+                    ]
+                    : [],
+                Schema::hasColumn('erp_order_inventory_summary_rows', 'marketplace_unlisted_at')
+                    ? [
+                        'marketplace_unlisted_at' => self::summaryTimestampOrPreserved($summary, $preserved, 'marketplace_unlisted_at'),
+                    ]
+                    : [],
                 Schema::hasColumn('erp_order_inventory_summary_rows', 'pulled')
                     ? [
                         'pulled' => array_key_exists('pulled', $summary)

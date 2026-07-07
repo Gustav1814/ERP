@@ -11,6 +11,7 @@ export type MarketplacePendingOrder = {
   pushed_rows: number;
   pending_rows: number;
   today_pushed_rows: number;
+  unlisted_rows: number;
 };
 
 export type MarketplacePendingOrdersMeta = {

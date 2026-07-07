@@ -9198,6 +9198,92 @@ table tbody tr:hover td {
 .erp-orders-list-table tbody tr.erp-marketplace-row--pushed-today > td {
   box-shadow: none;
 }
+.erp-orders-list-table tbody tr.erp-marketplace-row--unlisted > td {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--accent) 13%, var(--card)) 0%,
+      color-mix(in srgb, var(--accent) 7%, var(--card)) 42%,
+      color-mix(in srgb, var(--card) 94%, var(--accent)) 100%
+    ) !important;
+  color: color-mix(in srgb, var(--fg) 92%, var(--accent));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--accent) 20%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.erp-orders-list-table tbody tr.erp-marketplace-row--unlisted > td:first-child {
+  box-shadow:
+    inset 4px 0 0 color-mix(in srgb, var(--accent) 72%, var(--fg)),
+    inset 0 1px 0 color-mix(in srgb, var(--accent) 20%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.erp-orders-list-table tbody tr.erp-marketplace-row--unlisted:hover > td {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--accent) 15%, var(--card)) 0%,
+      color-mix(in srgb, var(--accent) 8%, var(--card)) 46%,
+      color-mix(in srgb, var(--card) 94%, var(--accent)) 100%
+    ) !important;
+}
+.erp-marketplace-unlisted-badge {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: color-mix(in srgb, var(--accent) 88%, var(--fg));
+  padding: 0.1rem 0.45rem;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.erp-marketplace-summary-table tbody tr.erp-summary-row--unlisted > td {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--accent) 13%, var(--card)) 0%,
+      color-mix(in srgb, var(--accent) 7%, var(--card)) 42%,
+      color-mix(in srgb, var(--card) 94%, var(--accent)) 100%
+    ) !important;
+  color: color-mix(in srgb, var(--fg) 92%, var(--accent));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--accent) 20%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.erp-marketplace-summary-table tbody tr.erp-summary-row--unlisted > td:first-child {
+  box-shadow:
+    inset 4px 0 0 color-mix(in srgb, var(--accent) 72%, var(--fg)),
+    inset 0 1px 0 color-mix(in srgb, var(--accent) 20%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.erp-marketplace-summary-table tbody tr.erp-summary-row--unlisted:hover > td,
+.erp-marketplace-summary-table tbody tr.erp-summary-row--unlisted:nth-child(even) > td {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--accent) 15%, var(--card)) 0%,
+      color-mix(in srgb, var(--accent) 8%, var(--card)) 46%,
+      color-mix(in srgb, var(--card) 94%, var(--accent)) 100%
+    ) !important;
+}
+.erp-marketplace-summary-table tbody tr.erp-summary-row--unlisted .erp-summary-cell-text {
+  color: color-mix(in srgb, var(--fg) 90%, var(--accent));
+}
+.erp-marketplace-summary-table tbody tr.erp-summary-row--unlisted .erp-summary-cell-text--muted {
+  color: color-mix(in srgb, var(--muted) 76%, var(--accent));
+}
+.erp-marketplace-summary-table tbody tr.erp-summary-row--unlisted .erp-mkt-col-select,
+.erp-marketplace-summary-table tbody tr.erp-summary-row--unlisted .erp-mkt-action-col {
+  pointer-events: auto;
+  user-select: text;
+}
+.erp-marketplace-unlist-reason-button {
+  color: color-mix(in srgb, var(--accent) 88%, var(--fg));
+}
+.erp-marketplace-unlist-reason-button:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--divider));
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+  color: var(--accent);
+}
 .erp-marketplace-pushed-today-dot {
   display: inline-block;
   width: 0.45rem;

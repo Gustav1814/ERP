@@ -4,6 +4,76 @@ export type OrderSummaryPreviewLine = {
   weight_lbs: string;
 };
 
+export type OrderSummaryLineTone =
+  | 'neutral'
+  | 'accent'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'cyan'
+  | 'pink'
+  | 'sky'
+  | 'indigo';
+
+const SUMMARY_LINE_TONE_CYCLE: OrderSummaryLineTone[] = [
+  'sky',
+  'indigo',
+  'emerald',
+  'amber',
+  'cyan',
+  'pink',
+  'accent',
+  'rose',
+];
+
+/** Stable accent color per device type for summary chips in the orders list. */
+export function orderSummaryLineTone(deviceType: string): OrderSummaryLineTone {
+  const normalized = deviceType.trim().toLowerCase();
+  if (!normalized) return 'neutral';
+
+  if (normalized.includes('laptop') || normalized.includes('notebook')) return 'sky';
+  if (normalized.includes('desktop') || normalized.includes('workstation') || normalized.includes('pc')) return 'indigo';
+  if (normalized.includes('tablet') || normalized.includes('ipad')) return 'pink';
+  if (
+    normalized.includes('phone') ||
+    normalized.includes('mobile') ||
+    normalized.includes('smartphone') ||
+    normalized.includes('cell')
+  ) {
+    return 'rose';
+  }
+  if (normalized.includes('monitor') || normalized.includes('display') || normalized.includes('screen')) return 'cyan';
+  if (normalized.includes('server') || normalized.includes('storage') || normalized.includes('nas')) return 'amber';
+  if (normalized.includes('printer') || normalized.includes('copier') || normalized.includes('mfp')) return 'accent';
+  if (
+    normalized.includes('network') ||
+    normalized.includes('switch') ||
+    normalized.includes('router') ||
+    normalized.includes('firewall')
+  ) {
+    return 'emerald';
+  }
+  if (normalized.includes('other')) return 'neutral';
+
+  let hash = 0;
+  for (let index = 0; index < normalized.length; index += 1) {
+    hash = (hash + normalized.charCodeAt(index) * (index + 1)) % SUMMARY_LINE_TONE_CYCLE.length;
+  }
+  return SUMMARY_LINE_TONE_CYCLE[hash] ?? 'neutral';
+}
+
+export const ORDER_SUMMARY_LINE_TEXT_CLASS: Record<OrderSummaryLineTone, string> = {
+  neutral: 'text-muted',
+  accent: 'text-accent',
+  emerald: 'text-emerald',
+  amber: 'text-amber',
+  rose: 'text-rose',
+  cyan: 'text-cyan',
+  pink: 'text-pink',
+  sky: 'text-sky',
+  indigo: 'text-indigo',
+};
+
 function meaningfulSummaryLine(line: unknown): OrderSummaryPreviewLine | null {
   if (!line || typeof line !== 'object' || Array.isArray(line)) return null;
   const row = line as Record<string, unknown>;

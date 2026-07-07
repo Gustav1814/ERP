@@ -56,12 +56,15 @@ export function marketplaceProcessedRowsToErpCsv(rows: MarketplaceProcessedCsvRo
   return summaryCsvRowsToErpCsv(importRows);
 }
 
-export function downloadMarketplaceProcessedCsv(rows: MarketplaceProcessedCsvRow[]): void {
+export function downloadMarketplaceProcessedCsv(
+  rows: MarketplaceProcessedCsvRow[],
+  stage: 'processed' | 'listed' = 'processed',
+): void {
   if (rows.length === 0) {
-    throw new Error('No processed rows to export.');
+    throw new Error(`No ${stage} rows to export.`);
   }
 
   const csv = marketplaceProcessedRowsToErpCsv(rows);
   const stamp = new Date().toISOString().slice(0, 10);
-  downloadSummaryCsv(csv, `marketplace-processed-${stamp}.csv`);
+  downloadSummaryCsv(csv, `marketplace-${stage}-${stamp}.csv`);
 }

@@ -78,7 +78,7 @@ class MarketplacePendingOrdersController extends Controller
         $metrics = $this->computeRowMetrics($orderIds);
 
         $data = $orders->map(function ($order) use ($metrics) {
-            $m = $metrics[(int) $order->id] ?? ['total' => 0, 'pushed' => 0, 'pending' => 0, 'today_pushed' => 0];
+            $m = $metrics[(int) $order->id] ?? ['total' => 0, 'pushed' => 0, 'pending' => 0, 'today_pushed' => 0, 'unlisted' => 0];
 
             return [
                 'id' => (int) $order->id,
@@ -91,6 +91,7 @@ class MarketplacePendingOrdersController extends Controller
                 'pushed_rows' => $m['pushed'],
                 'pending_rows' => $m['pending'],
                 'today_pushed_rows' => $m['today_pushed'],
+                'unlisted_rows' => $m['unlisted'],
             ];
         })->values();
 
@@ -123,6 +124,7 @@ class MarketplacePendingOrdersController extends Controller
                 'erp_order_id',
                 'marketplace_pushed_at',
                 'marketplace_processed_at',
+                'marketplace_unlisted_at',
                 'pk_status',
             ])
             ->get();
@@ -131,7 +133,7 @@ class MarketplacePendingOrdersController extends Controller
         foreach ($rows as $row) {
             $orderId = (int) $row->erp_order_id;
             if (! isset($metrics[$orderId])) {
-                $metrics[$orderId] = ['total' => 0, 'pushed' => 0, 'pending' => 0, 'today_pushed' => 0];
+                $metrics[$orderId] = ['total' => 0, 'pushed' => 0, 'pending' => 0, 'today_pushed' => 0, 'unlisted' => 0];
             }
             $metrics[$orderId]['total']++;
 
@@ -148,6 +150,10 @@ class MarketplacePendingOrdersController extends Controller
                 $pk = trim((string) ($row->pk_status ?? ''));
                 if ($pk === '' || ! in_array($pk, self::LISTED_PK_STATUSES, true)) {
                     $metrics[$orderId]['pending']++;
+                }
+                if (Schema::hasColumn('erp_order_inventory_summary_rows', 'marketplace_unlisted_at')
+                    && $row->marketplace_unlisted_at) {
+                    $metrics[$orderId]['unlisted']++;
                 }
             }
         }

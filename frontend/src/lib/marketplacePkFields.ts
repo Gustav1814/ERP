@@ -86,6 +86,7 @@ export const DEFAULT_MARKETPLACE_ADJUSTMENTS: MarketplaceAdjustmentItem[] = [
   { id: 'ram', label: marketplaceAdjustmentDisplayLabel('ram'), value: '', enabled: false },
   { id: 'gpu', label: marketplaceAdjustmentDisplayLabel('gpu'), value: '', enabled: false },
   { id: 'ssd', label: marketplaceAdjustmentDisplayLabel('ssd'), value: '', enabled: false },
+  { id: 'notes', label: marketplaceAdjustmentDisplayLabel('notes'), value: '', enabled: false },
 ];
 
 type SummaryRowKeySource = {

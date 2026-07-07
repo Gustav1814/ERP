@@ -33,6 +33,8 @@ export type MarketplaceSummaryRowPatchBody = {
   push_to_marketplace?: boolean;
   mark_pulled?: boolean;
   mark_lost?: boolean;
+  unlist?: boolean;
+  unlist_reason?: string;
 };
 
 export type ReturnsSummaryRowPatchBody = {

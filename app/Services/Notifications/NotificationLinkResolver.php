@@ -17,6 +17,13 @@ class NotificationLinkResolver
             return 'serialization/scheduled';
         }
 
+        if ($slug === NotificationScenarioSlugs::MARKETPLACE_ITEM_UNLISTED) {
+            $erpOrderId = (int) ($context['erp_order_id'] ?? 0);
+            if ($erpOrderId > 0) {
+                return 'marketplace/pending-processing/'.$erpOrderId;
+            }
+        }
+
         $erpOrderId = (int) ($context['erp_order_id'] ?? 0);
         if ($erpOrderId > 0) {
             $path = 'orders/'.$erpOrderId;

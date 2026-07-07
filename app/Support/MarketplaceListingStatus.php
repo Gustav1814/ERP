@@ -12,6 +12,8 @@ final class MarketplaceListingStatus
 
     public const SOLD = 'Sold';
 
+    public const UNLIST = 'Unlist';
+
     public const OPTIONS = [
         self::ACTIVE_LISTING,
         self::PENDING_LISTING,
@@ -80,5 +82,10 @@ final class MarketplaceListingStatus
     public static function isActiveListing(?string $value): bool
     {
         return self::normalize($value) === self::ACTIVE_LISTING;
+    }
+
+    public static function isUnlistAction(?string $value): bool
+    {
+        return strtolower(trim((string) $value)) === strtolower(self::UNLIST);
     }
 }

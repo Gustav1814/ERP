@@ -151,6 +151,14 @@ export function marketplaceRowIsLost(summary: Record<string, unknown>): boolean 
   return false;
 }
 
+export function marketplaceRowIsUnlisted(summary: Record<string, unknown>): boolean {
+  return textValue(summary.marketplace_unlisted_at) !== '';
+}
+
+export function marketplaceRowUnlistReason(summary: Record<string, unknown>): string {
+  return textValue(summary.marketplace_unlist_reason);
+}
+
 export function marketplaceRowIsReturned(summary: Record<string, unknown>): boolean {
   const value = summary.returned;
   if (value === true || value === 1 || value === '1') return true;

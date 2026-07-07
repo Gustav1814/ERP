@@ -235,6 +235,8 @@ class OrderIngestController extends Controller
             'push_to_marketplace' => ['nullable', 'boolean'],
             'mark_pulled' => ['nullable', 'boolean'],
             'mark_lost' => ['nullable', 'boolean'],
+            'unlist' => ['nullable', 'boolean'],
+            'unlist_reason' => ['required_if:unlist,1,true', 'nullable', 'string', 'max:5000'],
         ]);
 
         $serial = strtolower(trim((string) ($data['serial_number'] ?? '')));
@@ -251,6 +253,10 @@ class OrderIngestController extends Controller
         $moveToListed = ! empty($data['move_to_listed']);
         $markPulled = ! empty($data['mark_pulled']);
         $markLost = ! empty($data['mark_lost']);
+        $unlist = ! empty($data['unlist']);
+        $unlistReason = array_key_exists('unlist_reason', $data)
+            ? trim((string) ($data['unlist_reason'] ?? ''))
+            : '';
 
         $pkStatus = array_key_exists('pk_status', $data)
             ? MarketplacePkStatus::normalize($data['pk_status'] ?? null)
@@ -359,9 +365,18 @@ class OrderIngestController extends Controller
             'marketplace_pushed_at' => (string) ($summary['marketplace_pushed_at'] ?? ''),
             'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
             'marketplace_adjustments' => (array) ($summary['marketplace_adjustments'] ?? []),
+            'marketplace_unlist_reason' => (string) ($summary['marketplace_unlist_reason'] ?? ''),
+            'marketplace_unlisted_at' => (string) ($summary['marketplace_unlisted_at'] ?? ''),
             'pulled' => (int) ($summary['pulled'] ?? 0),
             'lost' => (int) ($summary['lost'] ?? 0),
         ];
+
+        if ($marketplaceListingStatus !== null && MarketplaceListingStatus::isUnlistAction($marketplaceListingStatus)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Use the unlist action and provide a reason.',
+            ], 422);
+        }
 
         if ($pkStatus !== null) {
             $summary['pk_status'] = $pkStatus;
@@ -467,6 +482,7 @@ class OrderIngestController extends Controller
             }
             $summary['marketplace_processed_at'] = now()->toIso8601String();
             $summary['marketplace_processed_by'] = (string) ($user->name ?? $user->email ?? 'User #'.$user->id);
+            $summary['marketplace_unlisted_at'] = '';
             if (trim((string) ($summary['marketplace_shipment_date'] ?? '')) === '') {
                 $summary['marketplace_shipment_date'] = now()->format('Y-m-d');
             }
@@ -539,6 +555,31 @@ class OrderIngestController extends Controller
             $summary['lost'] = 1;
         }
 
+        if ($unlist) {
+            if ($unlistReason === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Unlist reason is required.',
+                ], 422);
+            }
+            if (! MarketplaceListingStatus::isActiveListing($summary['marketplace_listing_status'] ?? null)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Only active listings can be unlisted.',
+                ], 422);
+            }
+            $summary['marketplace_listing_status'] = '';
+            $summary['marketplace_listed_at'] = '';
+            $summary['marketplace_processed_at'] = '';
+            $summary['marketplace_processed_by'] = '';
+            if (MarketplacePkStatus::isListedPkStatus($summary['pk_status'] ?? null)) {
+                $summary['pk_status'] = '';
+                $summary['pk_date'] = '';
+            }
+            $summary['marketplace_unlist_reason'] = $unlistReason;
+            $summary['marketplace_unlisted_at'] = now()->toIso8601String();
+        }
+
         $summaryAfter = [
             'pk_status' => (string) ($summary['pk_status'] ?? ''),
             'pk_date' => (string) ($summary['pk_date'] ?? ''),
@@ -553,6 +594,8 @@ class OrderIngestController extends Controller
             'marketplace_pushed_at' => (string) ($summary['marketplace_pushed_at'] ?? ''),
             'marketplace_pushed_by' => (string) ($summary['marketplace_pushed_by'] ?? ''),
             'marketplace_adjustments' => (array) ($summary['marketplace_adjustments'] ?? []),
+            'marketplace_unlist_reason' => (string) ($summary['marketplace_unlist_reason'] ?? ''),
+            'marketplace_unlisted_at' => (string) ($summary['marketplace_unlisted_at'] ?? ''),
             'pulled' => (int) ($summary['pulled'] ?? 0),
             'lost' => (int) ($summary['lost'] ?? 0),
         ];
@@ -566,6 +609,8 @@ class OrderIngestController extends Controller
             $activityAction = 'order.marketplace_summary_row_pulled';
         } elseif ($markLost) {
             $activityAction = 'order.marketplace_summary_row_lost';
+        } elseif ($unlist) {
+            $activityAction = 'order.marketplace_summary_row_unlisted';
         }
 
         if ($relationalOnlyPatch) {
@@ -585,6 +630,10 @@ class OrderIngestController extends Controller
                 $request,
                 $request->user()?->id,
             );
+
+            if ($unlist) {
+                $this->dispatchMarketplaceUnlistedNotification($order, $summary);
+            }
 
             return response()->json([
                 'status' => 'ok',
@@ -636,6 +685,10 @@ class OrderIngestController extends Controller
             $request,
             $request->user()?->id,
         );
+
+        if ($unlist) {
+            $this->dispatchMarketplaceUnlistedNotification($order->fresh() ?? $order, $summary);
+        }
 
         return response()->json([
             'status' => 'ok',
@@ -1401,6 +1454,8 @@ class OrderIngestController extends Controller
             'marketplace_listing_status',
             'marketplace_listed_type',
             'marketplace_listed_at',
+            'marketplace_unlist_reason',
+            'marketplace_unlisted_at',
             'pulled',
             'lost',
             'next_step',
@@ -1417,7 +1472,7 @@ class OrderIngestController extends Controller
             $value = $summary[$column];
             if (in_array($column, ['pulled', 'lost'], true)) {
                 $payload[$column] = (int) (bool) $value;
-            } elseif (in_array($column, ['marketplace_pushed_at', 'marketplace_processed_at', 'marketplace_listed_at'], true)) {
+            } elseif (in_array($column, ['marketplace_pushed_at', 'marketplace_processed_at', 'marketplace_listed_at', 'marketplace_unlisted_at'], true)) {
                 $payload[$column] = $this->nullableSummaryTimestamp($value);
             } elseif (in_array($column, ['marketplace_shipment_date', 'pk_date'], true)) {
                 $payload[$column] = $this->normalizeMarketplaceShipmentDate($value);
@@ -1427,6 +1482,7 @@ class OrderIngestController extends Controller
                 'marketplace_shipment_id',
                 'marketplace_listed_type',
                 'marketplace_listing_status',
+                'marketplace_unlist_reason',
             ], true)) {
                 $payload[$column] = $this->nullableSummaryString($value);
             } else {
@@ -1439,6 +1495,37 @@ class OrderIngestController extends Controller
         }
 
         DB::table('erp_order_inventory_summary_rows')->where('id', (int) $row->id)->update($payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     */
+    private function dispatchMarketplaceUnlistedNotification(ErpOrder $order, array $summary): void
+    {
+        $lineOrderId = trim((string) ($summary['order_id'] ?? ''));
+        $unlistReason = trim((string) ($summary['marketplace_unlist_reason'] ?? ''));
+        if ($unlistReason === '') {
+            return;
+        }
+
+        $summaryRowId = null;
+        if (Schema::hasTable('erp_order_inventory_summary_rows')) {
+            $serial = strtolower(trim((string) ($summary['serial_number'] ?? '')));
+            $orderLineId = strtolower($lineOrderId);
+            if ($serial !== '' || $orderLineId !== '') {
+                $row = $this->relationalSummaryRowQuery($order->id, $serial, $orderLineId)->first();
+                if ($row) {
+                    $summaryRowId = (int) $row->id;
+                }
+            }
+        }
+
+        $this->notificationScanner->notifyMarketplaceItemUnlisted(
+            $order,
+            $lineOrderId,
+            $unlistReason,
+            $summaryRowId,
+        );
     }
 
     private function findRelationalSummaryRow(int $erpOrderId, string $serial, string $orderId): ?object
@@ -4656,6 +4743,7 @@ class OrderIngestController extends Controller
                 'ram' => 'ram',
                 'gpu' => 'gpu',
                 'ssd' => 'ssd',
+                'notes' => 'notes',
                 default => $label,
             };
             $label = trim((string) $baseLabel);

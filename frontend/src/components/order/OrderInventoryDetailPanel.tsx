@@ -18,6 +18,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  CircleAlert,
   Copy,
   FileText,
   ImagePlus,
@@ -218,6 +219,8 @@ import {
   isMarketplaceReturnProcessingOrderId,
   orderMarketplacePushedAtOrderLevel,
   marketplaceRowIsProcessed,
+  marketplaceRowIsUnlisted,
+  marketplaceRowUnlistReason,
   type MarketplaceStageRowFilter,
 } from '@/src/lib/marketplaceProcessedRows';
 import { patchMarketplaceSummaryRow, pushMarketplaceInventoryRows } from '@/src/lib/marketplaceSummaryRowApi';
@@ -1172,6 +1175,8 @@ export function OrderInventoryDetailPanel({
     marketplace_shipment_date?: string;
     marketplace_listing_status?: string;
     marketplace_listed_at?: string;
+    marketplace_unlist_reason?: string;
+    marketplace_unlisted_at?: string;
     marketplace_adjustments?: MarketplaceAdjustmentItem[];
     pictures?: SummaryRowPhotoItem[];
   };
@@ -1345,6 +1350,8 @@ export function OrderInventoryDetailPanel({
     marketplace_shipment_date: String(summary.marketplace_shipment_date ?? '').trim(),
     marketplace_listing_status: String(summary.marketplace_listing_status ?? '').trim(),
     marketplace_listed_at: String(summary.marketplace_listed_at ?? '').trim(),
+    marketplace_unlist_reason: String(summary.marketplace_unlist_reason ?? '').trim(),
+    marketplace_unlisted_at: String(summary.marketplace_unlisted_at ?? '').trim(),
     marketplace_adjustments: normalizeMarketplaceAdjustments(summary.marketplace_adjustments),
     pictures: normalizeSummaryRowPhotos(summary.pictures),
   });
@@ -1729,6 +1736,12 @@ export function OrderInventoryDetailPanel({
   } | null>(null);
   const [marketplaceAdjustmentDraft, setMarketplaceAdjustmentDraft] = useState<MarketplaceAdjustmentItem[]>([]);
   const [marketplaceAdjustmentCustomLabel, setMarketplaceAdjustmentCustomLabel] = useState('');
+  const [unlistReasonModal, setUnlistReasonModal] = useState<{
+    orderId: string;
+    deviceLabel: string;
+    reason: string;
+    unlistedAt: string;
+  } | null>(null);
   const [savingMarketplacePkRowKey, setSavingMarketplacePkRowKey] = useState<string | null>(null);
   const [marketplacePkSaveError, setMarketplacePkSaveError] = useState('');
   const [selectedMarketplaceMoveKeys, setSelectedMarketplaceMoveKeys] = useState<Set<string>>(
@@ -8256,13 +8269,16 @@ export function OrderInventoryDetailPanel({
                     />
                   ) : null}
                   {isSummaryColumnVisible('notes') ? (
-                    <SortableSummaryTh
-                      columnId="notes"
-                      label="Notes"
-                      sortStack={summarySortStack}
-                      onSort={handleSummarySortClick}
-                      readOnly={isMarketplaceView}
-                    />
+                    <>
+                      <SortableSummaryTh
+                        columnId="notes"
+                        label="Notes"
+                        sortStack={summarySortStack}
+                        onSort={handleSummarySortClick}
+                        readOnly={isMarketplaceView}
+                      />
+                      {renderMarketplaceAdjustmentHeaders(marketplaceAdjustmentColumnsAfter('notes'))}
+                    </>
                   ) : null}
 	                  {renderMarketplaceAdjustmentHeaders(marketplaceCustomAdjustmentColumns)}
                   {!isMarketplaceView ? <Th className="text-center">Pictures</Th> : null}
@@ -8299,6 +8315,8 @@ export function OrderInventoryDetailPanel({
                   const rowPushedToMarketplace =
                     serializationMarketplacePushEnabled &&
                     marketplaceRowIsPushed(s as Record<string, unknown>);
+                  const rowUnlisted = marketplaceRowIsUnlisted(s as Record<string, unknown>);
+                  const rowUnlistReason = marketplaceRowUnlistReason(s as Record<string, unknown>);
 	                  const canPushRow =
 	                    serializationMarketplacePushEnabled &&
 	                    marketplaceRowCanPushToMarketplace(s as Record<string, unknown>, {
@@ -8362,6 +8380,7 @@ export function OrderInventoryDetailPanel({
                         isPushRowSelected && 'bg-accent/5',
                         rowMovedToProcessed && 'erp-summary-row--moved-processed',
                         rowPushedToMarketplace && 'erp-summary-row--pushed-marketplace',
+                        rowUnlisted && 'erp-summary-row--unlisted',
                       )}
                       onDoubleClick={
                         isMarketplaceView
@@ -8449,21 +8468,42 @@ export function OrderInventoryDetailPanel({
                       ) : null}
 	                      {isMarketplaceView ? (
 	                        <Td className="erp-mkt-action-col">
-	                          {canEditMarketplacePkFields && !rowMovedToProcessed ? (
-	                            <button
-	                              type="button"
-	                              className="erp-table-icon-button"
-                              title="Edit marketplace row"
-                              aria-label="Edit marketplace row"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                openSummaryRowModal(row.deviceId, row.summaryIdx);
-                              }}
-                            >
-                              <PencilLine size={14} aria-hidden />
-                            </button>
-                          ) : null}
-                        </Td>
+	                          <div className="flex items-center gap-1">
+	                            {rowUnlistReason ? (
+	                              <button
+	                                type="button"
+	                                className="erp-table-icon-button erp-marketplace-unlist-reason-button"
+	                                title="View unlist reason"
+	                                aria-label="View unlist reason"
+	                                onClick={(event) => {
+	                                  event.stopPropagation();
+	                                  setUnlistReasonModal({
+	                                    orderId: String(s.order_id ?? '').trim() || String(order.source_order_id ?? ''),
+	                                    deviceLabel: String(s.device_type ?? row.inventoryType ?? '').trim(),
+	                                    reason: rowUnlistReason,
+	                                    unlistedAt: String(s.marketplace_unlisted_at ?? '').trim(),
+	                                  });
+	                                }}
+	                              >
+	                                <CircleAlert size={14} aria-hidden />
+	                              </button>
+	                            ) : null}
+	                            {canEditMarketplacePkFields && !rowMovedToProcessed ? (
+	                              <button
+	                                type="button"
+	                                className="erp-table-icon-button"
+	                                title="Edit marketplace row"
+	                                aria-label="Edit marketplace row"
+	                                onClick={(event) => {
+	                                  event.stopPropagation();
+	                                  openSummaryRowModal(row.deviceId, row.summaryIdx);
+	                                }}
+	                              >
+	                                <PencilLine size={14} aria-hidden />
+	                              </button>
+	                            ) : null}
+	                          </div>
+	                        </Td>
                       ) : null}
                       {isMarketplaceView ? (
                         <>
@@ -9033,8 +9073,9 @@ export function OrderInventoryDetailPanel({
                         </Td>
                       ) : null}
 	                      {isSummaryColumnVisible('notes') ? (
-	                        <Td>
-	                          {isEditing ? (
+	                        <>
+	                          <Td>
+	                            {isEditing ? (
                             <input
                               className="input-surface w-[180px]"
                               value={s.notes}
@@ -9045,7 +9086,9 @@ export function OrderInventoryDetailPanel({
                           ) : (
                             s.notes || '—'
 	                          )}
-	                        </Td>
+	                          </Td>
+	                          {renderMarketplaceAdjustmentCellsForRow(marketplaceAdjustmentColumnsAfter('notes'))}
+	                        </>
 	                      ) : null}
 	                      {renderMarketplaceAdjustmentCellsForRow(marketplaceCustomAdjustmentColumns)}
 	                      {!isMarketplaceView ? (
@@ -9232,6 +9275,40 @@ export function OrderInventoryDetailPanel({
               Done
             </button>
           </div>
+          </div>
+        </ModalFrame>
+      ) : null}
+      {unlistReasonModal ? (
+        <ModalFrame onBackdropClick={() => setUnlistReasonModal(null)} panelClassName="max-w-lg p-0">
+          <div className="border-b border-divider px-6 py-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="label-mono">Marketplace</p>
+                <h3 className="font-display mt-1 text-xl font-semibold text-fg">Unlist reason</h3>
+                <p className="mt-1 text-sm text-muted">
+                  {unlistReasonModal.orderId}
+                  {unlistReasonModal.deviceLabel ? ` · ${unlistReasonModal.deviceLabel}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={() => setUnlistReasonModal(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <div className="space-y-4 px-6 py-5">
+            {unlistReasonModal.unlistedAt ? (
+              <p className="text-xs text-muted">
+                Unlisted{' '}
+                {Number.isNaN(Date.parse(unlistReasonModal.unlistedAt))
+                  ? unlistReasonModal.unlistedAt
+                  : new Date(unlistReasonModal.unlistedAt).toLocaleString()}
+              </p>
+            ) : null}
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">{unlistReasonModal.reason}</p>
           </div>
         </ModalFrame>
       ) : null}

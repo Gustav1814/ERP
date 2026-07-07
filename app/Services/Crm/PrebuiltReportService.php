@@ -15,6 +15,7 @@ class PrebuiltReportService
         'order.marketplace_summary_row_processed',
         'order.marketplace_summary_row_pulled',
         'order.marketplace_summary_row_lost',
+        'order.marketplace_summary_row_unlisted',
         'order.marketplace_summary_row_updated',
         'order.returns_summary_row_updated',
         'order.returns_summary_row_returned_to_processed',
@@ -849,6 +850,18 @@ class PrebuiltReportService
             'order.marketplace_summary_row_processed' => $this->journeyEvent('Processed', 'Marketplace', 'Device moved to processed', $createdAt, $actor),
             'order.marketplace_summary_row_pulled' => $this->journeyEvent('Pulled', 'Marketplace', 'Device pulled from marketplace', $createdAt, $actor),
             'order.marketplace_summary_row_lost' => $this->journeyEvent('Lost', 'Marketplace', 'Device marked lost from marketplace', $createdAt, $actor),
+            'order.marketplace_summary_row_unlisted' => $this->journeyEvent(
+                'Pending Processing',
+                'Marketplace',
+                trim(implode(' ', array_filter([
+                    'Device unlisted from marketplace',
+                    ! empty($metadata['after']['marketplace_unlist_reason'])
+                        ? '— '.(string) $metadata['after']['marketplace_unlist_reason']
+                        : '',
+                ]))),
+                $createdAt,
+                $actor,
+            ),
             'order.returns_summary_row_returned_to_processed' => $this->journeyEvent(
                 'Returned to processed',
                 'Marketplace',

@@ -1394,9 +1394,9 @@ function CompanyDetail({
             <thead className="bg-subtle/60">
               <tr>
                 <Th className="w-[10%] px-3">Order ID</Th>
-                <Th className="w-[14%] px-3">User</Th>
-                <Th className="w-[18%] px-3">User Email</Th>
-                <Th className="w-[12%] px-3">User Phone</Th>
+                <Th className="w-[14%] px-3">Pick up POC</Th>
+                <Th className="w-[18%] px-3">Email</Th>
+                <Th className="w-[12%] px-3">Phone</Th>
                 <Th className="w-[16%] px-3">Pickup Address</Th>
                 <Th className="w-[10%] px-3">Pickup Date</Th>
                 <Th className="w-[10%] px-3">Pickup Summary</Th>

@@ -326,6 +326,12 @@ class OrderRelationalPayloadService
             'marketplace_listing_status' => $row->marketplace_listing_status ?? '',
             'marketplace_listed_type' => $row->marketplace_listed_type ?? '',
             'marketplace_listed_at' => $row->marketplace_listed_at ?? '',
+            ...(self::hasSummaryColumn('marketplace_unlist_reason')
+                ? ['marketplace_unlist_reason' => $row->marketplace_unlist_reason ?? '']
+                : []),
+            ...(self::hasSummaryColumn('marketplace_unlisted_at')
+                ? ['marketplace_unlisted_at' => $row->marketplace_unlisted_at ?? '']
+                : []),
             ...(self::hasSummaryColumn('pulled')
                 ? ['pulled' => (int) ($row->pulled ?? 0)]
                 : []),

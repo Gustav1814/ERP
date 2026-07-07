@@ -21,4 +21,6 @@ final class NotificationScenarioSlugs
     public const ITAD_SERIALIZATION_IN_PROGRESS_SLA = 'itad_serialization_in_progress_sla';
 
     public const DATA_BEARING_PENDING_INSPECTION = 'data_bearing_pending_inspection';
+
+    public const MARKETPLACE_ITEM_UNLISTED = 'marketplace_item_unlisted';
 }

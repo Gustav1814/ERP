@@ -33,6 +33,13 @@ export function marketplaceListingStatusIsPending(value: string | null | undefin
   return normalizeMarketplaceListingStatus(value).toLowerCase() === 'pending listing';
 }
 
+export function marketplaceListingStatusIsUnlist(value: string | null | undefined): boolean {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '') === 'unlist';
+}
+
 export function marketplaceListingStatusLabel(value: string | null | undefined, allowedNames?: string[]): string {
   const normalized = normalizeMarketplaceListingStatus(value, allowedNames);
   return normalized || '—';

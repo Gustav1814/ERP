@@ -8,6 +8,7 @@ import { SummaryTableScrollShell } from '@/src/components/order/SummaryTableScro
 import {
   marketplaceListingStatusOptions,
   marketplaceListingStatusLabel,
+  marketplaceListingStatusIsUnlist,
   normalizeMarketplaceListingStatus,
 } from '@/src/lib/marketplaceListingStatus';
 import {
@@ -49,6 +50,7 @@ import {
   buildReturnsSummaryDraft,
   type ReturnsSummaryDraft,
 } from '@/src/components/marketplace/ReturnsSummaryRowModal';
+import { MarketplaceUnlistModal } from '@/src/components/marketplace/MarketplaceUnlistModal';
 
 type MarketplaceProcessedRowsTableProps = {
   rows: MarketplaceInventoryRow[];
@@ -165,6 +167,8 @@ function OptionDropdown({
   placeholder,
   allowEmpty = true,
   variant = 'field',
+  isActionOption,
+  onActionSelect,
 }: {
   value: string;
   options: string[];
@@ -174,6 +178,9 @@ function OptionDropdown({
   placeholder: string;
   allowEmpty?: boolean;
   variant?: 'field' | 'badge';
+  /** When set, matching options trigger onActionSelect instead of onChange (e.g. Unlist). */
+  isActionOption?: (option: string) => boolean;
+  onActionSelect?: (option: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -257,6 +264,12 @@ function OptionDropdown({
               className="inhouse-status-option flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors"
               onClick={(event) => {
                 event.stopPropagation();
+                const rawOption = String(option ?? '').trim();
+                if (rawOption && isActionOption?.(rawOption)) {
+                  onActionSelect?.(rawOption);
+                  close();
+                  return;
+                }
                 onChange(optionValue);
                 close();
               }}
@@ -387,6 +400,10 @@ export function MarketplaceProcessedRowsTable({
   const [pullingRowKey, setPullingRowKey] = useState<string | null>(null);
   const [losingRowKey, setLosingRowKey] = useState<string | null>(null);
   const [pushingToProcessedRowKey, setPushingToProcessedRowKey] = useState<string | null>(null);
+  const [unlistModalRow, setUnlistModalRow] = useState<SortableProcessedRow | null>(null);
+  const [unlistReason, setUnlistReason] = useState('');
+  const [unlistSaving, setUnlistSaving] = useState(false);
+  const [unlistError, setUnlistError] = useState('');
   const saveInFlightRef = useRef(false);
   const canEditShipmentFields =
     editableShipmentAndStatus && canEditMarketplaceFields && stage !== 'returns' && stage !== 'lost';
@@ -872,9 +889,20 @@ export function MarketplaceProcessedRowsTable({
     }
   };
 
+  const openUnlistModal = useCallback((row: SortableProcessedRow) => {
+    setSaveError('');
+    setUnlistModalRow(row);
+    setUnlistReason('');
+    setUnlistError('');
+  }, []);
+
   const saveListingStatus = useCallback(
     async (row: SortableProcessedRow, nextStatus: string) => {
       if (!canEditListingStatus) return;
+      if (marketplaceListingStatusIsUnlist(nextStatus)) {
+        openUnlistModal(row);
+        return;
+      }
       const currentStatus = normalizeMarketplaceListingStatus(
         text(row.rawSummary.marketplace_listing_status),
         resolvedListingStatusOptions,
@@ -907,9 +935,50 @@ export function MarketplaceProcessedRowsTable({
       canEditListingStatus,
       editingRowKey,
       onRowSaved,
+      openUnlistModal,
       resolvedListingStatusOptions,
     ],
   );
+
+  const closeUnlistModal = () => {
+    if (unlistSaving) return;
+    setUnlistModalRow(null);
+    setUnlistReason('');
+    setUnlistError('');
+  };
+
+  const confirmUnlist = useCallback(async () => {
+    if (!unlistModalRow) return;
+    const reason = unlistReason.trim();
+    if (!reason) {
+      setUnlistError('Reason is required.');
+      return;
+    }
+    if (saveInFlightRef.current) return;
+
+    saveInFlightRef.current = true;
+    setUnlistSaving(true);
+    setUnlistError('');
+    try {
+      const result = await patchMarketplaceSummaryRow(Number(unlistModalRow.order.id), {
+        serial_number: text(unlistModalRow.rawSummary.serial_number),
+        order_id: text(unlistModalRow.rawSummary.order_id),
+        unlist: true,
+        unlist_reason: reason,
+      });
+      if (editingRowKey === unlistModalRow.key) {
+        cancelEdit();
+      }
+      onRowSaved?.(Number(unlistModalRow.order.id), result.patch, result.data);
+      setUnlistModalRow(null);
+      setUnlistReason('');
+    } catch (err) {
+      setUnlistError(err instanceof Error ? err.message : 'Unable to unlist this row.');
+    } finally {
+      saveInFlightRef.current = false;
+      setUnlistSaving(false);
+    }
+  }, [cancelEdit, editingRowKey, onRowSaved, unlistModalRow, unlistReason]);
 
   const showListingStatusColumn = stage === 'listed' || stage === 'sold';
   const showShipmentAndPkColumns = stage !== 'returns';
@@ -925,21 +994,23 @@ export function MarketplaceProcessedRowsTable({
     setIsExportingCsv(true);
     try {
       const sourceRows = resolveExportRows ? await resolveExportRows() : displayedRows;
+      const exportStage = stage === 'listed' ? 'listed' : 'processed';
       if (sourceRows.length === 0) {
-        throw new Error('No processed rows to export.');
+        throw new Error(`No ${exportStage} rows to export.`);
       }
       downloadMarketplaceProcessedCsv(
         sourceRows.map((row) => ({
           inventoryType: row.inventoryType,
           summary: row.summary,
         })),
+        exportStage,
       );
     } catch (error) {
       setExportError(error instanceof Error ? error.message : 'Unable to export CSV.');
     } finally {
       setIsExportingCsv(false);
     }
-  }, [displayedRows, resolveExportRows]);
+  }, [displayedRows, resolveExportRows, stage]);
 
   return (
     <div className="erp-marketplace-processed-page">
@@ -973,7 +1044,7 @@ export function MarketplaceProcessedRowsTable({
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {stage === 'processed' && (exportRowTotal ?? displayedRows.length) > 0 ? (
+          {(stage === 'processed' || stage === 'listed') && (exportRowTotal ?? displayedRows.length) > 0 ? (
             <button
               type="button"
               className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
@@ -981,8 +1052,8 @@ export function MarketplaceProcessedRowsTable({
               disabled={isExportingCsv}
               title={
                 resolveExportRows && exportRowTotal != null && exportRowTotal > displayedRows.length
-                  ? `Export all ${exportRowTotal} processed rows as ERP CSV`
-                  : 'Export processed rows as ERP CSV'
+                  ? `Export all ${exportRowTotal} ${stage} rows as ERP CSV`
+                  : `Export ${stage} rows as ERP CSV`
               }
             >
               <Download size={14} aria-hidden />
@@ -1307,6 +1378,8 @@ export function MarketplaceProcessedRowsTable({
                           value={text(row.rawSummary.marketplace_listing_status)}
                           options={resolvedListingStatusOptions}
                           onChange={(next) => void saveListingStatus(row, next)}
+                          isActionOption={marketplaceListingStatusIsUnlist}
+                          onActionSelect={() => openUnlistModal(row)}
                           disabled={isSaving}
                           ariaLabel="Listing status"
                           placeholder="— Select status —"
@@ -1453,6 +1526,19 @@ export function MarketplaceProcessedRowsTable({
           onChange={(patch) => setReturnsModalDraft((prev) => ({ ...prev, ...patch }))}
           onClose={closeReturnsRowModal}
           onSave={() => void saveReturnsRowModal()}
+        />
+      ) : null}
+
+      {unlistModalRow ? (
+        <MarketplaceUnlistModal
+          orderIdDisplay={String(unlistModalRow.order.source_order_id ?? `ERP-${unlistModalRow.order.id}`)}
+          deviceLabel={text(unlistModalRow.inventoryType || unlistModalRow.summary.device_type)}
+          reason={unlistReason}
+          saving={unlistSaving}
+          error={unlistError}
+          onReasonChange={setUnlistReason}
+          onClose={closeUnlistModal}
+          onConfirm={() => void confirmUnlist()}
         />
       ) : null}
     </div>

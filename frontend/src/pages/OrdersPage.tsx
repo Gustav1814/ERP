@@ -972,12 +972,22 @@ export default function OrdersPage({
   const resolveProcessedExportRows = useCallback(async (): Promise<MarketplaceInventoryRow[]> => {
     if (useServerProcessedApi) {
       return fetchAllMarketplaceProcessedRows({
-        stage: 'processed',
+        stage: marketplaceStage === 'listed' ? 'listed' : 'processed',
         search: search.trim() || undefined,
+        listedType:
+          marketplaceStage === 'listed' && marketplaceListedTypeTab !== 'all'
+            ? marketplaceListedTypeTab
+            : undefined,
       });
     }
     return filteredMarketplaceStageRows;
-  }, [filteredMarketplaceStageRows, search, useServerProcessedApi]);
+  }, [
+    filteredMarketplaceStageRows,
+    marketplaceListedTypeTab,
+    marketplaceStage,
+    search,
+    useServerProcessedApi,
+  ]);
 
   const dockMetricsCards = useMemo(() => {
     if (!queueNavId) return null;
@@ -1023,6 +1033,7 @@ export default function OrdersPage({
         pushedRows: po.pushed_rows,
         pendingRows: po.pending_rows,
         pushedTodayRows: po.today_pushed_rows,
+        unlistedRows: po.unlisted_rows ?? 0,
       },
     })) as any[];
   }, [usePendingOrdersApi, pendingOrders]);
@@ -2165,10 +2176,16 @@ export default function OrdersPage({
                 }
                 onRowSaved={handleMarketplaceRowSaved}
                 resolveExportRows={
-                  marketplaceStage === 'processed' ? resolveProcessedExportRows : undefined
+                  marketplaceStage === 'processed' ||
+                  (marketplaceStage === 'listed' && marketplaceListedTypeTab === 'all')
+                    ? resolveProcessedExportRows
+                    : undefined
                 }
                 exportRowTotal={
-                  marketplaceStage === 'processed' ? activeMarketplaceRowsTotal : undefined
+                  marketplaceStage === 'processed' ||
+                  (marketplaceStage === 'listed' && marketplaceListedTypeTab === 'all')
+                    ? activeMarketplaceRowsTotal
+                    : undefined
                 }
               />
             ) : (
@@ -2295,6 +2312,7 @@ export default function OrdersPage({
                   ? String(marketplacePushMetrics.pushedTodayRows)
                   : '—';
               const hasMarketplacePushToday = (marketplacePushMetrics?.pushedTodayRows ?? 0) > 0;
+              const hasMarketplaceUnlisted = (marketplacePushMetrics?.unlistedRows ?? 0) > 0;
               const quantityMetricDisplay =
                 marketplaceMode && marketplaceStage === 'pending-processing'
                   ? marketplaceMetricDisplay
@@ -2305,6 +2323,7 @@ export default function OrdersPage({
                 className={cn(
                   'group align-middle cursor-pointer transition-colors hover:bg-subtle/60',
                   hasMarketplacePushToday && 'erp-marketplace-row--pushed-today',
+                  hasMarketplaceUnlisted && 'erp-marketplace-row--unlisted',
                 )}
                 onClick={() => {
                   if (isQueueWorkflowNav(queueNavId)) {
@@ -2340,6 +2359,9 @@ export default function OrdersPage({
                   >
                     {r.source_order_id || '—'}
                   </a>
+                  {hasMarketplaceUnlisted ? (
+                    <span className="erp-marketplace-unlisted-badge mt-1 inline-flex">Unlisted</span>
+                  ) : null}
                 </Td>
                 <Td className="align-middle min-w-0">
                   <div className="flex items-center gap-2">

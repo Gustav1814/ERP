@@ -71,4 +71,18 @@ final class MarketplacePkStatus
 
         return in_array($normalized, self::values(), true);
     }
+
+  /** PK statuses that place a row on the Listed queue until unlisted. */
+    public const LISTED_PK_STATUSES = [
+        'FBA Listing Created',
+        'FBM Listing Created',
+        'Other Markets - listed',
+    ];
+
+    public static function isListedPkStatus(?string $value): bool
+    {
+        $normalized = self::normalize($value);
+
+        return $normalized !== '' && in_array($normalized, self::LISTED_PK_STATUSES, true);
+    }
 }

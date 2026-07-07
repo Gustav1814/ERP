@@ -187,4 +187,37 @@ class NotificationSlaScanner
             'order_id' => $orderId,
         ], sprintf('event:return_added:%s:%s', strtolower($orderId), now()->toDateString()));
     }
+
+    public function notifyMarketplaceItemUnlisted(
+        ErpOrder $order,
+        string $lineOrderId,
+        string $unlistReason,
+        ?int $summaryRowId = null,
+    ): void {
+        $sourceOrderId = trim((string) ($order->source_order_id ?? ''));
+        $lineOrderId = trim($lineOrderId);
+        $unlistReason = trim($unlistReason);
+        if ($unlistReason === '') {
+            return;
+        }
+
+        $context = [
+            'source_order_id' => $sourceOrderId !== '' ? $sourceOrderId : ('#'.$order->id),
+            'erp_order_id' => (int) $order->id,
+            'order_id' => $lineOrderId !== '' ? $lineOrderId : $sourceOrderId,
+            'unlist_reason' => $unlistReason,
+        ];
+        if ($summaryRowId !== null && $summaryRowId > 0) {
+            $context['summary_row_id'] = $summaryRowId;
+        }
+
+        $dedupeKey = sprintf(
+            'event:marketplace_unlisted:order:%d:line:%s:%s',
+            (int) $order->id,
+            strtolower($lineOrderId !== '' ? $lineOrderId : 'row'),
+            now()->format('Y-m-d-His'),
+        );
+
+        $this->dispatcher->dispatch(NotificationScenarioSlugs::MARKETPLACE_ITEM_UNLISTED, $context, $dedupeKey);
+    }
 }
