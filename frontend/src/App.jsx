@@ -360,6 +360,16 @@ function isMarketplaceListRoute(route) {
   return /^marketplace(\/[a-z-]+)?$/.test(normalized) && !/^marketplace\/\d+/.test(normalized);
 }
 
+function isMainOrdersListRoute(route) {
+  const normalized = String(route ?? '')
+    .replace(/^#\/?/, '')
+    .split('?')[0]
+    .trim()
+    .toLowerCase()
+    .replace(/\/$/, '');
+  return normalized === 'orders';
+}
+
 function getActiveNavFromHash() {
   return resolveActiveNavFromRoute(getHashRoute());
 }
@@ -945,6 +955,7 @@ export default function App() {
   const shouldAutoLoadCompanies =
     !isOrderDetailLikeRoute(hashRoute) &&
     !isMarketplaceListRoute(hashRoute) &&
+    !isMainOrdersListRoute(hashRoute) &&
     !(
       isDashboardHashRoute(hashRoute) &&
       (showDockDashboardForLoad ||

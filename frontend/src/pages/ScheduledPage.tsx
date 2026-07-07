@@ -19,6 +19,7 @@ import { sortCompaniesNewestFirst, sortOrdersNewestFirst } from '@/src/lib/sortB
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
+import { OrderSummaryTableCell } from '@/src/components/order/OrderSummaryTableCell';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
 import { mergeOrderIntoCompanies } from '@/src/lib/mergeOrderIntoCompanies';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
@@ -512,6 +513,7 @@ export default function ScheduledPage({
                   <Th>Company</Th>
                   <Th className="hidden xl:table-cell">Services</Th>
                   <Th>Status</Th>
+                  <Th className="erp-orders-list-table__summary hidden lg:table-cell min-w-0">Summary</Th>
                   <Th className="hidden md:table-cell" align="right">Volume</Th>
                   <Th className="erp-orders-list-table__dates min-w-0">Pickup</Th>
                   <Th align="right" className="erp-orders-list-table__action hidden md:table-cell">{' '}</Th>
@@ -606,6 +608,9 @@ export default function ScheduledPage({
                           ) : null}
                         </div>
                       </Td>
+                      <Td className="erp-orders-list-table__summary hidden lg:table-cell align-middle min-w-0">
+                        <OrderSummaryTableCell crmPayload={row.crm_payload_json} />
+                      </Td>
                       <Td align="right" className="hidden md:table-cell tabular-nums text-[13px] font-medium text-fg">
                         {volumeDisplay}
                       </Td>
@@ -629,7 +634,7 @@ export default function ScheduledPage({
                 })}
                 {!filtered.length ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-sm text-muted">
+                    <td colSpan={8} className="px-4 py-12 text-center text-sm text-muted">
                       No scheduled orders match your current filters.
                     </td>
                   </tr>

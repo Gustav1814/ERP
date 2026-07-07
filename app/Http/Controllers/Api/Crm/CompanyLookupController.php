@@ -63,6 +63,24 @@ class CompanyLookupController extends Controller
         return response()->json(['status' => 'ok', 'matches' => $matches]);
     }
 
+    /**
+     * Lightweight id/name list of all companies for select inputs (e.g. create-order modal).
+     * Avoids loading full company + orders payloads just to populate a dropdown.
+     */
+    public function options()
+    {
+        $companies = Company::query()
+            ->select(['id', 'name'])
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Company $company) => [
+                'id' => $company->id,
+                'name' => $company->name,
+            ]);
+
+        return response()->json(['data' => $companies]);
+    }
+
     public function index(Request $request)
     {
         $summaryOnly = $request->boolean('summary');
@@ -511,14 +529,21 @@ class CompanyLookupController extends Controller
             ->groupBy('erp_order_id');
         $inventoryByOrder = DB::table('erp_order_inventory_details')
             ->whereIn('erp_order_id', $orderIds)
-            ->select(['erp_order_id', 'delivered_date', 'delivery_date', 'summary_layout'])
+            ->select(['erp_order_id', 'delivered_date', 'delivery_date', 'summary_layout', 'rough_summary_weight_mode'])
             ->get()
             ->keyBy('erp_order_id');
-        $simpleCountByOrder = DB::table('erp_order_simple_summary_rows')
+        $simpleRowsByOrder = DB::table('erp_order_simple_summary_rows')
             ->whereIn('erp_order_id', $orderIds)
-            ->selectRaw('erp_order_id, SUM(CAST(`count` AS UNSIGNED)) as total_count')
-            ->groupBy('erp_order_id')
-            ->pluck('total_count', 'erp_order_id');
+            ->select(['erp_order_id', 'order_number', 'device_type', 'count', 'weight_lbs', 'row_index'])
+            ->orderBy('row_index')
+            ->get()
+            ->groupBy('erp_order_id');
+        $roughRowsByOrder = DB::table('erp_order_rough_summary_lines')
+            ->whereIn('erp_order_id', $orderIds)
+            ->select(['erp_order_id', 'device_type', 'count', 'weight_lbs', 'weight_mode', 'line_index'])
+            ->orderBy('line_index')
+            ->get()
+            ->groupBy('erp_order_id');
 
         foreach ($orders as $order) {
             $orderId = (int) $order->id;
@@ -527,6 +552,8 @@ class CompanyLookupController extends Controller
             $statusRows = $statusRowsByOrder->get($orderId, collect());
             $summaryRows = $summaryMetrics->get($orderId, collect());
             $inventory = $inventoryByOrder->get($orderId);
+            $simpleRows = $simpleRowsByOrder->get($orderId, collect());
+            $roughRows = $roughRowsByOrder->get($orderId, collect());
 
             $services = self::linesFromText($flat?->manual_services_text)
                 ?: $manualServices->get('service', collect())->pluck('service_name')->values()->all();
@@ -580,7 +607,29 @@ class CompanyLookupController extends Controller
                 ->values()
                 ->all();
 
-            $simpleCount = (int) ($simpleCountByOrder[$orderId] ?? 0);
+            $roughLines = $roughRows
+                ->map(fn ($row) => [
+                    'device_type' => $row->device_type,
+                    'count' => $row->count,
+                    'weight_lbs' => $row->weight_lbs,
+                    'weight_mode' => $row->weight_mode,
+                ])
+                ->values()
+                ->all();
+            $roughWeightMode = trim((string) ($inventory?->rough_summary_weight_mode ?? ''));
+            $roughSummary = $roughLines !== [] ? [
+                'weight_mode' => $roughWeightMode !== '' ? $roughWeightMode : 'settings',
+                'lines' => $roughLines,
+            ] : [];
+            $simpleSummary = $simpleRows
+                ->map(fn ($row) => [
+                    'order_number' => $row->order_number,
+                    'device_type' => $row->device_type,
+                    'count' => $row->count,
+                    'weight_lbs' => $row->weight_lbs,
+                ])
+                ->values()
+                ->all();
 
             $currentStatuses = $statusRows
                 ->mapWithKeys(fn ($row) => [(string) $row->track => $row->status])
@@ -612,7 +661,8 @@ class CompanyLookupController extends Controller
                     'delivered_date' => $inventory?->delivered_date,
                     'delivery_date' => $inventory?->delivery_date,
                     'summary_layout' => $inventory?->summary_layout ?? '',
-                    'simple_summary' => $simpleCount > 0 ? [['device_type' => '', 'count' => $simpleCount]] : [],
+                    'rough_summary' => $roughSummary,
+                    'simple_summary' => $simpleSummary,
                     'devices' => $devices,
                 ],
                 'current_status_activity' => $currentStatusActivity,

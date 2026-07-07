@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\Crm\MarketplaceProcessedRowsController;
 use App\Http\Controllers\Api\Crm\MarketplaceReturnsRowsController;
 use App\Http\Controllers\Api\Crm\NextStepOptionController;
 use App\Http\Controllers\Api\Crm\OrderIngestController;
+use App\Http\Controllers\Api\Crm\OrdersListController;
 use App\Http\Controllers\Api\Crm\PrebuiltReportController;
 use App\Http\Controllers\Api\Crm\PickupByOptionController;
 use App\Http\Controllers\Api\Crm\ReturnsTrackingController;
@@ -150,6 +151,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
     });
     Route::middleware('permission:companies.view|reporting.view|reporting.edit,sanctum')->group(function () {
         Route::get('/companies', [CompanyLookupController::class, 'index']);
+        Route::get('/companies/options', [CompanyLookupController::class, 'options']);
         Route::get('/reports/prebuilt', [PrebuiltReportController::class, 'index']);
         Route::get('/reports/erp-document', [PrebuiltReportController::class, 'document']);
         Route::get('/reports/orders/resolve', [PrebuiltReportController::class, 'resolveOrder']);
@@ -168,6 +170,7 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::patch('/orders/{order}/returns-summary-row', [OrderIngestController::class, 'patchReturnsSummaryRow']);
     });
     Route::middleware(ErpOrderViewPermissions::middleware())->group(function () {
+        Route::get('/orders', [OrdersListController::class, 'index']);
         Route::get('/orders/{order}', [OrderIngestController::class, 'show']);
         Route::get('/orders/{order}/lead-information', [OrderIngestController::class, 'leadInformation']);
         Route::post('/orders/{order}/unsaved-changes-discarded', [OrderIngestController::class, 'logUnsavedChangesDiscarded']);

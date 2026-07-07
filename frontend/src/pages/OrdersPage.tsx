@@ -14,6 +14,7 @@ import {
 import { useCompaniesSync } from '@/src/context/CompaniesSyncContext';
 import { useCrmSharedData } from '@/src/context/CrmSharedDataContext';
 import { OrderInventoryDetailPanel } from '@/src/components/order/OrderInventoryDetailPanel';
+import { OrderSummaryTableCell } from '@/src/components/order/OrderSummaryTableCell';
 import { fetchJson, fetchWithFallback } from '@/src/lib/api';
 import { mergeOrderIntoCompanies } from '@/src/lib/mergeOrderIntoCompanies';
 import { hydrateCompany } from '@/src/lib/hydrateCompany';
@@ -84,9 +85,11 @@ import {
   applyOrdersListFilters,
   buildOrdersListFilterOptions,
   countActiveOrdersListFilters,
+  ordersListFilterOptionsFromCounts,
   EMPTY_ORDERS_LIST_FILTERS,
   type OrdersListFilters,
 } from '@/src/lib/ordersListFilters';
+import { fetchOrdersList, type OrdersListMeta } from '@/src/lib/ordersListApi';
 import {
   marketplaceInventoryRowsFromOrder,
   marketplaceOrderPushMetrics,
@@ -542,6 +545,23 @@ export default function OrdersPage({
   const [pendingOrdersPage, setPendingOrdersPage] = useState(1);
   const [pendingOrdersPageSize, setPendingOrdersPageSize] = useState(50);
   const [pendingOrdersTotal, setPendingOrdersTotal] = useState(0);
+  const [mainOrdersRows, setMainOrdersRows] = useState<OrderRow[]>([]);
+  const [mainOrdersHydrated, setMainOrdersHydrated] = useState(false);
+  const [mainOrdersLoading, setMainOrdersLoading] = useState(false);
+  const [mainOrdersPage, setMainOrdersPage] = useState(1);
+  const [mainOrdersPageSize, setMainOrdersPageSize] = useState(50);
+  const [mainOrdersTotal, setMainOrdersTotal] = useState(0);
+  const [mainOrdersMeta, setMainOrdersMeta] = useState<OrdersListMeta['totals']>({
+    total: 0,
+    completed: 0,
+    new_24h: 0,
+  });
+  const [mainOrdersFilterCounts, setMainOrdersFilterCounts] = useState<
+    OrdersListMeta['filter_option_counts']
+  >({ statuses: {}, companies: {}, services: {} });
+  const [mainOrdersReloadTick, setMainOrdersReloadTick] = useState(0);
+  const [companyOptions, setCompanyOptions] = useState<Array<{ id: number; name: string }>>([]);
+  const [companyOptionsLoaded, setCompanyOptionsLoaded] = useState(false);
   const [serverProcessedRows, setServerProcessedRows] = useState<MarketplaceInventoryRow[]>([]);
   const [serverProcessedLoading, setServerProcessedLoading] = useState(false);
   const [serverProcessedHydrated, setServerProcessedHydrated] = useState(false);
@@ -585,7 +605,13 @@ export default function OrdersPage({
         method: 'DELETE',
         headers: { 'Accept': 'application/json' },
       });
-      if (res.ok) refreshCompanies();
+      if (res.ok) {
+        if (useMainOrdersApi) {
+          setMainOrdersReloadTick((tick) => tick + 1);
+        } else {
+          refreshCompanies();
+        }
+      }
     } finally {
       setDeletingOrderId(null);
     }
@@ -651,8 +677,11 @@ export default function OrdersPage({
   };
 
   const ordersListFilterOptions = useMemo(
-    () => (isMainOrdersList ? buildOrdersListFilterOptions(rows, serviceCatalogOrder) : null),
-    [isMainOrdersList, rows, serviceCatalogOrder],
+    () =>
+      isMainOrdersList
+        ? ordersListFilterOptionsFromCounts(mainOrdersFilterCounts)
+        : null,
+    [isMainOrdersList, mainOrdersFilterCounts],
   );
 
   useEffect(() => {
@@ -702,6 +731,81 @@ export default function OrdersPage({
       cancelled = true;
     };
   }, [marketplaceStage, showMarketplaceRowTable, returnsRowsPage, returnsRowsPageSize, search]);
+
+  const useMainOrdersApi = isMainOrdersList && selectedOrderId == null;
+
+  useEffect(() => {
+    setMainOrdersPage(1);
+  }, [search, ordersListFilters]);
+
+  useEffect(() => {
+    if (!useMainOrdersApi) {
+      return;
+    }
+    let cancelled = false;
+    setMainOrdersLoading(true);
+    void fetchOrdersList({
+      page: mainOrdersPage,
+      perPage: mainOrdersPageSize,
+      search,
+      filters: ordersListFilters,
+    })
+      .then(({ orders, meta }) => {
+        if (cancelled) return;
+        setMainOrdersRows(
+          orders.map((order: any) => buildOrderRow(order, order?.company ?? {})),
+        );
+        setMainOrdersTotal(meta.total);
+        setMainOrdersMeta(meta.totals);
+        setMainOrdersFilterCounts(meta.filter_option_counts);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setMainOrdersRows([]);
+        setMainOrdersTotal(0);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setMainOrdersLoading(false);
+        setMainOrdersHydrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    useMainOrdersApi,
+    mainOrdersPage,
+    mainOrdersPageSize,
+    search,
+    ordersListFilters,
+    mainOrdersReloadTick,
+  ]);
+
+  useEffect(() => {
+    if (!isCreateModalOpen || !useMainOrdersApi || companyOptionsLoaded) {
+      return;
+    }
+    let cancelled = false;
+    void fetchJson('/api/v1/crm/companies/options')
+      .then((json) => {
+        if (cancelled) return;
+        const data = Array.isArray(json?.data) ? json.data : [];
+        setCompanyOptions(
+          data.map((row: any) => ({ id: Number(row?.id), name: String(row?.name ?? '') })),
+        );
+        setCompanyOptionsLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setCompanyOptionsLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCreateModalOpen, useMainOrdersApi, companyOptionsLoaded]);
+
+  const createCompanyOptions = useMainOrdersApi
+    ? companyOptions
+    : companies.map((c) => ({ id: c.id, name: c.name }));
 
   const usePendingOrdersApi = marketplaceMode && marketplaceStage === 'pending-processing' && selectedOrderId == null;
 
@@ -923,12 +1027,36 @@ export default function OrdersPage({
     })) as any[];
   }, [usePendingOrdersApi, pendingOrders]);
 
-  const pagedOrders = usePendingOrdersApi ? pendingOrderRows : pagedOrdersLocal;
-  const ordersPage = usePendingOrdersApi ? pendingOrdersPage : ordersPageLocal;
-  const setOrdersPage = usePendingOrdersApi ? setPendingOrdersPage : setOrdersPageLocal;
-  const ordersPageSize = usePendingOrdersApi ? pendingOrdersPageSize : ordersPageSizeLocal;
-  const setOrdersPageSize = usePendingOrdersApi ? setPendingOrdersPageSize : setOrdersPageSizeLocal;
-  const ordersTotal = usePendingOrdersApi ? pendingOrdersTotal : ordersTotalLocal;
+  const pagedOrders = useMainOrdersApi
+    ? mainOrdersRows
+    : usePendingOrdersApi
+      ? pendingOrderRows
+      : pagedOrdersLocal;
+  const ordersPage = useMainOrdersApi
+    ? mainOrdersPage
+    : usePendingOrdersApi
+      ? pendingOrdersPage
+      : ordersPageLocal;
+  const setOrdersPage = useMainOrdersApi
+    ? setMainOrdersPage
+    : usePendingOrdersApi
+      ? setPendingOrdersPage
+      : setOrdersPageLocal;
+  const ordersPageSize = useMainOrdersApi
+    ? mainOrdersPageSize
+    : usePendingOrdersApi
+      ? pendingOrdersPageSize
+      : ordersPageSizeLocal;
+  const setOrdersPageSize = useMainOrdersApi
+    ? setMainOrdersPageSize
+    : usePendingOrdersApi
+      ? setPendingOrdersPageSize
+      : setOrdersPageSizeLocal;
+  const ordersTotal = useMainOrdersApi
+    ? mainOrdersTotal
+    : usePendingOrdersApi
+      ? pendingOrdersTotal
+      : ordersTotalLocal;
 
   const {
     page: processedRowsPage,
@@ -1039,8 +1167,10 @@ export default function OrdersPage({
     () =>
       selectedOrderId == null
         ? null
-        : rows.find((row) => orderIdsMatch(row.id, selectedOrderId)) ?? null,
-    [selectedOrderId, rows],
+        : rows.find((row) => orderIdsMatch(row.id, selectedOrderId)) ??
+          mainOrdersRows.find((row) => orderIdsMatch(row.id, selectedOrderId)) ??
+          null,
+    [selectedOrderId, rows, mainOrdersRows],
   );
   const selectedOrderNeedsDetail =
     selectedOrderId != null && (selectedOrder == null || selectedOrder.list_summary_only === true);
@@ -1172,6 +1302,9 @@ export default function OrdersPage({
         const companyPayload = ((data as { company?: unknown }).company ?? {}) as Record<string, unknown>;
         setCompanies((prev) => mergeOrderIntoCompanies(prev, data as Record<string, unknown>, companyPayload));
       }
+      if (useMainOrdersApi) {
+        setMainOrdersReloadTick((tick) => tick + 1);
+      }
       setStatusDialogOrder(null);
     } catch (e) {
       setStatusPatchError(e instanceof Error ? e.message : 'Unable to update status.');
@@ -1217,6 +1350,9 @@ export default function OrdersPage({
         const companyPayload = ((data as { company?: unknown }).company ?? {}) as Record<string, unknown>;
         setCompanies((prev) => mergeOrderIntoCompanies(prev, data as Record<string, unknown>, companyPayload));
       }
+      if (useMainOrdersApi) {
+        setMainOrdersReloadTick((tick) => tick + 1);
+      }
       setStatusDialogOrder(null);
     } catch (e) {
       setStatusPatchError(e instanceof Error ? e.message : 'Unable to update status.');
@@ -1226,6 +1362,13 @@ export default function OrdersPage({
   };
 
   const totals = useMemo(() => {
+    if (useMainOrdersApi) {
+      return {
+        total: mainOrdersMeta.total,
+        completed: mainOrdersMeta.completed,
+        newFromCrm24h: mainOrdersMeta.new_24h,
+      };
+    }
     const now = Date.now();
     const total = totalsScopeRows.length;
     const completed = totalsScopeRows.filter((r) =>
@@ -1240,7 +1383,7 @@ export default function OrdersPage({
       return now - createdMs <= 24 * 60 * 60 * 1000;
     }).length;
     return { total, completed, newFromCrm24h };
-  }, [totalsScopeRows]);
+  }, [totalsScopeRows, useMainOrdersApi, mainOrdersMeta]);
 
   const resetCreateForm = () => {
     setCompanyMode('existing');
@@ -1259,7 +1402,7 @@ export default function OrdersPage({
       return;
     }
     const normalizedOrderId = orderForm.source_order_id.trim().toLowerCase();
-    const duplicateOrder = rows.find(
+    const duplicateOrder = [...rows, ...mainOrdersRows].find(
       (row) => String(row.source_order_id ?? '').trim().toLowerCase() === normalizedOrderId,
     );
     if (duplicateOrder) {
@@ -1354,7 +1497,11 @@ export default function OrdersPage({
 
       const result = responseJson;
 
-      await refreshCompanies({ silent: true });
+      if (useMainOrdersApi) {
+        setMainOrdersReloadTick((tick) => tick + 1);
+      } else {
+        await refreshCompanies({ silent: true });
+      }
 
       setIsCreateModalOpen(false);
       resetCreateForm();
@@ -1376,7 +1523,11 @@ export default function OrdersPage({
   if (usePendingOrdersApi && !pendingOrdersHydrated) {
     return <PageLoader label="Loading marketplace…" layout="screen" />;
   }
-  if (!usePendingOrdersApi && !companiesLoaded && selectedOrderId == null) {
+  if (useMainOrdersApi && !mainOrdersHydrated) {
+    return <PageLoader label="Loading orders…" layout="screen" />;
+  }
+
+  if (!usePendingOrdersApi && !useMainOrdersApi && !companiesLoaded && selectedOrderId == null) {
     return <PageLoader label={marketplaceMode ? 'Loading marketplace…' : 'Loading orders…'} layout="screen" />;
   }
 
@@ -1700,7 +1851,7 @@ export default function OrdersPage({
                     onChange={(e) => setSelectedCompanyId(e.target.value ? Number(e.target.value) : '')}
                   >
                     <option value="">— Choose a company —</option>
-                    {companies.map((c) => (
+                    {createCompanyOptions.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
@@ -2077,6 +2228,7 @@ export default function OrdersPage({
                 <>
                   <Th className="hidden xl:table-cell">Services</Th>
                   <Th>Status</Th>
+                  <Th className="erp-orders-list-table__summary hidden lg:table-cell min-w-0">Summary</Th>
                 </>
               )}
               {marketplaceMode && marketplaceStage === 'pending-processing' ? (
@@ -2252,6 +2404,9 @@ export default function OrdersPage({
                         actionLabel={effectiveSkipStatusDialog ? 'Open full order' : 'Update status'}
                       />
                     </Td>
+                    <Td className="erp-orders-list-table__summary hidden lg:table-cell align-middle min-w-0">
+                      <OrderSummaryTableCell crmPayload={r.crm_payload_json} />
+                    </Td>
                   </>
                 )}
                 {marketplaceMode && marketplaceStage === 'pending-processing' ? (
@@ -2282,36 +2437,22 @@ export default function OrdersPage({
                 {!marketplaceMode ? (
                   <Td className="erp-orders-list-table__dates align-middle min-w-0">
                     <div className="flex items-center gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="hidden lg:grid grid-cols-[4.5rem_1fr] gap-x-1.5 gap-y-0.5 text-[11px] leading-snug text-muted">
-                          <span className="font-medium">Pickup:</span>
-                          <span className="truncate font-medium tabular-nums text-fg">{formatOrderDisplayDate(r.pickup_date)}</span>
-                          <span className="font-medium">Done:</span>
-                          <span className="truncate font-medium tabular-nums text-fg">
-                            {formatOrderDisplayDate(completedDateFromPayload(r.crm_payload_json))}
-                          </span>
-                          {serializationWorkflowKpiVariantFromNav(queueNavId ?? '') === 'serialization_pending' &&
-                          r.picked_up_at ? (
-                            <>
-                              <span className="font-medium">Picked:</span>
-                              <span className="truncate font-medium tabular-nums text-fg">
-                                {formatOrderDisplayDate(String(r.picked_up_at))}
-                              </span>
-                            </>
-                          ) : null}
-                        </div>
-                        <div className="lg:hidden space-y-0.5 text-[11px] leading-snug">
-                          <div className="truncate">
-                            <span className="text-muted">Pu </span>
-                            <span className="font-medium tabular-nums text-fg">{formatOrderDisplayDate(r.pickup_date)}</span>
-                          </div>
-                          <div className="truncate">
-                            <span className="text-muted">Co </span>
-                            <span className="font-medium tabular-nums text-fg">
-                              {formatOrderDisplayDate(completedDateFromPayload(r.crm_payload_json))}
-                            </span>
-                          </div>
-                        </div>
+                      <div className="min-w-0 flex-1 text-[11px] leading-snug sm:text-[12px]">
+                        <p className="truncate tabular-nums text-fg">
+                          <span className="text-muted">Pickup </span>
+                          {formatOrderDisplayDate(r.pickup_date)}
+                        </p>
+                        <p className="mt-0.5 truncate tabular-nums text-fg">
+                          <span className="text-muted">Done </span>
+                          {formatOrderDisplayDate(completedDateFromPayload(r.crm_payload_json))}
+                        </p>
+                        {serializationWorkflowKpiVariantFromNav(queueNavId ?? '') === 'serialization_pending' &&
+                        r.picked_up_at ? (
+                          <p className="mt-0.5 truncate tabular-nums text-fg">
+                            <span className="text-muted">Picked </span>
+                            {formatOrderDisplayDate(String(r.picked_up_at))}
+                          </p>
+                        ) : null}
                       </div>
                       <span className="shrink-0 text-muted/60 md:hidden" aria-hidden>
                         <ChevronRight size={16} className="transition-colors group-hover:text-accent" />
@@ -2360,7 +2501,7 @@ export default function OrdersPage({
             })}
             {!pagedOrders.length ? (
               <tr>
-                <td colSpan={8} className="px-4 py-12 text-center text-sm text-muted">
+                <td colSpan={showDeleteColumn ? 9 : 8} className="px-4 py-12 text-center text-sm text-muted">
                   No orders match your current filters.
                 </td>
               </tr>

@@ -142,6 +142,31 @@ export function applyOrdersListFilters(
   });
 }
 
+/** Build filter dropdown options from server-provided global counts. */
+export function ordersListFilterOptionsFromCounts(counts: {
+  statuses: Record<string, number>;
+  companies: Record<string, number>;
+  services: Record<string, number>;
+}): OrdersListFilterOptions {
+  const toMap = (record: Record<string, number>): Map<string, number> => {
+    const map = new Map<string, number>();
+    for (const [value, count] of Object.entries(record ?? {})) {
+      const trimmed = value.trim();
+      if (!trimmed) continue;
+      map.set(trimmed, (map.get(trimmed) ?? 0) + Number(count ?? 0));
+    }
+    return map;
+  };
+
+  return {
+    statuses: optionsFromCounts(toMap(counts.statuses), (value) =>
+      formatErpOrderStatus(value as ErpOrderStatus),
+    ),
+    companies: optionsFromCounts(toMap(counts.companies)),
+    services: optionsFromCounts(toMap(counts.services)),
+  };
+}
+
 export function countActiveOrdersListFilters(filters: OrdersListFilters): number {
   let count = 0;
   if (filters.statuses.length > 0) count += 1;

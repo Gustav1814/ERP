@@ -9302,6 +9302,18 @@ table tbody tr:hover td {
   padding-right: 0.5rem !important;
 }
 
+.erp-orders-list-table th.erp-orders-list-table__summary,
+.erp-orders-list-table td.erp-orders-list-table__summary {
+  width: 10.5rem;
+  max-width: 13rem;
+}
+
+.erp-orders-list-table th.erp-orders-list-table__dates,
+.erp-orders-list-table td.erp-orders-list-table__dates {
+  width: 7.25rem;
+  max-width: 8.5rem;
+}
+
 .erp-orders-list-table th.erp-orders-list-table__delete,
 .erp-orders-list-table td.erp-orders-list-table__delete {
   width: 2rem;
