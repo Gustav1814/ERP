@@ -134,6 +134,7 @@ export const REPORT_DIMENSIONS: ReportDimension[] = [
 
   textDimension('scheduled_status', 'Scheduled status', 'Workflow'),
   textDimension('serialization_status', 'Serialization status', 'Workflow'),
+  textDimension('inbound_asset_processing_status', 'Inbound asset processing status', 'Workflow'),
   textDimension('itad_serialization_status', 'ITAD serialization status', 'Workflow'),
   textDimension('data_wipe_status', 'Data wipe status', 'Workflow'),
   textDimension('physical_destruction_status', 'Physical destruction status', 'Workflow'),
@@ -157,7 +158,11 @@ export const REPORT_DIMENSIONS: ReportDimension[] = [
   dateDimension('delivered_date', 'Completed date', 'Dates'),
   dateDimension('marketplace_pushed_date', 'Marketplace pushed date', 'Dates'),
 
-  textDimension('inventory_type', 'Inventory type', 'Detailed device', ['devices']),
+  textDimension('inventory_type', 'Equipment type', 'Inventory', ['orders', 'devices']),
+  numberDimension('rough_count', 'Rough inventory count', 'Inventory', ['orders']),
+  numberDimension('summary_count', 'Summary table count', 'Inventory', ['orders']),
+  numberDimension('order_count', 'Orders', 'Inventory', ['orders']),
+
   textDimension('device_type', 'Device category', 'Detailed device', ['devices']),
   textDimension('inventory_number', 'Inventory sequence', 'Detailed device', ['devices']),
   textDimension('device_order_id', 'Device order ID', 'Detailed device', ['devices']),
@@ -1010,6 +1015,7 @@ export const REPORT_SOURCE_COLUMNS: ReportSourceColumn[] = [
   sourceColumn('all_statuses', 'All current statuses'),
   sourceColumn('scheduled_status', 'Scheduled status'),
   sourceColumn('serialization_status', 'Serialization status'),
+  sourceColumn('inbound_asset_processing_status', 'Inbound asset processing status'),
   sourceColumn('itad_serialization_status', 'ITAD serialization status'),
   sourceColumn('data_wipe_status', 'Data wipe status'),
   sourceColumn('physical_destruction_status', 'Physical destruction status'),
@@ -1047,6 +1053,10 @@ export const REPORT_SOURCE_COLUMNS: ReportSourceColumn[] = [
   sourceColumn('estimate_value', 'Estimated value'),
   sourceColumn('pickup_cost', 'Pickup cost'),
   sourceColumn('net_estimate_value', 'Estimated value after pickup cost'),
+  sourceColumn('inventory_type', 'Equipment type', ['orders']),
+  sourceColumn('rough_count', 'Rough inventory count', ['orders']),
+  sourceColumn('summary_count', 'Summary table count', ['orders']),
+  sourceColumn('order_count', 'Orders', ['orders']),
 
   sourceColumn('inventory_type', 'Inventory type', ['devices']),
   sourceColumn('device_type', 'Device category', ['devices']),

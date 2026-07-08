@@ -77,6 +77,12 @@ class PrebuiltReportService
             return $this->marketplaceRowRecords($preset, $from, $to);
         }
 
+        if (str_ends_with($preset, '_devices') && (str_starts_with($preset, 'inbound_') || str_starts_with($preset, 'itad_'))) {
+            $workflowPreset = substr($preset, 0, -strlen('_devices'));
+
+            return $this->workflowDeviceRecords($workflowPreset, $from, $to);
+        }
+
         return $this->workflowEventRecords($preset, $from, $to, $itadStage);
     }
 
@@ -244,7 +250,8 @@ class PrebuiltReportService
             });
 
         $this->applyWorkflowPresetFilter($query, $preset, $itadStage);
-        $this->applyDateRange($query, $activityExpression, $from, $to);
+        $dateColumn = $this->isInboundWorkflowPreset($preset) ? 'orders.pickup_date' : $activityExpression;
+        $this->applyDateRange($query, $dateColumn, $from, $to);
 
         return $query
             ->select([
@@ -255,6 +262,7 @@ class PrebuiltReportService
                 'orders.id as order_id',
                 'orders.source_order_id',
                 'orders.title',
+                'orders.pickup_date',
                 'orders.created_at as order_created_at',
                 'orders.updated_at as order_updated_at',
                 'companies.id as company_id',
@@ -275,6 +283,7 @@ class PrebuiltReportService
                 'order_internal_id' => (int) $row->order_id,
                 'source_order_id' => (string) ($row->source_order_id ?? ''),
                 'title' => (string) ($row->title ?? ''),
+                'pickup_date' => $this->dateOnly($row->pickup_date),
                 'created_at' => $this->dateTime($row->order_created_at),
                 'created_date' => $this->dateOnly($row->order_created_at),
                 'updated_at' => $this->dateTime($row->order_updated_at),
@@ -958,6 +967,97 @@ class PrebuiltReportService
     /**
      * @return array<int, array<string, mixed>>
      */
+    private function workflowDeviceRecords(string $workflowPreset, ?string $from, ?string $to): array
+    {
+        if (! Schema::hasTable('erp_order_inventory_summary_rows') || ! Schema::hasTable('erp_order_status_tracks')) {
+            return [];
+        }
+
+        $query = DB::table('erp_order_inventory_summary_rows as rows')
+            ->join('erp_orders as orders', 'orders.id', '=', 'rows.erp_order_id')
+            ->leftJoin('companies', 'companies.id', '=', 'rows.company_id')
+            ->whereNull('orders.deleted_at')
+            ->whereExists(function ($sub) use ($workflowPreset): void {
+                $sub->from('erp_order_status_tracks as tracks')
+                    ->whereColumn('tracks.erp_order_id', 'orders.id')
+                    ->where(function ($inner): void {
+                        $inner->whereNotNull('tracks.status')
+                            ->orWhereNotNull('tracks.updated_at_from_payload');
+                    });
+                $this->applyWorkflowPresetFilter($sub, $workflowPreset, 'all');
+            });
+
+        $this->applyDateRange($query, 'orders.pickup_date', $from, $to);
+
+        return $query
+            ->select([
+                'rows.id',
+                'rows.erp_order_id',
+                'rows.source_order_id',
+                'rows.inventory_type',
+                'rows.inventory_number',
+                'rows.order_id as device_order_id',
+                'rows.part_number',
+                'rows.device_type',
+                'rows.serial_number',
+                'rows.model_type',
+                'rows.processor',
+                'rows.ram',
+                'rows.storage',
+                'rows.os',
+                'rows.cosmetic_condition_grade',
+                'rows.next_step',
+                'rows.pk_status',
+                'rows.pk_date',
+                'rows.asin',
+                'orders.pickup_date',
+                'orders.created_at',
+                'orders.updated_at',
+                'companies.id as company_id',
+                'companies.name as company_name',
+            ])
+            ->orderByDesc('orders.pickup_date')
+            ->orderByDesc('rows.id')
+            ->limit(5000)
+            ->get()
+            ->map(fn ($row) => [
+                '__dataset' => 'devices',
+                '__company_id' => (int) ($row->company_id ?? 0),
+                '__order_id' => (int) ($row->erp_order_id ?? 0),
+                '__device_count' => 1,
+                '__rough_quantity' => 0,
+                'company_id' => (int) ($row->company_id ?? 0),
+                'company_name' => (string) ($row->company_name ?? ''),
+                'order_internal_id' => (int) ($row->erp_order_id ?? 0),
+                'source_order_id' => (string) ($row->source_order_id ?? ''),
+                'inventory_type' => (string) ($row->inventory_type ?? ''),
+                'inventory_number' => (string) ($row->inventory_number ?? ''),
+                'device_order_id' => (string) ($row->device_order_id ?? ''),
+                'part_number' => (string) ($row->part_number ?? ''),
+                'device_type' => (string) ($row->device_type ?? ''),
+                'serial_number' => (string) ($row->serial_number ?? ''),
+                'model_type' => (string) ($row->model_type ?? ''),
+                'processor' => (string) ($row->processor ?? ''),
+                'ram' => (string) ($row->ram ?? ''),
+                'storage' => (string) ($row->storage ?? ''),
+                'os' => (string) ($row->os ?? ''),
+                'grade' => (string) ($row->cosmetic_condition_grade ?? ''),
+                'next_step' => (string) ($row->next_step ?? ''),
+                'marketplace_status' => (string) ($row->pk_status ?? ''),
+                'pk_date' => $this->dateOnly($row->pk_date),
+                'asin' => (string) ($row->asin ?? ''),
+                'pickup_date' => $this->dateOnly($row->pickup_date),
+                'created_at' => $this->dateTime($row->created_at),
+                'created_date' => $this->dateOnly($row->created_at),
+                'updated_at' => $this->dateTime($row->updated_at),
+                'updated_date' => $this->dateOnly($row->updated_at),
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
     private function deviceRecords(string $preset, ?string $from, ?string $to): array
     {
         if (! Schema::hasTable('erp_order_inventory_summary_rows')) {
@@ -1049,6 +1149,11 @@ class PrebuiltReportService
         if ($to !== null && trim($to) !== '') {
             $query->whereDate(DB::raw($columnOrExpression), '<=', $to);
         }
+    }
+
+    private function isInboundWorkflowPreset(string $preset): bool
+    {
+        return str_starts_with($preset, 'inbound_') && ! str_ends_with($preset, '_devices');
     }
 
     private function statusLabel(mixed $value): string
