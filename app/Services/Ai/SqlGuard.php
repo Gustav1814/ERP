@@ -14,6 +14,7 @@ class SqlGuard
         'erp_order_inventory_summary_rows',
         'erp_order_rough_summary_lines',
         'erp_order_simple_summary_rows',
+        'erp_order_status_tracks',
     ];
 
     public function validateSelect(string $sql): string
