@@ -213,18 +213,29 @@ function formatCell(value: unknown): string {
   return String(value);
 }
 
+function csvCell(value: unknown): string {
+  if (value == null || value === '') return '';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+  return String(value);
+}
+
 function recordsToCsv(records: ReportRecord[], view: ReportQueryView): string {
   const columns = view === 'order' ? ORDER_TABLE_COLUMNS : EQUIPMENT_TABLE_COLUMNS;
   const headers = columns.map((column) => column.label);
   const rows = records.map((record) =>
     columns.map((column) => {
-      const value = record[column.id];
-      const text = formatCell(value);
+      const text = csvCell(record[column.id]);
       return `"${text.replace(/"/g, '""')}"`;
     }).join(','),
   );
 
   return [headers.join(','), ...rows].join('\n');
+}
+
+function exportFilename(view: ReportQueryView, filtered: boolean): string {
+  const base = view === 'order' ? 'orders' : 'equipment-types';
+  const suffix = filtered ? 'filtered' : 'all';
+  return `erp-${base}-${suffix}-${new Date().toISOString().slice(0, 10)}.csv`;
 }
 
 function FilterRow({
@@ -343,6 +354,7 @@ export function CustomReportBuilder() {
   const [records, setRecords] = useState<ReportRecord[]>([]);
   const [filterOptions, setFilterOptions] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState('');
 
   const tableColumns = view === 'order' ? ORDER_TABLE_COLUMNS : EQUIPMENT_TABLE_COLUMNS;
@@ -482,16 +494,35 @@ export function CustomReportBuilder() {
 
   const resetFilters = () => setFilters([]);
 
-  const downloadCsv = () => {
-    const blob = new Blob([recordsToCsv(records, view)], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `erp-${view === 'order' ? 'orders' : 'equipment-types'}-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
+  const downloadCsv = async () => {
+    setExporting(true);
+    setError('');
+    try {
+      const response = await fetchReportQueryRecords({
+        dataset: DATASET,
+        view,
+        filters: queryFilters,
+      });
+      const exportRecords = response.records as ReportRecord[];
+      if (exportRecords.length === 0) {
+        setError('No rows match the current filters to export.');
+        return;
+      }
+
+      const blob = new Blob([recordsToCsv(exportRecords, view)], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = exportFilename(view, queryFilters.length > 0);
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : 'Filtered export could not be generated.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   if (loading && records.length === 0 && !error) {
@@ -529,9 +560,14 @@ export function CustomReportBuilder() {
             <RotateCcw size={14} aria-hidden />
             Clear filters
           </button>
-          <button type="button" className="btn-primary inline-flex items-center gap-2 px-3 py-2 text-xs" onClick={downloadCsv}>
+          <button
+            type="button"
+            className="btn-primary inline-flex items-center gap-2 px-3 py-2 text-xs"
+            disabled={exporting || loading}
+            onClick={() => void downloadCsv()}
+          >
             <Download size={14} aria-hidden />
-            Export CSV
+            {exporting ? 'Exporting…' : 'Export CSV'}
           </button>
         </div>
       </div>
