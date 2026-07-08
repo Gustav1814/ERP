@@ -1,6 +1,7 @@
 export const navItems = [
   { id: 'dashboard', label: 'Dashboard', requireAnyPermission: ['dashboard.view'] },
   { id: 'reporting', label: 'Dynamic Reporting', requireAnyPermission: ['reporting.view', 'reporting.edit'] },
+  { id: 'generative-ai-reporting', label: 'Generative AI Reporting', requireAnyPermission: ['ai_reporting.view'] },
   { id: 'companies', label: 'Companies', requireAnyPermission: ['companies.view'] },
   { id: 'orders', label: 'Orders', requireAnyPermission: ['orders.view'] },
   { id: 'devices', label: 'Devices', requireAnyPermission: ['orders.view'] },

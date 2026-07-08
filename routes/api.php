@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\UserNotificationsController;
 use App\Http\Controllers\Api\FirebaseConfigController;
 use App\Http\Controllers\Api\WorkspaceThemeController;
 use App\Http\Controllers\Api\Crm\AccountManagerController;
+use App\Http\Controllers\Api\Crm\AiReportingController;
 use App\Http\Controllers\Api\Crm\CompanyLookupController;
 use App\Http\Controllers\Api\Crm\CompanyPortalSettingsController;
 use App\Http\Controllers\Api\Crm\AdminDashboardController;
@@ -156,6 +157,16 @@ Route::middleware('auth:sanctum')->prefix('v1/crm')->group(function () {
         Route::get('/reports/erp-document', [PrebuiltReportController::class, 'document']);
         Route::get('/reports/orders/resolve', [PrebuiltReportController::class, 'resolveOrder']);
         Route::get('/reports/orders/{order}/journey', [PrebuiltReportController::class, 'orderJourney'])->whereNumber('order');
+    });
+    Route::middleware('permission:ai_reporting.view,sanctum')->group(function () {
+        Route::get('/ai-reporting/conversations', [AiReportingController::class, 'conversations']);
+        Route::post('/ai-reporting/conversations', [AiReportingController::class, 'createConversation']);
+        Route::get('/ai-reporting/conversations/{conversation}', [AiReportingController::class, 'messages'])->whereNumber('conversation');
+        Route::delete('/ai-reporting/conversations/{conversation}', [AiReportingController::class, 'deleteConversation'])->whereNumber('conversation');
+        Route::post('/ai-reporting/conversations/{conversation}/messages', [AiReportingController::class, 'ask'])->whereNumber('conversation');
+        Route::get('/ai-reporting/conversations/{conversation}/messages/{message}/results', [AiReportingController::class, 'messageResults'])
+            ->whereNumber('conversation')
+            ->whereNumber('message');
     });
     Route::middleware('permission:companies.edit|orders.detail.pickup.edit|orders.detail.contact.edit,sanctum')->group(function () {
         Route::patch('/companies/{company}', [CompanyLookupController::class, 'update']);

@@ -3,11 +3,13 @@ import { isInboundSidebarNavId } from '@/src/lib/inboundNav';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, GitMerge, Key,
   LayoutDashboard, ListOrdered, Monitor, Palette, ScrollText, Settings, Shield, Store, Users, Warehouse, Workflow, X,
+  Sparkles,
 } from 'lucide-react';
 
 const iconMap = {
   dashboard: LayoutDashboard,
   reporting: BarChart3,
+  'generative-ai-reporting': Sparkles,
   companies: Building2,
   orders: ListOrdered,
   devices: Monitor,

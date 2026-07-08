@@ -21,6 +21,7 @@ const SPA_PATH_SEGMENTS = new Set([
   'serialization',
   'inhouse-services',
   'reporting',
+  'generative-ai-reporting',
   'users',
   'activity',
   'tokens',

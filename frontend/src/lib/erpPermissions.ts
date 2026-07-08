@@ -61,6 +61,7 @@ export function roleEditorPermissionCatalog(permissions: string[]): string[] {
 export const ERP_NAV_PERMISSIONS = {
   reportingView: 'reporting.view',
   reportingEdit: 'reporting.edit',
+  aiReportingView: 'ai_reporting.view',
   serializationView: 'serialization.view',
   inboundView: 'inbound.view',
   inhouseView: 'inhouse.view',
@@ -357,6 +358,8 @@ const PERMISSION_ACTION_LABELS: Record<string, string> = {
 
 const PERMISSION_RESOURCE_LABELS: Record<string, string> = {
   dashboard: 'Dashboard',
+  reporting: 'Dynamic Reporting',
+  ai_reporting: 'Generative AI Reporting',
   companies: 'Companies',
   orders: 'Orders',
   marketplace: 'Marketplace',
@@ -419,6 +422,7 @@ export function formatPermissionLabel(name: string): string {
 const PERMISSION_EDITOR_GROUP_ORDER = [
   'dashboard',
   'reporting',
+  'ai_reporting',
   'companies',
   'orders',
   'orders.detail',
@@ -436,6 +440,7 @@ const PERMISSION_EDITOR_GROUP_ORDER = [
 const PERMISSION_EDITOR_GROUP_LABELS: Record<string, string> = {
   dashboard: 'Dashboard',
   reporting: 'Dynamic reporting',
+  ai_reporting: 'Generative AI reporting',
   companies: 'Companies',
   orders: 'Orders',
   'orders.detail': 'Order detail',

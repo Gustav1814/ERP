@@ -67,6 +67,7 @@ import UserManagementPage from './pages/UserManagementPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import DynamicReportingPage from './pages/DynamicReportingPage';
+import GenerativeAiReportingPage from './pages/GenerativeAiReportingPage';
 import BarcodePrinterPage from './pages/BarcodePrinterPage';
 import ItadDashboardPage from './pages/ItadDashboardPage';
 import MarketplaceDashboardPage from './pages/MarketplaceDashboardPage';
@@ -228,6 +229,7 @@ function resolveActiveNavFromRoute(route) {
     'orders',
     'devices',
     'reporting',
+    'generative-ai-reporting',
     'marketplace',
     'serialization',
     'users',
@@ -321,6 +323,9 @@ function userCanAccessRoute(route, permissions) {
       permissions.includes(ERP_NAV_PERMISSIONS.reportingView) ||
       permissions.includes(ERP_NAV_PERMISSIONS.reportingEdit)
     );
+  }
+  if (section === 'generative-ai-reporting') {
+    return permissions.includes(ERP_NAV_PERMISSIONS.aiReportingView);
   }
   if (section === 'marketplace') {
     return permissions.includes(MARKETPLACE_VIEW_PERMISSION);
@@ -1148,6 +1153,8 @@ export default function App() {
         return <MarketplacePage />;
       case 'reporting':
         return <DynamicReportingPage />;
+      case 'generative-ai-reporting':
+        return <GenerativeAiReportingPage />;
       case 'users':
         return <UserManagementPage />;
       case 'activity':

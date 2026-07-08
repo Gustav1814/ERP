@@ -22,6 +22,7 @@ class RbacSeeder extends Seeder
             'dashboard.view',
             'reporting.view',
             'reporting.edit',
+            'ai_reporting.view',
             'companies.view',
             'companies.edit',
             'orders.view',
